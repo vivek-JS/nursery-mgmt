@@ -88,8 +88,8 @@ const DispatchedVehiclesPage = React.lazy(() =>
   import("pages/private/DispatchedVehicles/DispatchedVehiclesPage")
 )
 const DispatchedListPage = React.lazy(() => import("pages/private/Dispatch/DispatchedListPage"))
-const PlantPipelineAdminPage = React.lazy(() =>
-  import("pages/private/plantPipeline/PlantPipelineAdminPage")
+const VillageAttendancePage = React.lazy(() =>
+  import("pages/private/villageAttendance/VillageAttendancePage")
 )
 const SecondaryDispatchMonitorPage = React.lazy(() =>
   import("pages/private/secondaryDispatchMonitor/SecondaryDispatchMonitorPage")
@@ -107,10 +107,12 @@ const RewardProgramsAdmin = React.lazy(() => import("pages/private/rewards/Rewar
 const MyRewardsPage = React.lazy(() => import("pages/private/rewards/MyRewardsPage"))
 const DatabaseBackupPage = React.lazy(() => import("pages/private/backup/DatabaseBackupPage"))
 const AdminStatsPage = React.lazy(() => import("pages/private/adminStats/AdminStatsPage"))
+const SequenceLedgerPage = React.lazy(() => import("pages/private/sequenceLedger/SequenceLedgerPage"))
 const DeliveryReportPage = React.lazy(() => import("pages/private/deliveryReport/DeliveryReportPage"))
 const NurseryAIAgentPage = React.lazy(() => import("pages/private/aiAgent/NurseryAIAgentPage"))
 const FleetManagementPage = React.lazy(() => import("pages/private/fleet/FleetManagementPage"))
 const AttendanceManagementPage = React.lazy(() => import("pages/private/attendance"))
+const DosageConfigure = React.lazy(() => import("pages/private/DosageConfigure"))
 
 export const PrivateRoutes = [
   { path: "/u/dashboard", component: Dashboard },
@@ -185,6 +187,7 @@ export const PrivateRoutes = [
   { path: "/u/whatsapp", component: WhatsAppManagement },
   { path: "/u/whatsapp-connection", component: WhatsAppConnection },
   { path: "/u/sowing", component: SowingManagement },
+  { path: "/u/dosage-configure", component: DosageConfigure },
   { path: "/u/plant-availability", component: PlantAvailability },
   { path: "/u/sowing-gap-analysis", component: SowingGapAnalysis },
   { path: "/u/sowing-capacity", component: SowingCapacitySheet },
@@ -205,7 +208,7 @@ export const PrivateRoutes = [
   { path: "/u/task-manager", component: TaskManagement },
   { path: "/u/dispatched-vehicles", component: DispatchedVehiclesPage },
   { path: "/u/dispatch-orders", component: DispatchedListPage },
-  { path: "/u/plant-pipeline", component: PlantPipelineAdminPage },
+  { path: "/u/village-attendance", component: VillageAttendancePage },
   { path: "/u/secondary-dispatch-monitor", component: SecondaryDispatchMonitorPage },
   { path: "/u/fleet", component: FleetManagementPage },
   { path: "/u/cashier", component: CashierPage },
@@ -219,6 +222,8 @@ export const PrivateRoutes = [
   { path: "/u/my-rewards", component: MyRewardsPage },
   { path: "/u/database-backup", component: DatabaseBackupPage },
   { path: "/u/admin-stats", component: AdminStatsPage },
+  { path: "/u/sequence-ledger/dc", component: SequenceLedgerPage },
+  { path: "/u/sequence-ledger/invoices", component: SequenceLedgerPage },
   { path: "/u/delivery-report", component: DeliveryReportPage },
   { path: "/u/ai-agent", component: NurseryAIAgentPage },
 ]

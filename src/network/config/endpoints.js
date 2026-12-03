@@ -53,6 +53,16 @@ export const API = {
       "/api/banking/payments/verify",
       HTTP_METHODS.POST
     ),
+    POST_CONFIRM_PAYMENT: new APICustomRouter(
+      PAYMENTS_API_HOST,
+      "/api/banking/payments/confirm",
+      HTTP_METHODS.POST
+    ),
+    POST_CORRECT_UTR: new APICustomRouter(
+      PAYMENTS_API_HOST,
+      "/api/banking/payments/correct-utr",
+      HTTP_METHODS.POST
+    ),
     GET_PENDING_PAYMENTS: new APICustomRouter(
       PAYMENTS_API_HOST,
       "/api/banking/payments/pending",
@@ -1228,6 +1238,7 @@ export const API = {
     GET_TRAYS: new APIRouter("dispatched", HTTP_METHODS.GET),
     GET_BY_ID: new APIRouter("dispatched/:id", HTTP_METHODS.GET),
     GENERATE_PDFS: new APIRouter("dispatched/:id/generate-pdfs", HTTP_METHODS.POST),
+    CANCEL: new APIRouter("dispatched/:id/cancel", HTTP_METHODS.POST),
     ENSURE_DC_NUMBERS: new APIRouter(
       "dispatched/:id/ensure-delivery-challan-numbers",
       HTTP_METHODS.POST
@@ -1248,6 +1259,9 @@ export const API = {
   INVOICE_SEQUENCE: {
     GET: new APIRouter("invoice-sequence", HTTP_METHODS.GET),
     PUT: new APIRouter("invoice-sequence", HTTP_METHODS.PUT),
+    LEDGER: new APIRouter("invoice-sequence/ledger", HTTP_METHODS.GET),
+    REGENERATE_DC: new APIRouter("invoice-sequence/ledger/regenerate", HTTP_METHODS.POST),
+    CANCEL_DC: new APIRouter("invoice-sequence/ledger/cancel", HTTP_METHODS.POST),
   },
   READY_DISPATCH_GROUP: {
     SUGGEST: new APIRouter("ready-dispatch-groups/suggest", HTTP_METHODS.POST),
@@ -1366,6 +1380,10 @@ export const API = {
       "laboutward/secondary/vehicle-dispatch/:dispatchId/sow-ready-entries",
       HTTP_METHODS.GET
     ),
+    SECONDARY_VEHICLE_SOW_BATCH_OPTIONS: new APIRouter(
+      "laboutward/secondary/vehicle-dispatch/:dispatchId/sow-batch-options",
+      HTTP_METHODS.GET
+    ),
     SECONDARY_SOW_READY_ENTRIES: new APIRouter(
       "laboutward/secondary/sow-ready-entries",
       HTTP_METHODS.GET
@@ -1390,6 +1408,42 @@ export const API = {
     SECONDARY_DIRECT_LAGWAD: new APIRouter(
       "laboutward/secondary/:batchId/direct-lagwad",
       HTTP_METHODS.POST
+    ),
+    GET_WHATSAPP_PENDING_LAGWAD: new APIRouter(
+      "laboutward/whatsapp-lagwad-pending",
+      HTTP_METHODS.GET
+    ),
+    PARSE_WHATSAPP_LAGWAD_MESSAGE: new APIRouter(
+      "laboutward/whatsapp-lagwad-pending/parse-message",
+      HTTP_METHODS.POST
+    ),
+    APPROVE_WHATSAPP_PENDING_LAGWAD: new APIRouter(
+      "laboutward/whatsapp-lagwad-pending/:id/approve",
+      HTTP_METHODS.POST
+    ),
+    REJECT_WHATSAPP_PENDING_LAGWAD: new APIRouter(
+      "laboutward/whatsapp-lagwad-pending/:id/reject",
+      HTTP_METHODS.POST
+    ),
+    GET_PENDING_VILLAGE_ATTENDANCE: new APIRouter(
+      "gad-village-attendance/pending",
+      HTTP_METHODS.GET
+    ),
+    PARSE_VILLAGE_ATTENDANCE_MESSAGE: new APIRouter(
+      "gad-village-attendance/parse-message",
+      HTTP_METHODS.POST
+    ),
+    APPROVE_VILLAGE_ATTENDANCE: new APIRouter(
+      "gad-village-attendance/:id/approve",
+      HTTP_METHODS.POST
+    ),
+    REJECT_VILLAGE_ATTENDANCE: new APIRouter(
+      "gad-village-attendance/:id/reject",
+      HTTP_METHODS.POST
+    ),
+    GET_VILLAGE_ATTENDANCE_SUMMARY: new APIRouter(
+      "gad-village-attendance/summary",
+      HTTP_METHODS.GET
     ),
     SECONDARY_VEHICLE_LOAD_PREVIEW: new APIRouter(
       "laboutward/secondary/vehicle-dispatch/:dispatchId/load-preview",
@@ -1466,6 +1520,7 @@ export const API = {
     GET_ALL_LOCATIONS: new APIRouter("/location/all", HTTP_METHODS.GET),
     GET_STATES_ONLY: new APIRouter("/location/states-only", HTTP_METHODS.GET),
     GET_CASCADING_LOCATION: new APIRouter("/location/cascade", HTTP_METHODS.POST),
+    SEARCH: new APIRouter("/location/search", HTTP_METHODS.GET),
     GET_LOCATION_STATS: new APIRouter("/location/stats", HTTP_METHODS.GET),
     // Legacy endpoints for backward compatibility (if needed)
     GET_STATES: new APIRouter("/location/states", HTTP_METHODS.GET),
@@ -1545,6 +1600,7 @@ export const API = {
     GET_CAPACITY_BOARD: new APIRouter("/sowing/capacity-sheet/board", HTTP_METHODS.GET, OFFLINE.PROFILE),
     GET_CAPACITY_SHED_STOCK: new APIRouter("/sowing/capacity-sheet/shed-stock", HTTP_METHODS.GET),
     GET_SMART_SHED: new APIRouter("/sowing/capacity-sheet/smart-shed", HTTP_METHODS.GET),
+    GET_VIRTUAL_COVER: new APIRouter("/sowing/capacity-sheet/virtual-cover", HTTP_METHODS.GET, OFFLINE.PROFILE),
     ASK_CAPACITY: new APIRouter("/sowing/capacity-ask", HTTP_METHODS.POST, OFFLINE.PROFILE),
     GET_CAPACITY_SLOT: new APIRouter("/sowing/capacity-sheet/slot/:slotId", HTTP_METHODS.GET, OFFLINE.PROFILE),
     DESTROY_SOW_BATCH: new APIRouter("/sowing/sow-batch/destroy", HTTP_METHODS.POST),
@@ -1570,14 +1626,27 @@ export const API = {
     GET_ORDER_WISE_SOWING: new APIRouter("/sowing/order-wise", HTTP_METHODS.GET, OFFLINE.PROFILE),
     GET_UNSOWN_SOW_BOARD: new APIRouter("/sowing/unsown-sow-board", HTTP_METHODS.GET, OFFLINE.PROFILE),
     GET_SOWING_COMPLETIONS: new APIRouter("/sowing/completions", HTTP_METHODS.GET, OFFLINE.PROFILE),
+    GET_SOWING_ENTRIES: new APIRouter("/sowing/entries", HTTP_METHODS.GET, OFFLINE.PROFILE),
+    GET_SOWING_ENTRY: new APIRouter("/sowing/entries/:id", HTTP_METHODS.GET, OFFLINE.PROFILE),
+    SET_SOWING_ENTRY_IRRELEVANT: new APIRouter("/sowing/entries/:id/irrelevant", HTTP_METHODS.POST),
+    GET_SOWING_LEFTOVER: new APIRouter("/sowing/entries/:id/leftover", HTTP_METHODS.GET),
+    TRANSFER_SOWING_REMAINING: new APIRouter("/sowing/entries/:id/transfer-remaining", HTTP_METHODS.POST),
+    MIX_SOWING_REMAINDER: new APIRouter("/sowing/entries/:id/mix-remainder", HTTP_METHODS.POST),
+    MARK_SOWING_SELLABLE: new APIRouter("/sowing/entries/:id/mark-sellable", HTTP_METHODS.POST),
+    GET_SOWING_ENTRIES_EXCESS: new APIRouter("/sowing/entries/excess", HTTP_METHODS.GET, OFFLINE.PROFILE),
+    GET_SOWING_ENTRIES_FOR_ORDER: new APIRouter("/sowing/entries/for-order", HTTP_METHODS.GET, OFFLINE.PROFILE),
     GET_DELIVERY_VS_READY: new APIRouter("/sowing/analytics/delivery-vs-ready", HTTP_METHODS.GET, OFFLINE.PROFILE),
     GET_ADMIN_DIRECT_SOW_ORDERS: new APIRouter("/sowing/admin-direct-sow/orders", HTTP_METHODS.GET, OFFLINE.PROFILE),
     SUBMIT_ADMIN_DIRECT_SOW: new APIRouter("/sowing/admin-direct-sow", HTTP_METHODS.POST, OFFLINE.PROFILE),
     SUBMIT_READY_PLANTS_SOW: new APIRouter("/sowing/ready-plants-sow", HTTP_METHODS.POST, OFFLINE.PROFILE),
+    SUBMIT_READY_PLANTS_RECEIVE: new APIRouter("/sowing/ready-plants-receive", HTTP_METHODS.POST, OFFLINE.PROFILE),
     GET_ORDER_SLOT_EXCESS: new APIRouter("/sowing/order/:orderId/slot-excess", HTTP_METHODS.GET, OFFLINE.PROFILE),
     COMPLETE_ORDER_FROM_EXCESS: new APIRouter("/sowing/order/:orderId/complete-from-excess", HTTP_METHODS.POST, OFFLINE.PROFILE),
     GET_EXCESS_BATCHES: new APIRouter("/sowing/excess-batches", HTTP_METHODS.GET, OFFLINE.PROFILE),
     COVER_ORDER_FROM_BATCHES: new APIRouter("/sowing/order/:orderId/cover-from-batches", HTTP_METHODS.POST, OFFLINE.PROFILE),
+    COVER_ORDER_FROM_ENTRIES: new APIRouter("/sowing/order/:orderId/cover-from-entries", HTTP_METHODS.POST, OFFLINE.PROFILE),
+    GET_MORTALITY_COVER: new APIRouter("/sowing/order/:orderId/mortality-cover", HTTP_METHODS.GET, OFFLINE.PROFILE),
+    COVER_FROM_MORTALITY: new APIRouter("/sowing/order/:orderId/cover-from-mortality", HTTP_METHODS.POST, OFFLINE.PROFILE),
     GET_SLOT_COVERABLE_ORDERS: new APIRouter("/sowing/slot/:slotId/coverable-orders", HTTP_METHODS.GET, OFFLINE.PROFILE),
     ALLOCATE_SLOT_TO_ORDERS: new APIRouter("/sowing/slot/:slotId/allocate-to-orders", HTTP_METHODS.POST, OFFLINE.PROFILE),
     GET_SLOT_TRANSFER_TARGETS: new APIRouter("/sowing/slot/:slotId/transfer-targets", HTTP_METHODS.GET, OFFLINE.PROFILE),
@@ -1596,6 +1665,11 @@ export const API = {
     BULK_UPDATE_FUTURE_READY_DAYS: new APIRouter("/sowing/easy-30-days/ready-days", HTTP_METHODS.POST, OFFLINE.PROFILE),
     GET_SOWING_INSIGHTS_RECORDS: new APIRouter("/sowing/insights/records", HTTP_METHODS.GET, OFFLINE.PROFILE),
     SEND_SOWING_REMINDERS_WHATSAPP: new APIRouter("/sowing/whatsapp/reminders", HTTP_METHODS.POST, OFFLINE.PROFILE),
+    SEND_SOW_PLAN_WHATSAPP: new APIRouter("/sowing/whatsapp/send-sow-plan", HTTP_METHODS.POST, OFFLINE.PROFILE),
+    GET_WHATSAPP_PENDING_SOWING: new APIRouter("/sowing/whatsapp-pending", HTTP_METHODS.GET, OFFLINE.PROFILE),
+    PARSE_WHATSAPP_SOWING_MESSAGE: new APIRouter("/sowing/whatsapp-pending/parse-message", HTTP_METHODS.POST, OFFLINE.PROFILE),
+    APPROVE_WHATSAPP_PENDING_SOWING: new APIRouter("/sowing/whatsapp-pending/:id/approve", HTTP_METHODS.POST, OFFLINE.PROFILE),
+    REJECT_WHATSAPP_PENDING_SOWING: new APIRouter("/sowing/whatsapp-pending/:id/reject", HTTP_METHODS.POST, OFFLINE.PROFILE),
     // Sowing Request APIs
     CREATE_SOWING_REQUEST: new APIRouter("/sowing/request/create", HTTP_METHODS.POST, OFFLINE.PROFILE),
     CHECK_REQUEST_EXISTS: new APIRouter("/sowing/request/check", HTTP_METHODS.GET, OFFLINE.PROFILE),
@@ -1706,7 +1780,8 @@ export const API = {
     GET_LEADS: new APIRouter("/public-links/links/leads", HTTP_METHODS.GET),
     GET_LEADS_BY_LINK: (linkId) => `/api/v1/public-links/links/leads/${linkId}`,
     GET_ALL_LEADS: new APIRouter("/public-links/links/all-leads", HTTP_METHODS.GET),
-    GET_FILTER_OPTIONS: new APIRouter("/public-links/filter-options", HTTP_METHODS.GET)
+    GET_FILTER_OPTIONS: new APIRouter("/public-links/filter-options", HTTP_METHODS.GET),
+    GET_LEAD_STATS: new APIRouter("/public-links/lead-stats", HTTP_METHODS.GET)
   },
   BACKUP: {
     CREATE: new APIRouter("/backup/create", HTTP_METHODS.POST),

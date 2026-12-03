@@ -13,6 +13,7 @@ import GrassIcon from "@mui/icons-material/Grass"
 import AssessmentIcon from "@mui/icons-material/Assessment"
 import PriceChangeIcon from "@mui/icons-material/PriceChange"
 import AccountTreeIcon from "@mui/icons-material/AccountTree"
+import GroupsIcon from "@mui/icons-material/Groups"
 import EventNoteIcon from "@mui/icons-material/EventNote"
 import TrendingDownIcon from "@mui/icons-material/TrendingDown"
 import DashboardIcon from "@mui/icons-material/Dashboard"
@@ -33,21 +34,41 @@ import WarehouseIcon from "@mui/icons-material/Warehouse"
 import InsightsIcon from "@mui/icons-material/Insights"
 import AccessTimeIcon from "@mui/icons-material/AccessTime"
 import PlaceIcon from "@mui/icons-material/Place"
+import ReceiptLongIcon from "@mui/icons-material/ReceiptLong"
+import DescriptionIcon from "@mui/icons-material/Description"
+import LocalFloristIcon from "@mui/icons-material/LocalFlorist"
 
 export const DashboardMenus = [
   new MenuPath("Orders", <HomeIcon />, "/u/dashboard"),
   new MenuPath("Accounting Dashboard", <AccountBalanceIcon />, "/u/accountant-dashboard", null, [
     "ACCOUNTANT",
+    "ACCOUNTANT_ASSISTANT",
     "SUPER_ADMIN",
     "RAM_AGRI_MASTER",
   ]),
-  new MenuPath("Plant Pipeline", <AccountTreeIcon />, "/u/plant-pipeline", null, [
+  new MenuPath("Village Attendance", <GroupsIcon />, "/u/village-attendance", null, [
     "ADMIN",
     "SUPER_ADMIN",
-    "SUPERADMIN"
+    "SUPERADMIN",
+    "OFFICE_ADMIN",
+    "OFFICEADMIN",
   ]),
   new MenuPath("Admin Stats", <QueryStatsIcon />, "/u/admin-stats", null, ["ADMIN", "SUPER_ADMIN", "SUPERADMIN", "OFFICE_ADMIN", "OFFICEADMIN"]),
   new MenuPath("CMS", <AodIcon />, "/u/cms"),
+  new MenuPath("DC", <ReceiptLongIcon />, "/u/sequence-ledger/dc", null, [
+    "SUPER_ADMIN",
+    "SUPERADMIN",
+    "OFFICE_ADMIN",
+    "OFFICEADMIN",
+    "ACCOUNTANT",
+  ]),
+  new MenuPath("Invoices", <DescriptionIcon />, "/u/sequence-ledger/invoices", null, [
+    "SUPER_ADMIN",
+    "SUPERADMIN",
+    "OFFICE_ADMIN",
+    "OFFICEADMIN",
+    "ACCOUNTANT",
+  ]),
   new MenuPath(
     "Commission Management",
     <PercentIcon />,
@@ -71,12 +92,19 @@ export const DashboardMenus = [
   ),
   new MenuPath("Database Backup", <BackupIcon />, "/u/database-backup", null, ["SUPER_ADMIN", "SUPERADMIN"]),
   new MenuPath("Dealers", <ListAltIcon />, "/u/dealers"),
+  new MenuPath("Dosage Configure", <LocalFloristIcon />, "/u/dosage-configure", null, [
+    "SUPER_ADMIN",
+    "SUPERADMIN",
+    "ADMIN",
+    "OFFICE_ADMIN",
+    "OFFICEADMIN",
+  ]),
   new MenuPath(
-    "Dispatched Vehicles",
+    "Complete Orders",
     <DirectionsBusIcon />,
     "/u/dispatched-vehicles",
     null,
-    ["DISPATCH_MANAGER", "ADMIN", "SUPER_ADMIN", "SUPERADMIN", "OFFICE_ADMIN", "OFFICEADMIN"]
+    ["DISPATCH_MANAGER", "ADMIN", "SUPER_ADMIN", "SUPERADMIN", "OFFICE_ADMIN", "OFFICEADMIN", "ACCOUNTANT_ASSISTANT"]
   ),
   new MenuPath(
     "Dispatch Orders",
