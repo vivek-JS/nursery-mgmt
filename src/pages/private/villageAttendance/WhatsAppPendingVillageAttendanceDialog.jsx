@@ -93,7 +93,7 @@ export default function WhatsAppPendingVillageAttendanceDialog({ refreshToken = 
 
     setDraft({
       date: active.date || new Date().toISOString().slice(0, 10),
-      section: isMothi ? "secondary" : active.section || "secondary",
+      section: isMothi ? "machine" : active.section || "secondary",
       category,
       gadName: active.gadName || "",
       totalLadies,
@@ -142,6 +142,7 @@ export default function WhatsAppPendingVillageAttendanceDialog({ refreshToken = 
     try {
       const payload = {
         ...draft,
+        section: isMothi ? "machine" : draft.section || "secondary",
         category: isMothi ? "mothi_mule_machine" : isGad ? "gad" : draft.category || "",
         totalGents: isMothi ? draft.totalMule : draft.totalGents,
         totalMule: isMothi || isGad ? (isMothi ? draft.totalMule : draft.totalGents) : draft.totalMule,
@@ -228,23 +229,34 @@ export default function WhatsAppPendingVillageAttendanceDialog({ refreshToken = 
               select
               size="small"
               label="Section"
-              value={draft.section || "secondary"}
+              value={isMothi ? "machine" : draft.section || "secondary"}
               onChange={(e) =>
-                setDraft((p) => ({
-                  ...p,
-                  section: e.target.value,
-                  category:
-                    p.category === "mothi_mule_machine"
-                      ? p.category
-                      : e.target.value === "secondary"
+                setDraft((p) => {
+                  const nextSection = e.target.value;
+                  if (nextSection === "machine") {
+                    return {
+                      ...p,
+                      section: "machine",
+                      category: "mothi_mule_machine",
+                    };
+                  }
+                  return {
+                    ...p,
+                    section: nextSection,
+                    category:
+                      nextSection === "secondary"
                         ? "gad"
-                        : "",
-                }))
+                        : p.category === "mothi_mule_machine"
+                          ? ""
+                          : p.category || "",
+                  };
+                })
               }
-              sx={{ minWidth: 150 }}
+              sx={{ minWidth: 170 }}
             >
               <MenuItem value="primary">Primary (प्रायमरी)</MenuItem>
               <MenuItem value="secondary">Secondary (गड)</MenuItem>
+              <MenuItem value="machine">मशीन (Machine)</MenuItem>
             </TextField>
             {!isMothi ? (
               <TextField
