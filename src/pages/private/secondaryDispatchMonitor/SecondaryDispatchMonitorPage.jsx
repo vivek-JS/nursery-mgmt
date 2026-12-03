@@ -6,7 +6,6 @@ import {
   Tooltip,
   Stack,
   Button,
-  Link as MuiLink,
 } from "@mui/material";
 import RefreshIcon from "@mui/icons-material/Refresh";
 import MonitorHeartIcon from "@mui/icons-material/MonitorHeart";
@@ -163,11 +162,7 @@ export default function SecondaryDispatchMonitorPage() {
 
         <Typography variant="caption" color="text.secondary" display="block" mt={2}>
           Tip: papaya / sowingAllowed rows load from slot sow-ready stock; banana / TC rows use
-          secondary inward.{" "}
-          <MuiLink component={Link} to="/u/plant-pipeline">
-            Plant Pipeline
-          </MuiLink>{" "}
-          for batch-scoped ops.
+          secondary inward.
         </Typography>
       </Box>
     </Box>
