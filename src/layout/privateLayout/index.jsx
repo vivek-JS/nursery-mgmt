@@ -301,6 +301,8 @@ export default function PrivateLayout(props) {
       p.startsWith("/u/dealers/") ||
       p === "/u/farmers" ||
       p.startsWith("/u/farmers/") ||
+      p === "/u/dosage-configure" ||
+      p.startsWith("/u/dosage-configure/") ||
       p === "/u/dispatched-vehicles" ||
       p.startsWith("/u/dispatched-vehicles/") ||
       p === "/u/admin-direct-sow" ||
@@ -381,7 +383,8 @@ export default function PrivateLayout(props) {
         "Employees",
         "Inventory",
         "Ram Agri Input",
-        "Dealers"
+        "Dealers",
+        "Dosage Configure"
       ]
       const allowedRoutes = [
         "/u/dashboard",
@@ -399,7 +402,8 @@ export default function PrivateLayout(props) {
         "/u/inventory",
         "/u/inventory/ram-agri-sales-dashboard",
         AGRI_HUB_PATH,
-        "/u/dealers"
+        "/u/dealers",
+        "/u/dosage-configure"
       ]
       const hasAccess = allowedTitles.includes(menuItem.title) || allowedRoutes.includes(menuItem.route)
       return hasAccess
