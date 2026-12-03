@@ -23,6 +23,18 @@ import { API, NetworkManager } from "network/core";
 
 const POLL_MS = 25000;
 
+const MOTHI_HEADER_RE =
+  /मोठ[ीी]\s*मुले\s*(?:व|&|आणि)?\s*मश[ीी]न|mothi\s*mule(?:\s*(?:and|&|v)?\s*machin\w*)?/i;
+const GAD_HEADER_RE = /^\s*(?:गड|secondary|सेकंडरी)(?=$|[\s\-–:=.])/im;
+
+/** Re-detect category from raw WhatsApp text (fixes old/mis-tagged pending rows). */
+function categoryFromRaw(raw, fallback = "") {
+  const text = String(raw || "");
+  if (MOTHI_HEADER_RE.test(text)) return "mothi_mule_machine";
+  if (GAD_HEADER_RE.test(text)) return "gad";
+  return fallback || "";
+}
+
 export default function WhatsAppPendingVillageAttendanceDialog({ refreshToken = 0, onApproved }) {
   const [records, setRecords] = useState([]);
   const [shades, setShades] = useState([]);
@@ -55,20 +67,39 @@ export default function WhatsAppPendingVillageAttendanceDialog({ refreshToken = 
       setError("");
       return;
     }
-    const isMothi = active.category === "mothi_mule_machine";
-    const category =
-      active.category ||
-      (active.section === "secondary" && !isMothi ? "gad" : "") ||
-      "";
+    const fromRaw = categoryFromRaw(active.rawMessage, "");
+    let category = fromRaw || active.category || "";
+    if (!category && active.section === "secondary") category = "gad";
+    const isMothi = category === "mothi_mule_machine";
+
+    let totalLadies = active.totalLadies ?? 0;
+    let totalGents = active.totalGents ?? 0;
+    let totalMule = active.totalMule ?? active.totalGents ?? 0;
+    let machineLadies = active.machineLadies ?? 0;
+
+    // Repair double-counted mothi rows that were saved as ladies+gents before the fix.
+    if (isMothi) {
+      const villageSum = (active.villages || []).reduce(
+        (s, v) => s + (Number(v.count) || 0),
+        0
+      );
+      if (!totalMule || (totalLadies > 0 && totalLadies === totalGents && totalLadies === villageSum)) {
+        totalMule = Math.max(Number(active.totalMule) || 0, villageSum, Number(active.totalGents) || 0);
+      }
+      machineLadies = Number(active.machineLadies) || 0;
+      totalLadies = machineLadies;
+      totalGents = totalMule;
+    }
+
     setDraft({
       date: active.date || new Date().toISOString().slice(0, 10),
-      section: active.section || "secondary",
+      section: isMothi ? "secondary" : active.section || "secondary",
       category,
       gadName: active.gadName || "",
-      totalLadies: active.totalLadies ?? 0,
-      totalGents: active.totalGents ?? 0,
-      totalMule: active.totalMule ?? active.totalGents ?? 0,
-      machineLadies: active.machineLadies ?? (isMothi ? active.totalLadies : 0) ?? 0,
+      totalLadies,
+      totalGents,
+      totalMule,
+      machineLadies,
       villages: (active.villages || []).map((v) => ({
         villageName: v.villageName || "",
         count: Number(v.count) || 0,
@@ -106,10 +137,6 @@ export default function WhatsAppPendingVillageAttendanceDialog({ refreshToken = 
   };
 
   const handleApprove = async () => {
-    if (isGad && !String(draft.gadName || "").trim()) {
-      setError("Please select Gad / Shed for गड attendance");
-      return;
-    }
     setBusy(true);
     setError("");
     try {
@@ -184,7 +211,7 @@ export default function WhatsAppPendingVillageAttendanceDialog({ refreshToken = 
             </Alert>
           ) : isGad ? (
             <Alert severity="info">
-              Category: गड — please select Gad / Shed before approve.
+              Category: गड — Gad / Shed is optional.
             </Alert>
           ) : null}
 
@@ -224,14 +251,11 @@ export default function WhatsAppPendingVillageAttendanceDialog({ refreshToken = 
                 select
                 size="small"
                 label="Gad / Shed"
-                required={isGad}
-                error={isGad && !String(draft.gadName || "").trim()}
-                helperText={isGad && !String(draft.gadName || "").trim() ? "Required for गड" : " "}
                 value={draft.gadName}
                 onChange={(e) => setDraft((p) => ({ ...p, gadName: e.target.value }))}
                 sx={{ flex: 1, minWidth: 180 }}
               >
-                <MenuItem value="">{isGad ? "-- Select Gad / Shed --" : "-- Optional --"}</MenuItem>
+                <MenuItem value="">-- Optional --</MenuItem>
                 {shades.map((s) => (
                   <MenuItem key={s._id} value={s.name}>{s.name}</MenuItem>
                 ))}
