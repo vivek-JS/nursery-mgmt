@@ -1,5 +1,6 @@
 import React from "react";
-import { Box, Button, CircularProgress, Typography } from "@mui/material";
+import { Box, Button, CircularProgress, IconButton, Typography } from "@mui/material";
+import { Edit } from "@mui/icons-material";
 import CallingListFilters from "./CallingListFilters";
 import { DayChip, OrderMeta, orderRowSx } from "./boardOrderBits";
 import {
@@ -12,6 +13,7 @@ import {
   orderTaluka,
   orderVariety,
   orderVillage,
+  canSplitBoardOrder,
 } from "./orderBoardUtils";
 
 const columnShell = {
@@ -34,12 +36,17 @@ export default function CallingListColumn({
   onReady,
   onReadyAll,
   markingIds,
+  onEdit,
+  onSplit,
+  hasMore,
+  loadingMore,
+  onLoadMore,
 }) {
   const busyAll = orders.some((order) => markingIds.has(orderMongoId(order)));
 
   return (
     <Box sx={{ ...columnShell, borderTop: "4px solid #f97316" }}>
-      <Box sx={{ flexShrink: 0, maxHeight: "46%", overflow: "auto", px: 1.15, pt: 1, pb: 0.75 }}>
+      <Box sx={{ flex: "0 1 auto", maxHeight: "68%", minHeight: 0, overflowY: "auto", px: 1.15, pt: 1, pb: 0.75 }}>
         <Box sx={{ display: "flex", alignItems: "center", gap: 0.75, mb: 0.7 }}>
           <Typography sx={{ fontWeight: 800, fontSize: "0.92rem", color: "#0f172a" }}>1. Calling list</Typography>
           <CountBadge value={orders.length} />
@@ -54,7 +61,14 @@ export default function CallingListColumn({
           canMarkAll={orders.length > 0}
         />
       </Box>
-      <Box sx={{ flex: 1, minHeight: 0, overflow: "auto", px: 1, pb: 1 }}>
+      <Box
+        onScroll={(event) => {
+          if (!hasMore || loadingMore) return;
+          const el = event.currentTarget;
+          if (el.scrollHeight - el.scrollTop - el.clientHeight < 96) onLoadMore?.();
+        }}
+        sx={{ flex: 1, minHeight: 0, overflow: "auto", px: 1, pb: 1 }}
+      >
         {loading && !orders.length ? (
           <Box sx={{ display: "flex", justifyContent: "center", py: 4 }}>
             <CircularProgress size={22} />
@@ -86,7 +100,29 @@ export default function CallingListColumn({
                     showMissingPhone
                   />
                 </Box>
-                <DayChip label={orderDeliveryDayLabel(order)} />
+                <DayChip
+                  label={orderDeliveryDayLabel(order)}
+                  title="Change delivery date"
+                  onClick={() => onEdit?.(order, true)}
+                />
+                <IconButton
+                  size="small"
+                  title="Edit quantity and delivery date"
+                  onClick={() => onEdit?.(order, false)}
+                  sx={{ p: 0.35 }}
+                >
+                  <Edit sx={{ fontSize: 14, color: "#64748b" }} />
+                </IconButton>
+                {canSplitBoardOrder(order) ? (
+                  <Button
+                    size="small"
+                    variant="outlined"
+                    onClick={() => onSplit?.(order)}
+                    sx={{ textTransform: "none", fontWeight: 800, fontSize: "0.68rem", minWidth: 44, px: 0.7, py: 0.2 }}
+                  >
+                    Split
+                  </Button>
+                ) : null}
                 <Button
                   size="small"
                   variant="contained"
@@ -111,6 +147,11 @@ export default function CallingListColumn({
             );
           })
         )}
+        {loadingMore ? (
+          <Box sx={{ display: "flex", justifyContent: "center", py: 1 }}>
+            <CircularProgress size={16} />
+          </Box>
+        ) : null}
       </Box>
     </Box>
   );

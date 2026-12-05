@@ -43,6 +43,8 @@ function Dashboard() {
     userRole === "SUPERADMIN" ||
     jobTitle === "SUPER_ADMIN" ||
     jobTitle === "SUPERADMIN"
+  const isAccountantAssistant =
+    jobTitle === "ACCOUNTANT_ASSISTANT" || userRole === "ACCOUNTANT_ASSISTANT"
   const [mainTab, setMainTab] = useState(() => {
     const saved = sessionStorage.getItem(DASHBOARD_TAB_KEY)
     return saved === "stock" ? TAB_STOCK : TAB_BOOKING
@@ -140,6 +142,7 @@ function Dashboard() {
             initialStartDay: location.state.bookSlot.startDay,
           }
         : null)
+    if (isAccountantAssistant) return
     if (prefill) {
       if (isAgriWorkspace) {
         openRamAgriInputOrderModal()
@@ -170,19 +173,20 @@ function Dashboard() {
 
   useEffect(() => {
     const onCopyOrderEvent = () => {
+      if (isAccountantAssistant) return
       const copyPrefill = readAndClearCopyOrderPrefill()
       if (copyPrefill) openAddOrder(null, copyPrefill)
     }
     window.addEventListener(COPY_ORDER_OPEN_EVENT, onCopyOrderEvent)
     return () => window.removeEventListener(COPY_ORDER_OPEN_EVENT, onCopyOrderEvent)
-  }, [openAddOrder])
+  }, [openAddOrder, isAccountantAssistant])
 
   useEffect(() => {
-    if (isAgriWorkspace && mainTab !== TAB_BOOKING) {
+    if ((isAgriWorkspace || isAccountantAssistant) && mainTab !== TAB_BOOKING) {
       setMainTab(TAB_BOOKING)
       sessionStorage.setItem(DASHBOARD_TAB_KEY, "booking")
     }
-  }, [isAgriWorkspace, mainTab])
+  }, [isAgriWorkspace, isAccountantAssistant, mainTab])
 
   useEffect(() => {
     const handleKeyDown = (event) => {
@@ -208,7 +212,7 @@ function Dashboard() {
 
   const headerActions = (
     <Box display="flex" gap={2} flexWrap="wrap">
-      {mainTab === TAB_BOOKING && isSuperAdmin ? (
+      {mainTab === TAB_BOOKING && isSuperAdmin && !isAccountantAssistant ? (
         <Button
           variant="outlined"
           color="secondary"
@@ -218,7 +222,7 @@ function Dashboard() {
           Database Backup
         </Button>
       ) : null}
-      {mainTab === TAB_BOOKING ? (
+      {mainTab === TAB_BOOKING && !isAccountantAssistant ? (
         <ExcelExport
           title="Export All Orders"
           onExportComplete={() => {
@@ -226,7 +230,7 @@ function Dashboard() {
           }}
         />
       ) : null}
-      {mainTab === TAB_BOOKING ? (
+      {mainTab === TAB_BOOKING && !isAccountantAssistant ? (
         <Badge badgeContent={invalidPhoneCount} color="error" max={99}>
           <Button
             variant="outlined"
@@ -239,7 +243,7 @@ function Dashboard() {
           </Button>
         </Badge>
       ) : null}
-      {!isAgriWorkspace ? (
+      {!isAgriWorkspace && !isAccountantAssistant ? (
         <Button
           variant="contained"
           startIcon={<WhatsAppIcon />}
@@ -265,7 +269,7 @@ function Dashboard() {
       <Box display="flex" justifyContent="space-between" alignItems="flex-start" mb={2} flexWrap="wrap" gap={2}>
         <Box>
           <h1 style={{ margin: 0 }}>{isAgriWorkspace ? "Ram Agri Input Orders" : "Orders"}</h1>
-          {!isAgriWorkspace ? (
+          {!isAgriWorkspace && !isAccountantAssistant ? (
             <Tabs value={mainTab} onChange={handleMainTabChange} sx={{ mt: 1 }}>
               <Tab label="Booking & Dispatch" sx={{ textTransform: "none", fontWeight: 600 }} />
               <Tab label="Stock & Lagwad" sx={{ textTransform: "none", fontWeight: 600 }} />

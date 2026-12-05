@@ -117,6 +117,7 @@ import {
   useIsSuperAdmin,
   useCanChangeOrderStatus,
   useIsAccountant,
+  useIsAccountantAssistant,
   useIsDealer,
   useDealerWallet,
   useDealerWalletById,
@@ -143,12 +144,11 @@ import { useFillViewportHeight } from "hooks/useFillViewportHeight"
 import OrderEditPanel from "./OrderEditPanel"
 import OrderRaisingIntakePanel from "./OrderRaisingIntakePanel"
 import OrderSowingDetailsPanel from "./OrderSowingDetailsPanel"
+import OrderCollectionEntries from "./OrderCollectionEntries"
 import { isNotSownOrder, resolveOrderSowStatus, sowRemainingPlants } from "./orderSowStatus"
-import ExcessBatchCoverDialog, {
-  SOW_LABEL,
-  fetchExcessWithFallback,
-  fmtNum
-} from "../order/ExcessBatchCoverDialog"
+import CollectionExcessPopup, { fetchCollectionExcessWithFallback } from "../order/CollectionExcessPopup"
+import OwnSowingDateChoice from "../order/OwnSowingDateChoice"
+import { SOW_LABEL, fmtNum } from "../order/ExcessBatchCoverDialog"
 import {
   buildOrderEditState,
   hasOrderEditChanges,
@@ -334,14 +334,27 @@ const ORDER_STATUS_LABELS = {
   PARTIALLY_COMPLETED: "Partially completed",
 }
 
+function formatWhatsAppInr(n) {
+  const x = Number(n)
+  return Number.isFinite(x) ? x.toFixed(2) : "0.00"
+}
+
+function withMrPrefix(name) {
+  const raw = String(name || "").split(" · ")[0].trim()
+  if (!raw || raw === "N/A") return "Mr. Farmer"
+  if (/^mr\.?\s/i.test(raw)) return raw
+  return `Mr. ${raw}`
+}
+
 /** WATI accept / dispatch / farm-ready preview text (dashboard). */
 function buildDashboardFarmerOrdersWatiPreviewText(watiDialogOrder, watiDialogMode) {
   if (!watiDialogOrder) return ""
   const rawFarmer = watiDialogOrder.details?.farmer
   const f = Array.isArray(rawFarmer) ? rawFarmer[0] : rawFarmer
   const orderFor = normalizeOrderFor(watiDialogOrder.details?.orderFor)
-  const name =
+  const name = withMrPrefix(
     orderFor?.name || f?.name || watiDialogOrder.farmerName?.split?.(" · ")?.[0] || "Farmer"
+  )
   const village = orderFor?.village || f?.village || "N/A"
   const taluka =
     orderFor?.talukaName ||
@@ -349,13 +362,6 @@ function buildDashboardFarmerOrdersWatiPreviewText(watiDialogOrder, watiDialogMo
     f?.talukaName ||
     f?.taluka ||
     "N/A"
-  const district =
-    orderFor?.districtName ||
-    orderFor?.district ||
-    f?.districtName ||
-    f?.district ||
-    "N/A"
-  const mobile = f?.mobileNumber || watiDialogOrder.details?.contact || "N/A"
   const plantType =
     watiDialogOrder.plantType?.split?.(" -> ")?.[0] || watiDialogOrder.details?.plantName?.name || "Plants"
   const subtype =
@@ -424,7 +430,6 @@ function buildDashboardFarmerOrdersWatiPreviewText(watiDialogOrder, watiDialogMo
 👤 नाव: *${name}*
 🏡 गाव: *${village}*
 📍 तालुका: *${taluka}*
-🗺️ जिल्हा: *${district}*
 ${watiPlantBlock}
 🌿 पाठवलेली एकूण रोपे: *${totalDispatched}*
 ${driverContactBlock}`
@@ -462,16 +467,14 @@ ${driverContactBlock}`
 👤 नाव: *${name}*
 🏡 गाव: *${village}*
 📍 तालुका: *${taluka}*
-🗺️ जिल्हा: *${district}*
-📞 मोबाईल नंबर: *${mobile}*
 ${watiPlantBlock}
 🌿 बुक केलेली एकूण रोपे: *${totalPlants}*
 
 💰 पेमेंट तपशील:
-प्रति रोप दर: *₹${watiDialogOrder.rate || 0}*
-एकूण रक्कम: *₹${total}*
-प्राप्त रक्कम: *₹${paid}*
-शिल्लक रक्कम: *₹${rem}*
+प्रति रोप दर: *₹${formatWhatsAppInr(watiDialogOrder.rate || 0)}*
+एकूण रक्कम: *₹${formatWhatsAppInr(total)}*
+प्राप्त रक्कम: *₹${formatWhatsAppInr(paid)}*
+शिल्लक रक्कम: *₹${formatWhatsAppInr(rem)}*
 
 ${bookingLine}
 
@@ -778,6 +781,31 @@ function orderStatusEnglishLabel(status) {
   )
 }
 
+/** History rows for slot rollover / WhatsApp reschedule store { bookingSlot, deliveryDate }. */
+function formatOrderEditHistoryValue(value) {
+  if (value == null || value === "") return "Not set"
+  if (value instanceof Date) return formatOrderDateDisplay(value)
+  if (typeof value === "object") {
+    const hasSlotPair =
+      Object.prototype.hasOwnProperty.call(value, "bookingSlot") ||
+      Object.prototype.hasOwnProperty.call(value, "deliveryDate")
+    if (hasSlotPair) {
+      const dateLabel =
+        value.deliveryDate != null && value.deliveryDate !== ""
+          ? formatOrderDateDisplay(value.deliveryDate, "")
+          : ""
+      if (dateLabel && dateLabel !== "[object Object]") return dateLabel
+      return "Slot updated"
+    }
+    try {
+      return JSON.stringify(value)
+    } catch {
+      return "—"
+    }
+  }
+  return String(value)
+}
+
 /** Legacy name — keep so older edits / tooling that still reference it do not trip no-undef. */
 const orderStatusMrShort = orderStatusEnglishLabel
 
@@ -960,6 +988,8 @@ function buildRegularOrderListParams({
   debouncedSearchTerm,
   orderDateRangeBy,
   selectedSalesPerson,
+  /** True when selectedSalesPerson is a DEALER row from the All sales & dealers list. */
+  selectedSalesPersonIsDealer = false,
   selectedVillage,
   selectedDistrict,
   selectedPlant,
@@ -1004,11 +1034,22 @@ function buildRegularOrderListParams({
     params.endDate = formattedEndtDate
   }
 
-  const isDealerOrSales = user?.jobTitle === "DEALER" || user?.jobTitle === "SALES"
-  if (isDealerOrSales && (user?._id || user?.id)) {
-    params.salesPerson = user._id || user.id
+  const job = String(user?.jobTitle || "").toUpperCase()
+  const selfId = user?._id || user?.id
+  if (job === "SALES" && selfId) {
+    // Role scope is salesPerson=self; keep explicit for clarity.
+    params.salesPerson = selfId
+  } else if (job === "DEALER") {
+    // Do not send salesPerson=self — BE role $or (dealer|salesPerson) already scopes;
+    // an extra salesPerson-only match hid dealer-attributed orders.
   } else if (selectedSalesPerson) {
-    params.salesPerson = selectedSalesPerson
+    const id = String(selectedSalesPerson)
+    if (selectedSalesPersonIsDealer) {
+      // BE: $or salesPerson|dealer
+      params.dealer = id
+    } else {
+      params.salesPerson = id
+    }
   }
   if (selectedVillage) {
     params.village = selectedVillage
@@ -1174,6 +1215,7 @@ function buildFarmerOrdersDashboardFiltersQuery({
   debouncedSearchTerm,
   orderDateRangeBy,
   selectedSalesPerson,
+  selectedSalesPersonIsDealer = false,
   selectedVillage,
   selectedDistrict,
   selectedPlant,
@@ -1191,6 +1233,7 @@ function buildFarmerOrdersDashboardFiltersQuery({
     debouncedSearchTerm,
     orderDateRangeBy,
     selectedSalesPerson,
+    selectedSalesPersonIsDealer,
     selectedVillage,
     selectedDistrict,
     selectedPlant,
@@ -1972,14 +2015,17 @@ const SearchableDropdown = ({
     setSearchTerm("")
   }
 
+  const sameOptValue = (a, b) => String(a ?? "") === String(b ?? "")
   const filteredOptions = options.filter((option) =>
-    option.label.toLowerCase().includes(searchTerm.toLowerCase())
+    String(option.label || "")
+      .toLowerCase()
+      .includes(searchTerm.toLowerCase())
   )
-  const selectedOption = options.find((option) => option.value === value)
+  const selectedOption = options.find((option) => sameOptValue(option.value, value))
   const displayValue = selectedOption ? selectedOption.label : placeholder
 
   const handleOptionSelect = (option) => {
-    onChange(option.value)
+    onChange(option.value == null ? "" : String(option.value))
     closeMenu()
   }
 
@@ -2069,9 +2115,9 @@ const SearchableDropdown = ({
             <div
               key={option.value}
               role="option"
-              aria-selected={option.value === value}
+              aria-selected={sameOptValue(option.value, value)}
               className={`searchable-dropdown-option ${
-                option.value === value ? "selected" : ""
+                sameOptValue(option.value, value) ? "selected" : ""
               }`}
               onMouseDown={(e) => {
                 e.preventDefault()
@@ -2623,7 +2669,7 @@ const FarmerOrdersTable = ({
   const isSuperAdmin = useIsSuperAdmin()
   const canExportOrders = isOfficeAdmin || isSuperAdmin
   const isAccountant = useIsAccountant()
-  const canEditOrderCore = isOfficeAdmin || isSuperAdmin || isAccountant
+  const isAccountantAssistant = useIsAccountantAssistant()
   /** Reassign booked-by sales / dealer (same roles as full order status changes). */
   const canReassignSalesPerson = isOfficeAdmin || isSuperAdmin
   /** Office/Super Admin: direct sow entry on unlimited order detail. */
@@ -2632,6 +2678,7 @@ const FarmerOrdersTable = ({
   const canEditPlantSubtype = canReassignSalesPerson
   const isDealer = useIsDealer()
   const isDispatchManager = useIsDispatchManager()
+  const canEditOrderCore = isOfficeAdmin || isSuperAdmin || isAccountant || isDispatchManager
   const { walletData, loading: walletLoading } = useDealerWallet()
   const user = useUserData() // Get current user data
   const userJobRoleUpper = String(user?.jobTitle || user?.role || "").toUpperCase()
@@ -2780,6 +2827,13 @@ const [subtypesLoading, setSubtypesLoading] = useState(false)
 
   // Filter options
   const [salesPeople, setSalesPeople] = useState([])
+  const selectedSalesPersonIsDealer = React.useMemo(() => {
+    if (!selectedSalesPerson) return false
+    const hit = (salesPeople || []).find(
+      (s) => String(s.value) === String(selectedSalesPerson)
+    )
+    return Boolean(hit?.isDealer)
+  }, [selectedSalesPerson, salesPeople])
   const [villages, setVillages] = useState([])
   const [districts, setDistricts] = useState([])
 
@@ -2943,6 +2997,12 @@ const [subtypesLoading, setSubtypesLoading] = useState(false)
     preview: null,
     need: 0,
     saving: false
+  })
+  const [sowDateChoice, setSowDateChoice] = useState({
+    open: false,
+    row: null,
+    patch: null,
+    offsetDays: 0
   })
   const [statusRemarkDialog, setStatusRemarkDialog] = useState({
     open: false,
@@ -3227,7 +3287,7 @@ const [subtypesLoading, setSubtypesLoading] = useState(false)
         const response = await instance.request(payload, [`${orderId}/payment`])
         
         if (response?.data) {
-          Toast.success("Payment added successfully")
+          Toast.success(response?.data?.message || "Payment added successfully")
           setShowPaymentForm(false)
           setExpandedAddPaymentAccordion(false)
           resetPaymentForm(false)
@@ -3319,6 +3379,7 @@ const [subtypesLoading, setSubtypesLoading] = useState(false)
             debouncedSearchTerm,
             orderDateRangeBy,
             selectedSalesPerson,
+            selectedSalesPersonIsDealer,
             selectedVillage,
             selectedDistrict,
             selectedPlant,
@@ -3755,6 +3816,7 @@ const [subtypesLoading, setSubtypesLoading] = useState(false)
       if (isAgriSalesOrder) {
         const instance = NetworkManager(API.INVENTORY.ADD_AGRI_SALES_ORDER_PAYMENT)
         const savedFromApi = []
+        let lastMessage = ""
         for (const payload of payments) {
           const body = {
             ...payload,
@@ -3766,12 +3828,14 @@ const [subtypesLoading, setSubtypesLoading] = useState(false)
             Toast.error("Failed to add payment")
             return
           }
+          lastMessage = response.data.message || lastMessage
           savedFromApi.push(...paymentsFromAddResponse(response.data, 1))
         }
         Toast.success(
-          payments.length === 1
-            ? "Payment added successfully"
-            : `${payments.length} payments added successfully`
+          lastMessage ||
+            (payments.length === 1
+              ? "Payment added successfully"
+              : `${payments.length} payments added successfully`)
         )
         await checkSavedPaymentsAgainstBank(
           savedFromApi,
@@ -4489,6 +4553,7 @@ const [subtypesLoading, setSubtypesLoading] = useState(false)
             debouncedSearchTerm,
             orderDateRangeBy,
             selectedSalesPerson,
+            selectedSalesPersonIsDealer,
             selectedVillage,
             selectedDistrict,
             selectedPlant,
@@ -4585,6 +4650,7 @@ const [subtypesLoading, setSubtypesLoading] = useState(false)
       debouncedSearchTerm,
       orderDateRangeBy,
       selectedSalesPerson,
+      selectedSalesPersonIsDealer,
       selectedVillage,
       selectedDistrict,
       selectedPlant,
@@ -5129,42 +5195,61 @@ const loadOrderEditTrays = async () => {
 const loadFilterOptions = async () => {
     try {
     await loadPlantOptions()
-      // Load all salespeople and dealers in a single list
+      // Sales and dispatch managers (still booked as sales person), then dealers.
+      // Separate requests: older APIs treat a comma-joined jobTitle as one exact title.
       const salesInstance = NetworkManager(API.USER.GET_USERS)
-      const salesResponse = await salesInstance.request(null, { jobTitle: "SALES" })
-
+      const dispatchInstance = NetworkManager(API.USER.GET_USERS)
       const dealersInstance = NetworkManager(API.USER.GET_DEALERS)
-      const dealersResponse = await dealersInstance.request()
+      const [salesResponse, dispatchResponse, dealersResponse] = await Promise.all([
+        salesInstance.request(null, { jobTitle: "SALES" }),
+        dispatchInstance.request(null, { jobTitle: "DISPATCH_MANAGER" }),
+        dealersInstance.request(),
+      ])
 
-      // Combine salespeople and dealers
-      const combinedData = []
+      // Combine: sales + dispatch managers (A–Z), then dealers (A–Z)
+      const salesRows = []
+      const dealerRows = []
+      const seenIds = new Set()
 
-      // Add salespeople
-      if (salesResponse?.data?.data) {
-        salesResponse.data.data.forEach((salesperson) => {
-          combinedData.push({
-            label: salesperson.name,
-            value: salesperson._id,
-            isDealer: false
-          })
+      const pushPerson = (person, isDispatchManager) => {
+        const id = person?._id != null ? String(person._id) : ""
+        if (!id || seenIds.has(id)) return
+        seenIds.add(id)
+        const name = person.name || (isDispatchManager ? "Dispatch manager" : "Sales")
+        salesRows.push({
+          label: isDispatchManager ? `${name} (Dispatch manager)` : name,
+          value: id,
+          isDealer: false,
+          isDispatchManager,
         })
       }
 
-      // Add dealers with (Dealer) label
-      if (dealersResponse?.data?.data) {
+      if (Array.isArray(salesResponse?.data?.data)) {
+        salesResponse.data.data.forEach((person) => pushPerson(person, false))
+      }
+      if (Array.isArray(dispatchResponse?.data?.data)) {
+        dispatchResponse.data.data.forEach((person) => pushPerson(person, true))
+      }
+
+      if (Array.isArray(dealersResponse?.data?.data)) {
         dealersResponse.data.data.forEach((dealer) => {
-          combinedData.push({
-            label: `${dealer.name} (Dealer)`,
-            value: dealer._id,
-            isDealer: true
+          const id = dealer?._id != null ? String(dealer._id) : ""
+          if (!id) return
+          dealerRows.push({
+            label: `${dealer.name || "Dealer"} (Dealer)`,
+            value: id,
+            isDealer: true,
           })
         })
       }
 
-      // Sort by name
-      combinedData.sort((a, b) => a.label.localeCompare(b.label))
-
-      setSalesPeople(combinedData || [])
+      const byLabel = (a, b) =>
+        String(a.label || "").localeCompare(String(b.label || ""), undefined, {
+          sensitivity: "base",
+        })
+      salesRows.sort(byLabel)
+      dealerRows.sort(byLabel)
+      setSalesPeople([...salesRows, ...dealerRows])
 
       // Load villages
       const villagesInstance = NetworkManager(API.ORDER.GET_VILLAGES)
@@ -5716,6 +5801,7 @@ const loadFilterOptions = async () => {
       selectedPlant,
       selectedSubtype,
       selectedSalesPerson,
+      selectedSalesPersonIsDealer,
       selectedVillage,
       selectedDistrict,
       filterExpectedNursery,
@@ -5730,6 +5816,7 @@ const loadFilterOptions = async () => {
       selectedPlant,
       selectedSubtype,
       selectedSalesPerson,
+      selectedSalesPersonIsDealer,
       selectedVillage,
       selectedDistrict,
       filterExpectedNursery,
@@ -6295,7 +6382,7 @@ const mapSlotForUi = (slotData) => {
     setSlotsLoading(true)
     try {
       // Per-year abortScope so parallel /slots/simple calls do not cancel each other
-      const years = [2025, 2026]
+      const years = [currentYear, currentYear + 1]
       const responses = await Promise.all(
         years.map((year) =>
           NetworkManager(API.slots.GET_SIMPLE_SLOTS, false, { abortScope: `y${year}` }).request(
@@ -6588,6 +6675,7 @@ const mapSlotForUi = (slotData) => {
           sowingPartialCover,
           leftoverFromIncomplete,
           sowBatchLinks,
+          sowingDispatchFrom,
         } = data || {}
         const orderFor = normalizeOrderFor(orderForRaw)
         const deliveryDisplay = formatDeliveryDateDisplay(
@@ -6749,6 +6837,7 @@ const mapSlotForUi = (slotData) => {
             sowingPartialCover: Array.isArray(sowingPartialCover) ? sowingPartialCover : [],
             leftoverFromIncomplete: Boolean(leftoverFromIncomplete),
             sowBatchLinks: Array.isArray(sowBatchLinks) ? sowBatchLinks : [],
+            sowingDispatchFrom: Array.isArray(sowingDispatchFrom) ? sowingDispatchFrom : [],
             productMappingId: data?.productMappingId || null,
             slotHistory: Array.isArray(bookingSlot)
               ? bookingSlot.filter(Boolean)
@@ -7039,6 +7128,7 @@ const mapSlotForUi = (slotData) => {
       debouncedSearchTerm,
       orderDateRangeBy,
       selectedSalesPerson,
+      selectedSalesPersonIsDealer,
       selectedVillage,
       selectedDistrict,
       selectedPlant,
@@ -7197,6 +7287,7 @@ const mapSlotForUi = (slotData) => {
             debouncedSearchTerm,
             orderDateRangeBy,
             selectedSalesPerson,
+            selectedSalesPersonIsDealer,
             selectedVillage,
             selectedDistrict,
             selectedPlant,
@@ -7346,9 +7437,11 @@ const mapSlotForUi = (slotData) => {
 
       const excessChecked = Boolean(dataToSend.__excessChecked)
       delete dataToSend.__excessChecked
+      const sowDateChosen = Boolean(dataToSend.__sowDateChosen)
+      delete dataToSend.__sowDateChosen
       let subtypeChangeNeedsSowing = false
 
-      if (!isAgriSalesOrder && !excessChecked && needsDeliveryExcessCheck(row, dataToSend)) {
+      if (!isAgriSalesOrder && !excessChecked && !sowDateChosen && needsDeliveryExcessCheck(row, dataToSend)) {
         const subtypeChange = isSubtypeChangePatch(row, dataToSend)
         const result = await loadExcessForRow(
           row,
@@ -7372,6 +7465,14 @@ const mapSlotForUi = (slotData) => {
             return
           }
           subtypeChangeNeedsSowing = true
+        } else if (result.preview?.ownSow?.sowed && result.preview?.newSowingPossible) {
+          setSowDateChoice({
+            open: true,
+            row,
+            patch: patchObj,
+            offsetDays: result.preview.ownSow.offsetDays
+          })
+          return
         } else if (!result.preview?.ownSow?.withinTolerance) {
           openAcceptCover(row, result, "beforeDeliveryChange", { pendingPatch: patchObj })
           return
@@ -7625,8 +7726,14 @@ const mapSlotForUi = (slotData) => {
               spId && spOpt
                 ? {
                     _id: spId,
-                    name: spOpt.label.replace(/\s*\(Dealer\)\s*$/i, "").trim(),
-                    jobTitle: spOpt.isDealer ? "DEALER" : "SALES",
+                    name: spOpt.label
+                      .replace(/\s*\((Dealer|Dispatch manager)\)\s*$/i, "")
+                      .trim(),
+                    jobTitle: spOpt.isDealer
+                      ? "DEALER"
+                      : spOpt.isDispatchManager
+                        ? "DISPATCH_MANAGER"
+                        : "SALES",
                   }
                 : o.details?.salesPerson
 
@@ -7976,7 +8083,7 @@ const mapSlotForUi = (slotData) => {
         d?.plantName?.name ||
         d?.plantType?.name ||
         ""
-      return await fetchExcessWithFallback({
+      return await fetchCollectionExcessWithFallback({
         plantId: d.plantID,
         subtypeId: subtypeId || d.plantSubtypeID,
         deliveryDate,
@@ -8000,6 +8107,7 @@ const mapSlotForUi = (slotData) => {
       preview: result.preview,
       need: orderPlantsNeed(row.details),
       windowDays: result.windowDays,
+      pastWindowDays: result.pastWindowDays,
       widened: result.widened,
       nearFree: result.nearFree,
       saving: false,
@@ -8068,11 +8176,11 @@ const mapSlotForUi = (slotData) => {
           ...pendingPatch,
           __excessChecked: true,
           excessCoverPicks: picks.map((p) => ({
-            batchId: p.batchId,
-            slotId: p.slotId,
+            entryId: p.entryId,
             plants: p.plants
           })),
-          excessCoverWindowDays: windowDays || acceptCover.windowDays || 5,
+          excessCoverWindowDays: windowDays || acceptCover.windowDays || 3,
+          excessCoverPastWindowDays: acceptCover.pastWindowDays || 12,
           ...(mode === "beforeQtyIncrease"
             ? { excessCoverNeed: Math.max(0, Number(qtyDelta || need) || 0) }
             : {}),
@@ -8083,11 +8191,15 @@ const mapSlotForUi = (slotData) => {
     }
     setAcceptCover((s) => ({ ...s, saving: true }))
     try {
-      const instance = NetworkManager(API.sowing.COVER_ORDER_FROM_BATCHES)
+      const instance = NetworkManager(API.sowing.COVER_ORDER_FROM_ENTRIES)
       const res = await instance.request(
         {
-          picks: picks.map((p) => ({ batchId: p.batchId, slotId: p.slotId, plants: p.plants })),
-          windowDays: windowDays || acceptCover.windowDays || 5
+          picks: picks.map((p) => ({ entryId: p.entryId, plants: p.plants })),
+          windowDays: windowDays || acceptCover.windowDays || 3,
+          pastWindowDays: acceptCover.pastWindowDays || 12,
+          ...(mode === "beforeQtyIncrease"
+            ? { additionalNeed: Math.max(0, Number(qtyDelta || need) || 0) }
+            : {})
         },
         [row.details.orderid]
       )
@@ -8160,8 +8272,8 @@ const mapSlotForUi = (slotData) => {
     await acceptAfterCoverChoice(row, {
       orderRemarks:
         totalFree > 0
-          ? `Excess ${fmtNum(totalFree)} within ±${windowDays || 5}d shown at accept; chose "${SOW_LABEL}"`
-          : `No excess within ±${windowDays || 15}d at accept; new sowing needed`
+          ? `Excess ${fmtNum(totalFree)} within −${acceptCover?.pastWindowDays || 12}/+${windowDays || 3}d shown at accept; chose "${SOW_LABEL}"`
+          : `No excess within −${acceptCover?.pastWindowDays || 12}/+${windowDays || 15}d at accept; new sowing needed`
     })
   }
 
@@ -9156,7 +9268,11 @@ const mapSlotForUi = (slotData) => {
             <div className="flex items-center justify-between gap-2 flex-wrap">
               <p className="text-sm text-brand-800">
                 <span className="font-semibold">✅ Ready for Dispatch View:</span> Shows all orders with &ldquo;Ready for Dispatch&rdquo; status, irrespective of date.
-                {isDispatchManager && <span className="ml-1 font-medium">You can change status and delivery date.</span>}
+                {isDispatchManager && (
+                  <span className="ml-1 font-medium">
+                    You can edit the order. A sowing change puts the plants back on the old sowing and takes them from the new one.
+                  </span>
+                )}
               </p>
               <div className="flex items-center gap-2 flex-wrap">
               <button
@@ -9421,30 +9537,6 @@ const mapSlotForUi = (slotData) => {
                 <span className="hidden sm:inline">✅ </span>Ready{" "}
                 <span className="ml-1 text-xs bg-brand-100 text-brand-700 px-1.5 py-0.5 rounded-full">
                   ({orderViewTabTotals.ready_for_dispatch})
-                </span>
-              </button>
-              <button
-                onClick={() => setViewMode("dispatch_process")}
-                className={`px-4 md:px-6 py-3 text-xs md:text-sm font-medium whitespace-nowrap border-b-2 transition-colors ${
-                  viewMode === "dispatch_process"
-                    ? "border-brand-500 text-brand-600 bg-white"
-                    : "border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300"
-                }`}>
-                <span className="hidden sm:inline">⏳ </span>Loading{" "}
-                <span className="ml-1 text-xs bg-brand-100 text-brand-700 px-1.5 py-0.5 rounded-full">
-                  ({orderViewTabTotals.dispatch_process})
-                </span>
-              </button>
-              <button
-                onClick={() => setViewMode("completed")}
-                className={`px-4 md:px-6 py-3 text-xs md:text-sm font-medium whitespace-nowrap border-b-2 transition-colors ${
-                  viewMode === "completed"
-                    ? "border-brand-500 text-brand-600 bg-white"
-                    : "border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300"
-                }`}>
-                <span className="hidden sm:inline">✅ </span>Completed{" "}
-                <span className="ml-1 text-xs bg-brand-100 text-brand-700 px-1.5 py-0.5 rounded-full">
-                  ({orderViewTabTotals.completed})
                 </span>
               </button>
               <button
@@ -10807,12 +10899,14 @@ const mapSlotForUi = (slotData) => {
                                     {remarks.length} remarks
                                   </span>
                                 )}
+                                {!isAccountantAssistant && (
                                 <button
                                   type="button"
                                   onClick={() => setQuickRemarkRow(row)}
                                   className="text-[10px] font-semibold text-brand-600 hover:text-brand-800 hover:underline">
                                   + Add
                                 </button>
+                                )}
                               </span>
                             </div>
                           )
@@ -10820,7 +10914,7 @@ const mapSlotForUi = (slotData) => {
                       </td>
                       <td className="px-2 py-2 whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
                         <div className="flex flex-col gap-0.5 items-start">
-                        {viewMode === "unsown" && isNotSownOrder(row) && isSowingCoverCandidate(row) && (
+                        {viewMode === "unsown" && isNotSownOrder(row) && isSowingCoverCandidate(row) && !isAccountantAssistant && (
                           <UnsownSowButton
                             disabled={patchLoading}
                             onClick={() => openUnsownSow(row)}
@@ -10836,7 +10930,7 @@ const mapSlotForUi = (slotData) => {
                             Pay
                           </button>
                         )}
-                        {viewMode !== "dispatch_process" && canShowSplitOrderAction(row) && (
+                        {viewMode !== "dispatch_process" && canShowSplitOrderAction(row) && !isAccountantAssistant && (
                           <button
                             onClick={(e) => {
                               e.stopPropagation()
@@ -11046,7 +11140,7 @@ const mapSlotForUi = (slotData) => {
                                     </span>
                                     )
                                   })()}
-                                  {viewMode === "unsown" && isNotSownOrder(row) && isSowingCoverCandidate(row) && (
+                                  {viewMode === "unsown" && isNotSownOrder(row) && isSowingCoverCandidate(row) && !isAccountantAssistant && (
                                     <UnsownSowButton
                                       disabled={patchLoading}
                                       onClick={() => openUnsownSow(row)}
@@ -11416,7 +11510,7 @@ const mapSlotForUi = (slotData) => {
                             })()}
                       
                             {/* Action Buttons */}
-                            {viewMode !== "dispatch_process" && canShowSplitOrderAction(row) && (
+                            {viewMode !== "dispatch_process" && canShowSplitOrderAction(row) && !isAccountantAssistant && (
                                 <div className="flex items-center justify-end pt-2 border-t border-gray-100">
                                   <button
                                     onClick={(e) => {
@@ -11461,7 +11555,8 @@ const mapSlotForUi = (slotData) => {
       {viewMode !== "booking" &&
         viewMode !== "cancelled" &&
         viewMode !== "whatsapp_log" &&
-        selectedRows.size > 0 && (
+        selectedRows.size > 0 &&
+        !isAccountantAssistant && (
         <div className="fixed bottom-0 left-0 right-0 bg-white/90 backdrop-blur-sm py-4 border-t shadow-lg z-50">
           <div className="flex justify-between items-center max-w-7xl mx-auto px-4">
             <div className="flex items-center space-x-2">
@@ -11603,7 +11698,7 @@ const mapSlotForUi = (slotData) => {
                       Edit order
                     </button>
                   )}
-                  {!(selectedOrder.isAgriSalesOrder || selectedOrder.details?.isRamAgriProduct) && (
+                  {!(selectedOrder.isAgriSalesOrder || selectedOrder.details?.isRamAgriProduct) && !isAccountantAssistant && (
                     <>
                       <button
                         type="button"
@@ -13332,6 +13427,7 @@ const mapSlotForUi = (slotData) => {
                           sowingPartialCover={selectedOrder?.details?.sowingPartialCover}
                           leftoverFromIncomplete={Boolean(selectedOrder?.details?.leftoverFromIncomplete)}
                           sowBatchLinks={selectedOrder?.details?.sowBatchLinks}
+                          sowingDispatchFrom={selectedOrder?.details?.sowingDispatchFrom}
                           sowingPlan={selectedOrder?.details?.sowingPlan}
                           plantId={selectedOrder?.details?.plantID}
                           subtypeId={selectedOrder?.details?.plantSubtypeID}
@@ -13377,6 +13473,7 @@ const mapSlotForUi = (slotData) => {
                             </div>
                           )}
 
+                        {!isAccountantAssistant && (
                         <div className="bg-white rounded-lg border p-4">
                           <h4 className="font-medium text-gray-900 mb-3">Add New Remark</h4>
                           <div className="flex gap-2">
@@ -13395,6 +13492,7 @@ const mapSlotForUi = (slotData) => {
                             </button>
                           </div>
                         </div>
+                        )}
                       </div>
                     )}
 
@@ -13404,6 +13502,7 @@ const mapSlotForUi = (slotData) => {
                           <span className="mr-2">🚚</span>
                           Dispatch Trail
                         </h3>
+                        <OrderCollectionEntries orderMongoId={selectedOrder?.details?.orderid} />
 
                         {selectedOrder?.details?.dispatchHistory &&
                         selectedOrder?.details?.dispatchHistory.length > 0 ? (
@@ -13643,6 +13742,7 @@ const mapSlotForUi = (slotData) => {
                                       numberOfPlants: "Quantity",
                                       deliveryDate: "Delivery Date",
                                       bookingSlot: "Booking slot",
+                                      "bookingSlot+deliveryDate": "Delivery slot",
                                       plantSubtype: "Plant subtype",
                                       salesPerson: "Sales person",
                                       orderPaymentStatus: "Payment status",
@@ -13701,16 +13801,18 @@ const mapSlotForUi = (slotData) => {
                                       previousValueDisplay = fmtOf(edit.previousValue)
                                       newValueDisplay = fmtOf(edit.newValue)
                                     } else if (
-                                      typeof edit.previousValue === "object" &&
-                                      edit.previousValue !== null
+                                      edit.field === "bookingSlot+deliveryDate" ||
+                                      (typeof edit.previousValue === "object" &&
+                                        edit.previousValue !== null) ||
+                                      (typeof edit.newValue === "object" && edit.newValue !== null)
                                     ) {
-                                      previousValueDisplay = JSON.stringify(edit.previousValue)
-                                    } else if (
-                                      typeof edit.newValue === "object" &&
-                                      edit.newValue !== null
-                                    ) {
-                                      newValueDisplay = JSON.stringify(edit.newValue)
+                                      previousValueDisplay = formatOrderEditHistoryValue(edit.previousValue)
+                                      newValueDisplay = formatOrderEditHistoryValue(edit.newValue)
                                     }
+
+                                    // Slot rollover stores { bookingSlot, deliveryDate }. Never pass that object to React.
+                                    previousValueDisplay = formatOrderEditHistoryValue(previousValueDisplay)
+                                    newValueDisplay = formatOrderEditHistoryValue(newValueDisplay)
 
                                     const isRateEntry = edit.field === "rate"
 
@@ -13907,6 +14009,7 @@ const mapSlotForUi = (slotData) => {
               ))}
             </div>
           )}
+          {!isAccountantAssistant && (
           <TextField
             autoFocus
             fullWidth
@@ -13919,6 +14022,7 @@ const mapSlotForUi = (slotData) => {
             disabled={quickRemarkSaving}
             inputProps={{ maxLength: 500 }}
           />
+          )}
         </DialogContent>
         <DialogActions sx={{ px: 2, pb: 2 }}>
           <Button
@@ -13926,8 +14030,9 @@ const mapSlotForUi = (slotData) => {
             disabled={quickRemarkSaving}
             sx={{ textTransform: "none" }}
           >
-            Cancel
+            {isAccountantAssistant ? "Close" : "Cancel"}
           </Button>
+          {!isAccountantAssistant && (
           <Button
             onClick={() => void submitQuickRemark()}
             variant="contained"
@@ -13936,6 +14041,7 @@ const mapSlotForUi = (slotData) => {
           >
             {quickRemarkSaving ? "Saving…" : "Add remark"}
           </Button>
+          )}
         </DialogActions>
       </Dialog>
       <ConfirmDialog
@@ -13945,16 +14051,26 @@ const mapSlotForUi = (slotData) => {
         onConfirm={confirmDialog.onConfirm}
         onCancel={() => setConfirmDialog((d) => ({ ...d, open: false }))}
       />
-      <ExcessBatchCoverDialog
+      <CollectionExcessPopup
         open={acceptCover.open}
         onClose={() => !acceptCover.saving && closeAcceptCover()}
-        preview={acceptCover.preview}
-        loading={acceptCover.saving}
+        saving={acceptCover.saving}
         need={acceptCover.need}
-        widened={Boolean(acceptCover.widened)}
-        nearFree={acceptCover.nearFree || 0}
         onCover={handleAcceptCover}
         onSow={handleAcceptSow}
+        query={{
+          plantId: acceptCover.row?.details?.plantID,
+          subtypeId: acceptCover.subtypeChange
+            ? acceptCover.pendingPatch?.plantSubtype
+            : acceptCover.row?.details?.plantSubtypeID,
+          deliveryDate:
+            acceptCover.pendingPatch?.deliveryDate || acceptCover.row?.details?.deliveryDate,
+          releaseOrderId:
+            acceptCover.mode === "beforeDeliveryChange" || acceptCover.mode === "beforeQtyIncrease"
+              ? acceptCover.row?.details?.orderid
+              : "",
+          plantName: String(acceptCover.row?.plantType || "").split(" -> ")[0] || "",
+        }}
         {...(acceptCover.mode === "beforeDeliveryChange" && acceptCover.subtypeChange
           ? { coverLabel: "Cover and change subtype" }
           : acceptCover.mode === "beforeDeliveryChange"
@@ -13962,16 +14078,13 @@ const mapSlotForUi = (slotData) => {
               coverLabel: "Cover and change date",
               requireFullCover: Boolean(acceptCover.preview?.ownSow?.sowed),
               blockWhenNoSowing: true,
-              onPickDate: handlePickDeliveryDay,
-              isDatePickable: (ymd) => Boolean(getSlotIdForDate(ymd))
             }
           : acceptCover.mode === "beforeQtyIncrease"
           ? {
               title: `Quantity increase +${fmtNum(acceptCover.qtyDelta || acceptCover.need || 0)} — pick sowing`,
               titleMr: `प्रमाण वाढ +${fmtNum(acceptCover.qtyDelta || acceptCover.need || 0)} — पेरणी निवडा`,
               coverLabel: "Cover increase from excess",
-              sowLabel: "Increase without cover — new sowing",
-              requireFullCover: true,
+              sowLabel: "Save increase",
             }
           : acceptCover.mode === "accept"
           ? {
@@ -13979,6 +14092,21 @@ const mapSlotForUi = (slotData) => {
               titleMr: "ऑर्डर स्वीकार — जास्तीच्या पेरणीतून cover?",
             }
           : {})}
+      />
+      <OwnSowingDateChoice
+        open={sowDateChoice.open}
+        offsetDays={sowDateChoice.offsetDays}
+        onClose={() => setSowDateChoice({ open: false, row: null, patch: null, offsetDays: 0 })}
+        onKeep={() => {
+          const { row, patch } = sowDateChoice
+          setSowDateChoice({ open: false, row: null, patch: null, offsetDays: 0 })
+          if (row && patch) pacthOrders({ ...patch, keepOwnSowing: true, __sowDateChosen: true }, row)
+        }}
+        onRelease={() => {
+          const { row, patch } = sowDateChoice
+          setSowDateChoice({ open: false, row: null, patch: null, offsetDays: 0 })
+          if (row && patch) pacthOrders({ ...patch, releaseOwnSowing: true, __sowDateChosen: true }, row)
+        }}
       />
       <Dialog
         open={statusRemarkDialog.open}

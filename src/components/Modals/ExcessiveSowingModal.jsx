@@ -111,7 +111,7 @@ const ExcessiveSowingModal = ({ open, onClose, onSuccess }) => {
       if (response?.data?.success) {
         const request = response.data.data || {};
         Toast.success(
-          `Packet request ${request.requestNumber || ''} created — issue stock, then sow in shed ops`.trim()
+          `${request.requestNumber || 'Request'} is sowing in progress — enter sow now`.trim()
         );
         handleClose();
         if (onSuccess) {
@@ -162,7 +162,7 @@ const ExcessiveSowingModal = ({ open, onClose, onSuccess }) => {
         <Box display="flex" alignItems="center" gap={1}>
           <AddIcon />
           <Typography variant="h6" sx={{ fontWeight: 600 }}>
-            Request Excess Packets
+            Request excess sowing
           </Typography>
         </Box>
         <IconButton onClick={handleClose} sx={{ color: 'white' }}>
@@ -178,8 +178,8 @@ const ExcessiveSowingModal = ({ open, onClose, onSuccess }) => {
         )}
 
         <Alert severity="info" sx={{ mb: 2 }}>
-          Same flow as order packet request: pending → issue stock → sowing in progress → complete sow.
-          Sowing date and ready date are entered when sowing is done in shed ops.
+          No inventory approval and no warehouse stock movement. The request is issued
+          immediately so you can enter sow. Sowing date and ready date are entered then.
         </Alert>
 
         {loadingPlants ? (
@@ -188,7 +188,7 @@ const ExcessiveSowingModal = ({ open, onClose, onSuccess }) => {
           </Box>
         ) : availablePlants.length === 0 ? (
           <Alert severity="info">
-            No plants available for excessive sowing. Make sure plants have seed products and available stock.
+            No plants available for excessive sowing. Make sure plants have an active seed product.
           </Alert>
         ) : (
           <Box>
@@ -207,7 +207,7 @@ const ExcessiveSowingModal = ({ open, onClose, onSuccess }) => {
                   Card already exists for this plant/subtype
                 </Typography>
                 <Typography variant="caption">
-                  You can still create additional requests; they join the same pending / issue queue.
+                  You can still create another request. It is issued immediately for enter sow.
                 </Typography>
               </Alert>
             )}
@@ -262,9 +262,9 @@ const ExcessiveSowingModal = ({ open, onClose, onSuccess }) => {
                             {subtype.subtypeName}
                           </Box>
                           <Chip
-                            label={`${subtype.availablePackets} packets available`}
+                            label="No stock check"
                             size="small"
-                            color={subtype.availablePackets > 0 ? 'success' : 'default'}
+                            color="default"
                             sx={{ ml: 1 }}
                           />
                         </Box>
@@ -300,7 +300,7 @@ const ExcessiveSowingModal = ({ open, onClose, onSuccess }) => {
                         </Grid>
                         <Grid item xs={6}>
                           <Typography variant="caption" color="text.secondary">
-                            Available Packets:
+                            Warehouse stock (not deducted):
                           </Typography>
                           <Typography variant="body2" sx={{ fontWeight: 600, color: '#2e7d32' }}>
                             {selectedSubtype.availablePackets} {selectedSubtype.primaryUnit?.symbol || selectedSubtype.secondaryUnit?.symbol || 'pkt'}
@@ -331,9 +331,8 @@ const ExcessiveSowingModal = ({ open, onClose, onSuccess }) => {
                     inputProps={{
                       min: 0.01,
                       step: 0.01,
-                      max: selectedSubtype?.availablePackets || 999999,
                     }}
-                    helperText={`Company seed only · max ${selectedSubtype?.availablePackets || 0} in stock`}
+                    helperText="Inventory is not checked or deducted"
                     required
                   />
                 </Grid>
@@ -371,7 +370,7 @@ const ExcessiveSowingModal = ({ open, onClose, onSuccess }) => {
                     label="Notes (Optional)"
                     value={notes}
                     onChange={(e) => setNotes(e.target.value)}
-                    placeholder="Add any notes about this excess packet request"
+                    placeholder="Add any notes about this excess sowing"
                   />
                 </Grid>
               )}
@@ -389,7 +388,7 @@ const ExcessiveSowingModal = ({ open, onClose, onSuccess }) => {
           onClick={handleCreateRequest}
           disabled={loading || !selectedPlantId || !selectedSubtypeId || !packetsRequested || parseFloat(packetsRequested) <= 0}
           startIcon={loading ? <CircularProgress size={16} /> : <AddIcon />}>
-          {loading ? 'Creating...' : 'Request Packets'}
+          {loading ? 'Creating...' : 'Request & enter sow'}
         </Button>
       </DialogActions>
     </Dialog>

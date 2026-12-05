@@ -62,7 +62,7 @@ function FreightSlipSection({ slip }) {
   return (
     <section className="rounded-lg border border-amber-200 bg-amber-50/40 p-3 space-y-2">
       <div className="flex flex-wrap items-center gap-2">
-        <h3 className="text-xs font-semibold uppercase text-amber-800">Freight slip {slip.slipNumber}</h3>
+        <h3 className="text-xs font-semibold uppercase text-amber-800">Freight slip {String(slip.slipNumber || "").replace(/^FS-/i, "")}</h3>
         <span
           className={`text-[10px] px-2 py-0.5 rounded-full font-bold ${
             isFinal ? "bg-emerald-100 text-emerald-800" : "bg-amber-200 text-amber-900"

@@ -1,11 +1,13 @@
 import React, { useEffect, useMemo, useState } from "react"
 import { useSearchParams } from "react-router-dom"
 import { Tooltip } from "@mui/material"
-import { ExternalLink, Leaf, Plus, RefreshCw, ScrollText } from "lucide-react"
+import { ClipboardPaste, ExternalLink, Leaf, Plus, RefreshCw, ScrollText } from "lucide-react"
 import { API, NetworkManager } from "network/core"
 import RollExpiredAvailableModal from "../SlotsView/RollExpiredAvailableModal"
 import { openSlotManageTab } from "../SlotsView/slotMetrics"
 import SecondaryDirectLagwadWizard from "../plantPipeline/dialogs/SecondaryDirectLagwadWizard"
+import WhatsAppPendingLagwadDialog from "../plantPipeline/dialogs/WhatsAppPendingLagwadDialog"
+import PasteLagwadMessageDialog from "../plantPipeline/dialogs/PasteLagwadMessageDialog"
 import { useLagwadMasterData } from "../plantPipeline/hooks/useLagwadMasterData"
 import { refId } from "../plantPipeline/utils/lagwadWizardHelpers"
 import { lagwadDropdownPlants, pickLagwadPlantId, pickLagwadSubtypeId } from "./lagwadPlantDefaults"
@@ -39,6 +41,8 @@ const LagwadAnalysis = () => {
   const [rollLedger, setRollLedger] = useState({ open: false, slot: null })
   const [rollExpiredSlot, setRollExpiredSlot] = useState(null)
   const [lagwadOpen, setLagwadOpen] = useState(false)
+  const [pasteOpen, setPasteOpen] = useState(false)
+  const [waRefresh, setWaRefresh] = useState(0)
 
   const hasSelection = Boolean(plantId && subtypeId)
   const { dispatchBatches, locations, trays } = useLagwadMasterData(hasSelection)
@@ -174,6 +178,12 @@ const LagwadAnalysis = () => {
                   </button>
                 </Tooltip>
               )}
+              <Tooltip title="Paste a WhatsApp आजची लागवड message for approval" arrow slotProps={tooltipSlotProps}>
+                <button type="button" onClick={() => setPasteOpen(true)} className={headerButton}>
+                  <ClipboardPaste className="h-3.5 w-3.5" />
+                  Record from message
+                </button>
+              </Tooltip>
               {hasSelection && (
                 <Tooltip title="Record secondary lagwad (direct sowing)" arrow slotProps={tooltipSlotProps}>
                   <button type="button" onClick={() => setLagwadOpen(true)} className={headerButton}>
@@ -258,6 +268,16 @@ const LagwadAnalysis = () => {
         slot={rollExpiredSlot}
         onClose={() => setRollExpiredSlot(null)}
         onSuccess={refetch}
+      />
+
+      <WhatsAppPendingLagwadDialog
+        refreshToken={waRefresh}
+        onApproved={refetch}
+      />
+      <PasteLagwadMessageDialog
+        open={pasteOpen}
+        onClose={() => setPasteOpen(false)}
+        onParsed={() => setWaRefresh((n) => n + 1)}
       />
 
       <SecondaryDirectLagwadWizard

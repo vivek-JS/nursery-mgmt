@@ -119,6 +119,7 @@ export default function PrivateLayout(props) {
   const agriLockedRedirectRef = useRef(false)
   const agriModeRedirectRef = useRef(false)
   const accountantRedirectRef = useRef(false)
+  const accountantAssistantRedirectRef = useRef(false)
   const cashierRedirectRef = useRef(false)
   const lastPathRef = useRef(location.pathname)
   const { isAgriMode } = useWorkspace()
@@ -150,6 +151,7 @@ export default function PrivateLayout(props) {
       agriLockedRedirectRef.current = false
       agriModeRedirectRef.current = false
       accountantRedirectRef.current = false
+      accountantAssistantRedirectRef.current = false
       cashierRedirectRef.current = false
       lastPathRef.current = location.pathname
     }
@@ -235,7 +237,7 @@ export default function PrivateLayout(props) {
     }
   }, [isAgriMode, agriLocked, location.pathname, navigate, userData])
  
-  // ACCOUNTANT can ONLY access: Orders and Accounting Dashboard (sidebar + route-level)
+  // ACCOUNTANT can access Orders, Accounting Dashboard, and the sequence ledger
   useEffect(() => {
     if (!userData) return
     if (accountantRedirectRef.current) return
@@ -244,15 +246,39 @@ export default function PrivateLayout(props) {
     if (!isAccountant || isSuperAdmin) return
 
     const p = location.pathname
-    // Restrict ACCOUNTANT to Orders (dashboard) and Accounting Dashboard only
+    // Orders, Accounting Dashboard, and the DC / invoice sequence ledger
     const allowed =
       p === "/u/dashboard" ||
       p === "/u/accountant-dashboard" ||
-      p.startsWith("/u/accountant-dashboard/")
+      p.startsWith("/u/accountant-dashboard/") ||
+      p === "/u/sequence-ledger/dc" ||
+      p === "/u/sequence-ledger/invoices"
 
     if (!allowed) {
       console.log(`[PrivateLayout] ACCOUNTANT user accessing ${p}, redirecting to /u/dashboard`)
       accountantRedirectRef.current = true
+      navigate("/u/dashboard", { replace: true })
+    }
+  }, [userRole, isSuperAdmin, location.pathname, navigate, userData])
+
+  // ACCOUNTANT_ASSISTANT: orders (read), accounting dashboard (view), complete orders
+  useEffect(() => {
+    if (!userData) return
+    if (accountantAssistantRedirectRef.current) return
+    const isAssistant =
+      userData?.jobTitle === "ACCOUNTANT_ASSISTANT" || userRole === "ACCOUNTANT_ASSISTANT"
+    if (!isAssistant || isSuperAdmin) return
+
+    const p = location.pathname
+    const allowed =
+      p === "/u/dashboard" ||
+      p === "/u/accountant-dashboard" ||
+      p.startsWith("/u/accountant-dashboard/") ||
+      p === "/u/dispatched-vehicles" ||
+      p.startsWith("/u/dispatched-vehicles/")
+
+    if (!allowed) {
+      accountantAssistantRedirectRef.current = true
       navigate("/u/dashboard", { replace: true })
     }
   }, [userRole, isSuperAdmin, location.pathname, navigate, userData])
@@ -284,6 +310,8 @@ export default function PrivateLayout(props) {
       p.startsWith("/u/plants/") ||
       p === "/u/sowing-gap-analysis" ||
       p.startsWith("/u/sowing-gap-analysis/") ||
+      p === "/u/old-sowing-gap-analysis" ||
+      p.startsWith("/u/old-sowing-gap-analysis/") ||
       p === "/u/sowing-capacity" ||
       p === "/u/lagwad-analysis" ||
       p.startsWith("/u/lagwad-analysis/") ||
@@ -299,6 +327,8 @@ export default function PrivateLayout(props) {
       p.startsWith("/u/inventory") ||
       p === "/u/dealers" ||
       p.startsWith("/u/dealers/") ||
+      p === "/u/sequence-ledger/dc" ||
+      p === "/u/sequence-ledger/invoices" ||
       p === "/u/farmers" ||
       p.startsWith("/u/farmers/") ||
       p === "/u/dosage-configure" ||
@@ -348,13 +378,27 @@ export default function PrivateLayout(props) {
       return true
     }
     
-    // ACCOUNTANT can only see: Orders and Accounting Dashboard tabs
-    // Check both role and jobTitle, prioritizing jobTitle
+    const isAccountantAssistant =
+      userData?.jobTitle === "ACCOUNTANT_ASSISTANT" || userRole === "ACCOUNTANT_ASSISTANT"
+    if (isAccountantAssistant) {
+      const allowedTitles = ["Orders", "Accounting Dashboard", "Complete Orders"]
+      const allowedRoutes = [
+        "/u/dashboard",
+        "/u/accountant-dashboard",
+        "/u/dispatched-vehicles",
+      ]
+      return allowedTitles.includes(menuItem.title) || allowedRoutes.includes(menuItem.route)
+    }
+
     const isAccountant = userData?.jobTitle === "ACCOUNTANT" || userRole === "ACCOUNTANT"
     if (isAccountant) {
-      // ACCOUNTANT should only see Orders (dashboard) and Accounting Dashboard in sidebar
-      const allowedTitles = ["Orders", "Accounting Dashboard"]
-      const allowedRoutes = ["/u/dashboard", "/u/accountant-dashboard"]
+      const allowedTitles = ["Orders", "Accounting Dashboard", "DC", "Invoices"]
+      const allowedRoutes = [
+        "/u/dashboard",
+        "/u/accountant-dashboard",
+        "/u/sequence-ledger/dc",
+        "/u/sequence-ledger/invoices",
+      ]
       const hasAccess = allowedTitles.includes(menuItem.title) || allowedRoutes.includes(menuItem.route)
       return hasAccess
     }
@@ -377,14 +421,16 @@ export default function PrivateLayout(props) {
         "Direct Sow Portal",
         "Slots Managment",
         "Admin Stats",
-        "Dispatched Vehicles",
+        "Complete Orders",
         "CMS",
         "Farmers",
         "Employees",
         "Inventory",
         "Ram Agri Input",
         "Dealers",
-        "Dosage Configure"
+        "Dosage Configure",
+        "DC",
+        "Invoices"
       ]
       const allowedRoutes = [
         "/u/dashboard",
@@ -403,7 +449,9 @@ export default function PrivateLayout(props) {
         "/u/inventory/ram-agri-sales-dashboard",
         AGRI_HUB_PATH,
         "/u/dealers",
-        "/u/dosage-configure"
+        "/u/dosage-configure",
+        "/u/sequence-ledger/dc",
+        "/u/sequence-ledger/invoices"
       ]
       const hasAccess = allowedTitles.includes(menuItem.title) || allowedRoutes.includes(menuItem.route)
       return hasAccess
@@ -534,7 +582,11 @@ export default function PrivateLayout(props) {
                     item.title === "Stock" ||
                     item.title === "Sell Returns" ||
                     item.title === "Purchase Returns" ||
-                    item.title === "Money Ledger"
+                    item.title === "Money Ledger" ||
+                    item.route === "/u/sequence-ledger/dc" ||
+                    item.route === "/u/sequence-ledger/invoices" ||
+                    item.title === "DC" ||
+                    item.title === "Invoices"
                   if (!agriMenuOk) return false
                 }
                 

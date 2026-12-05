@@ -12,12 +12,25 @@ import {
 } from "@mui/material"
 import DoseTable from "./DoseTable"
 import { findCropTemplate } from "./doseTemplates"
-import { MAX_DOSES, doseColors, ease, resizeDoses, setDoseGap, validateDoses } from "./dosageRules"
+import {
+  MAX_DOSES,
+  blankPlantingDose,
+  doseColors,
+  ease,
+  plantingMessageOf,
+  resizeDoses,
+  setDoseGap,
+  validateDoses,
+} from "./dosageRules"
 
 const PRESETS = [4, 7, 14, 20, 30, 43, 47, 50]
 
 function DosageCreator({ draft, label, saving, onBack, onSave, onPublish }) {
   const [doses, setDoses] = useState(draft.doses?.length ? draft.doses : resizeDoses([], 4))
+  const [plantingDose, setPlantingDose] = useState(() => (
+    plantingMessageOf(draft?.plantingDose) ? draft.plantingDose : blankPlantingDose()
+  ))
+  const [editD0, setEditD0] = useState(false)
   const [lagwad, setLagwad] = useState(() => new Date().toISOString().slice(0, 10))
   const [problems, setProblems] = useState([])
   const [askPublish, setAskPublish] = useState(false)
@@ -34,6 +47,7 @@ function DosageCreator({ draft, label, saving, onBack, onSave, onPublish }) {
     () => doses.filter((d) => String(d.messages?.mr || d.messages?.en || "").trim()).length,
     [doses]
   )
+  const d0Text = plantingMessageOf(plantingDose)
 
   const changeDose = (index, next) => {
     setDoses((current) => current.map((dose, i) => (i === index ? next : dose)))
@@ -43,10 +57,11 @@ function DosageCreator({ draft, label, saving, onBack, onSave, onPublish }) {
     setDoses((current) => setDoseGap(current, index, gap))
   }
 
-  const save = () => onSave({ ...draft, doses })
+  const save = () => onSave({ ...draft, doses, plantingDose })
 
   const openPublish = () => {
     const found = validateDoses(doses)
+    if (!d0Text) found.unshift("D0: paste the at-planting WhatsApp message")
     setProblems(found)
     if (!found.length) setAskPublish(true)
   }
@@ -55,8 +70,17 @@ function DosageCreator({ draft, label, saving, onBack, onSave, onPublish }) {
     if (!template) return
     const next = template.doses()
     setDoses(next)
+    if (typeof template.plantingDose === "function") setPlantingDose(template.plantingDose())
     setSelectedIndex(0)
     setProblems([])
+  }
+
+  const setD0Message = (value) => {
+    setPlantingDose((current) => ({
+      ...current,
+      title: current?.title || { mr: "D0 · लागवड करताना", en: "D0 · At planting" },
+      messages: { mr: value, hi: value, en: value },
+    }))
   }
 
   return (
@@ -82,7 +106,7 @@ function DosageCreator({ draft, label, saving, onBack, onSave, onPublish }) {
             </Button>
             <Typography sx={{ fontSize: 24, fontWeight: 800, color: doseColors.ink, lineHeight: 1.2 }}>{label}</Typography>
             <Typography sx={{ color: doseColors.green, fontWeight: 700, fontSize: 13 }}>
-              {count} doses · {filled} with messages · hover row to preview · click to edit
+              D0 + {count} doses · {filled} with messages · hover row to preview · click to edit
             </Typography>
           </Box>
           <Box sx={{ display: "flex", gap: 1, flexWrap: "wrap", alignItems: "center" }}>
@@ -199,6 +223,71 @@ function DosageCreator({ draft, label, saving, onBack, onSave, onPublish }) {
         </Alert>
       )}
 
+      <Box
+        onClick={() => setEditD0(true)}
+        sx={{
+          mb: 1.5,
+          border: `1px solid ${doseColors.line}`,
+          borderRadius: "16px",
+          overflow: "hidden",
+          bgcolor: "#fff",
+          cursor: "pointer",
+          boxShadow: "0 8px 28px rgba(20,34,27,0.04)",
+          "&:hover": { bgcolor: doseColors.soft },
+        }}
+      >
+        <Box
+          sx={{
+            display: "grid",
+            gridTemplateColumns: "56px 1fr auto",
+            gap: 1.5,
+            alignItems: "center",
+            px: 1.5,
+            py: 1.25,
+            borderBottom: `1px solid ${doseColors.line}`,
+            bgcolor: "rgba(156,99,0,0.08)",
+          }}
+        >
+          <Box
+            sx={{
+              width: 34,
+              height: 28,
+              borderRadius: "8px",
+              bgcolor: doseColors.amber,
+              color: "#fff",
+              display: "grid",
+              placeItems: "center",
+              fontWeight: 800,
+              fontSize: 12,
+            }}
+          >
+            D0
+          </Box>
+          <Box>
+            <Typography sx={{ fontWeight: 800, fontSize: 14, color: doseColors.ink }}>
+              {plantingDose?.title?.mr || "D0 · लागवड करताना"}
+            </Typography>
+            <Typography sx={{ fontSize: 12, color: doseColors.muted }}>
+              Before lagwad · after dispatch · telecaller WhatsApp when लागवड नोंद नाही
+            </Typography>
+          </Box>
+          <Typography sx={{ fontSize: 12, fontWeight: 700, color: doseColors.amber }}>Edit</Typography>
+        </Box>
+        <Typography
+          sx={{
+            px: 1.5,
+            py: 1.2,
+            fontSize: 12.5,
+            color: d0Text ? doseColors.ink : doseColors.muted,
+            fontStyle: d0Text ? "normal" : "italic",
+            whiteSpace: "pre-wrap",
+            fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace",
+          }}
+        >
+          {d0Text || "— no D0 planting message —"}
+        </Typography>
+      </Box>
+
       <DoseTable
         doses={doses}
         lagwad={lagwad}
@@ -209,20 +298,52 @@ function DosageCreator({ draft, label, saving, onBack, onSave, onPublish }) {
         filter={filter}
       />
 
+      <Dialog open={editD0} onClose={() => setEditD0(false)} fullWidth maxWidth="sm">
+        <DialogTitle>D0 · At planting WhatsApp</DialogTitle>
+        <DialogContent>
+          <Typography sx={{ color: doseColors.muted, fontSize: 13, mb: 1.5 }}>
+            Shown on telecaller cards before lagwad is recorded. Not part of the D1–Dn schedule.
+          </Typography>
+          <TextField
+            label="Full WhatsApp message"
+            value={d0Text}
+            onChange={(e) => setD0Message(e.target.value)}
+            fullWidth
+            multiline
+            minRows={10}
+            sx={{
+              "& .MuiInputBase-root": {
+                fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace",
+                fontSize: 13,
+                lineHeight: 1.5,
+              },
+            }}
+          />
+        </DialogContent>
+        <DialogActions sx={{ px: 3, pb: 2 }}>
+          <Button onClick={() => setPlantingDose(blankPlantingDose())} sx={{ textTransform: "none", mr: "auto" }}>
+            Reset default
+          </Button>
+          <Button onClick={() => setEditD0(false)} variant="contained" sx={{ bgcolor: doseColors.green, textTransform: "none" }}>
+            Done
+          </Button>
+        </DialogActions>
+      </Dialog>
+
       <Dialog open={askPublish} onClose={() => setAskPublish(false)}>
         <DialogTitle>Publish this schedule?</DialogTitle>
         <DialogContent>
           <Typography>
-            {count} doses will go live for {label}. New crop plans use this version; already-sent doses stay as they were.
+            D0 + {count} doses will go live for {label}. New crop plans use this version; already-sent doses stay as they were.
           </Typography>
         </DialogContent>
         <DialogActions sx={{ px: 3, pb: 2, gap: 1 }}>
-          <Button onClick={() => { setAskPublish(false); onPublish(doses, false) }} sx={{ textTransform: "none" }}>
+          <Button onClick={() => { setAskPublish(false); onPublish(doses, false, plantingDose) }} sx={{ textTransform: "none" }}>
             New farmers only
           </Button>
           <Button
             variant="contained"
-            onClick={() => { setAskPublish(false); onPublish(doses, true) }}
+            onClick={() => { setAskPublish(false); onPublish(doses, true, plantingDose) }}
             sx={{ bgcolor: doseColors.green, textTransform: "none", "&:hover": { bgcolor: doseColors.greenDark } }}
           >
             Also pending doses

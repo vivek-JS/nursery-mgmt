@@ -94,6 +94,11 @@ const CompleteInvoicePDF = ({ open, onClose, dispatchData }) => {
     )
     const dispatchedQty = Number(dispatchDetail?.dispatchQuantity || 0)
     const rate = Number(order?.rate || order?.details?.rate || 0)
+    const hasRate = Number.isFinite(rate) && rate > 0
+    const inr = (n) => {
+      const v = Number(n)
+      return Number.isFinite(v) ? `₹${v.toLocaleString("en-IN")}` : ""
+    }
     const freight = resolveOrderFreightCharges(order)
     const plantLines = getPlantLineItemsFromOrder(order)
     const multiAmount = plantLineItemsTotalAmount(order)
@@ -142,7 +147,7 @@ const CompleteInvoicePDF = ({ open, onClose, dispatchData }) => {
     const returnReason = String(order?.returnReason ?? order?.details?.returnReason ?? "").trim()
     const remarkRows = [
       remark.trim() && ["शेरा", remark.trim()],
-      returned > 0 && returnReason && ["परत कारण", returnReason],
+      returnReason && ["नोट", returnReason],
       freightRemark && ["वाहतूक शेरा", freightRemark],
     ].filter(Boolean)
 
@@ -289,8 +294,11 @@ const CompleteInvoicePDF = ({ open, onClose, dispatchData }) => {
                             borderBottom: `1px solid ${BORDER}`,
                           }}
                         >
-                          {ln.qty.toLocaleString()} × ₹{ln.rate.toLocaleString()} = ₹
-                          {ln.amount.toLocaleString()}
+                          {Number(ln.rate) > 0
+                            ? `${Number(ln.qty || 0).toLocaleString("en-IN")} × ${inr(ln.rate)} = ${inr(
+                                ln.amount ?? Number(ln.qty || 0) * Number(ln.rate)
+                              )}`
+                            : `${Number(ln.qty || 0).toLocaleString("en-IN")} रोपे`}
                         </td>
                       </tr>
                     ))
@@ -303,8 +311,12 @@ const CompleteInvoicePDF = ({ open, onClose, dispatchData }) => {
                       ]
                     : [
                         ["डिस्पॅच प्रमाण", `${dispatchedQty} रोपे`],
-                        ["दर", `₹${rate.toLocaleString()} / रोप`],
-                        ["रोप रक्कम", `₹${plantAmount.toLocaleString()}`],
+                        ...(hasRate
+                          ? [
+                              ["दर", `${inr(rate)} / रोप`],
+                              ["रोप रक्कम", inr(plantAmount)],
+                            ]
+                          : []),
                       ]),
                   ...(freight > 0
                     ? [["वाहतूक / Freight", `₹${freight.toLocaleString()}`]]

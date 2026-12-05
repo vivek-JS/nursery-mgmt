@@ -3,9 +3,11 @@ import moment from "moment"
 import { NetworkManager, API } from "network/core"
 import { Toast } from "helpers/toasts/toastHelper"
 import { BankApprovalMenu } from "./BankApprovalMenu"
-import { StatusBadge } from "./StatusBadge"
+import { BankVerifiedChip, StatusBadge } from "./StatusBadge"
 import { getStatementMatchPresentation } from "./bankMatchLabels"
 import { CashbookPanel } from "./CashbookPanel"
+import { BankCheckConfirmModal } from "./BankCheckConfirmModal"
+import { UtrCorrectionButton } from "./UtrCorrectionButton"
 
 const SUB_TABS = [
   { id: "pending", label: "Pending" },
@@ -30,6 +32,7 @@ const CHECK_LABEL = {
   AMOUNT_MISMATCH: { text: "Amount mismatch", tone: "bad" },
   MULTIPLE_MATCH: { text: "Several possible credits", tone: "warn" },
   NEEDS_REVIEW: { text: "Needs confirmation", tone: "warn" },
+  NEEDS_CONFIRMATION: { text: "Pick a bank line", tone: "warn" },
   NOT_FOUND: { text: "Not in bank", tone: "warn" },
 }
 
@@ -104,6 +107,8 @@ export function BankReconciliationLive({
   /** paymentId → { result, message } from the last on-demand check. */
   const [checkResults, setCheckResults] = useState({})
   const [checkingPaymentId, setCheckingPaymentId] = useState(null)
+  const [confirmAsk, setConfirmAsk] = useState(null)
+  const [confirmBusyId, setConfirmBusyId] = useState(null)
 
   const [suspenseList, setSuspenseList] = useState([])
   const [loadingSuspense, setLoadingSuspense] = useState(false)
@@ -279,6 +284,9 @@ export function BankReconciliationLive({
         if (reqId !== pendingReqIdRef.current) return
 
         const body = res?.data ?? {}
+        if (body.statementRefreshError) {
+          Toast.error(`Could not refresh the bank statement: ${body.statementRefreshError}`)
+        }
         const page = Array.isArray(body.data) ? body.data : []
         const total = Number(body.total ?? 0)
         setPendingTotal(total)
@@ -349,6 +357,10 @@ export function BankReconciliationLive({
       })
       const data = res?.data?.data ?? {}
       setCheckResults((prev) => ({ ...prev, [String(p.paymentId)]: data }))
+      if (data.result === "NEEDS_CONFIRMATION") {
+        setConfirmAsk({ payment: p, message: data.message, candidates: data.candidates || [] })
+        return
+      }
       if (data.result === "VERIFIED") {
         Toast.success(data.message || "Payment verified by bank")
         setPendingRows((prev) => prev.filter((row) => String(row.paymentId) !== String(p.paymentId)))
@@ -377,6 +389,34 @@ export function BankReconciliationLive({
       Toast.error(apiError(e, "Bank check failed"))
     } finally {
       setCheckingPaymentId(null)
+    }
+  }
+
+  const handleConfirmLine = async (line) => {
+    if (!confirmAsk?.payment) return
+    const payment = confirmAsk.payment
+    setConfirmBusyId(line.statementLineId)
+    try {
+      const res = await NetworkManager(API.BANKING.POST_CONFIRM_PAYMENT).request({
+        source: payment.source,
+        orderMongoId: payment.orderMongoId,
+        paymentId: String(payment.paymentId),
+        statementLineId: line.statementLineId,
+      })
+      const data = res?.data?.data ?? {}
+      if (data.result !== "VERIFIED") {
+        Toast.error(data.message || "Could not match that line")
+        return
+      }
+      Toast.success(data.message || "Matched the selected bank line")
+      setConfirmAsk(null)
+      setPendingRows((prev) => prev.filter((row) => String(row.paymentId) !== String(payment.paymentId)))
+      setPendingTotal((n) => Math.max(0, n - 1))
+      if (onRefreshForApproval) await onRefreshForApproval()
+    } catch (e) {
+      Toast.error(apiError(e, "Could not match that line"))
+    } finally {
+      setConfirmBusyId(null)
     }
   }
 
@@ -536,6 +576,14 @@ export function BankReconciliationLive({
 
   return (
     <div className="space-y-4">
+      <BankCheckConfirmModal
+        payment={confirmAsk?.payment}
+        message={confirmAsk?.message}
+        candidates={confirmAsk?.candidates}
+        busyId={confirmBusyId}
+        onClose={() => setConfirmAsk(null)}
+        onConfirm={handleConfirmLine}
+      />
       <div className="erp-card animate-fade-up stagger-2 p-4">
         <div className="flex flex-wrap items-start justify-between gap-3 mb-3">
           <div>
@@ -642,6 +690,27 @@ export function BankReconciliationLive({
             checkResults={checkResults}
             checkingPaymentId={checkingPaymentId}
             onCheck={handleCheckBank}
+            onCollect={async (p) => {
+              await onApproveOrReject(
+                p.orderId,
+                String(p.paymentId),
+                "COLLECTED",
+                p.source,
+                p.orderMongoId,
+                p.paymentIndex
+              )
+              void fetchPending()
+            }}
+            collectingId={updatingPaymentId}
+            onUtrCorrected={(paymentId, utr) => {
+              setPendingRows((prev) =>
+                prev.map((row) =>
+                  String(row.paymentId) === String(paymentId)
+                    ? { ...row, utrNumber: utr, transactionId: utr, utrCorrectedOnce: true }
+                    : row
+                )
+              )
+            }}
             onRefresh={() => fetchPending()}
             onLoadMore={loadMorePending}
           />
@@ -749,6 +818,9 @@ function PendingTable({
   checkResults,
   checkingPaymentId,
   onCheck,
+  onCollect,
+  collectingId,
+  onUtrCorrected,
   onRefresh,
   onLoadMore,
 }) {
@@ -759,9 +831,9 @@ function PendingTable({
   return (
     <>
       <p className="text-xs text-muted-foreground mb-2">
-        ERP payments with a UTR or cheque. The Statement column is the match
-        against the loaded bank file (UTR + amount). Date range above is for
-        Sync / Statement, not this list.
+        Every payment stays Pending until an accountant marks it collected.
+        A Bank verified chip means the statement already matched it. Payments
+        the bank has not matched stay in this list with the same Pending status.
       </p>
       <RefreshBar onRefresh={onRefresh} loading={loading}>
         {shown > 0 && (
@@ -804,13 +876,33 @@ function PendingTable({
                       <td>{p.farmerName || p.customerName || "—"}</td>
                       <td className="tabular">{fmtAmount(p.paidAmount)}</td>
                       <td>{p.modeOfPayment}</td>
-                      <td>{paymentRef(p)}</td>
+                      <td>
+                        <div className="flex items-center gap-1.5">
+                          <span className="break-all">{paymentRef(p)}</span>
+                          <UtrCorrectionButton
+                            source={p.source}
+                            orderMongoId={p.orderMongoId}
+                            paymentId={p.paymentId}
+                            currentUtr={p.utrNumber || p.transactionId || ""}
+                            paymentStatus={p.paymentStatus}
+                            bankVerificationStatus={p.bankVerificationStatus}
+                            modeOfPayment={p.modeOfPayment}
+                            correctedOnce={p.utrCorrectedOnce}
+                            onCorrected={(utr) => onUtrCorrected?.(p.paymentId, utr)}
+                          />
+                        </div>
+                      </td>
                       <td>
                         {label ? (
                           <Pill tone={label.tone}>{label.text}</Pill>
                         ) : (
                           <Pill tone="muted">Not checked</Pill>
                         )}
+                        <BankVerifiedChip
+                          show={
+                            p.bankVerificationStatus === "BANK_VERIFIED" || p.paymentStatus === "BANK_VERIFIED"
+                          }
+                        />
                         {outcome?.message && (
                           <div className="text-[11px] text-muted-foreground mt-0.5 max-w-[22rem]">
                             {outcome.message}
@@ -818,15 +910,27 @@ function PendingTable({
                         )}
                       </td>
                       <td>
-                        <button
-                          type="button"
-                          className="text-[11px] font-semibold px-2 py-1 rounded-sm border border-teal-600/40 text-teal-800 hover:bg-teal-500/10 disabled:opacity-50"
-                          disabled={!hasRef || checkingPaymentId === id}
-                          title={hasRef ? "Check this UTR against the bank" : "No reference to check"}
-                          onClick={() => onCheck(p)}
-                        >
-                          {checkingPaymentId === id ? "…" : "Check bank"}
-                        </button>
+                        {p.bankVerificationStatus === "BANK_VERIFIED" || p.paymentStatus === "BANK_VERIFIED" ? (
+                          <button
+                            type="button"
+                            className="text-[11px] font-semibold px-2 py-1 rounded-sm border border-emerald-700/40 text-emerald-900 hover:bg-emerald-50 disabled:opacity-50"
+                            disabled={collectingId === id}
+                            title="Bank matched. Accountant marks this collected."
+                            onClick={() => onCollect?.(p)}
+                          >
+                            {collectingId === id ? "…" : "Collect"}
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            className="text-[11px] font-semibold px-2 py-1 rounded-sm border border-teal-600/40 text-teal-800 hover:bg-teal-500/10 disabled:opacity-50"
+                            disabled={!hasRef || checkingPaymentId === id}
+                            title={hasRef ? "Check this UTR against the bank" : "No reference to check"}
+                            onClick={() => onCheck(p)}
+                          >
+                            {checkingPaymentId === id ? "…" : "Check bank"}
+                          </button>
+                        )}
                       </td>
                     </tr>
                   )
@@ -887,7 +991,10 @@ function VerifiedTable({ rows, loading, updatingPaymentId, onRefresh, onApproveO
                       <td>{paymentRef(p)}</td>
                       <td>{p.farmerName || p.customerName || "—"}</td>
                       <td>
-                        <StatusBadge status="BANK_VERIFIED" />
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <StatusBadge status="PENDING" />
+                          <BankVerifiedChip show />
+                        </div>
                         <div className="text-[11px] text-muted-foreground mt-0.5">{match.label}</div>
                       </td>
                       <td>

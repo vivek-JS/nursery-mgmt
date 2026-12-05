@@ -7,12 +7,14 @@ const DAY_TONE = {
   Parva: { bg: "#ccfbf1", color: "#0f766e" },
 };
 
-export function DayChip({ label }) {
+export function DayChip({ label, onClick, title }) {
   if (!label) return null;
   const tone = DAY_TONE[label] || { bg: "#f1f5f9", color: "#334155" };
   return (
     <Box
       component="span"
+      title={title}
+      onClick={onClick}
       sx={{
         px: 0.7,
         py: 0.1,
@@ -23,6 +25,7 @@ export function DayChip({ label }) {
         fontWeight: 800,
         lineHeight: 1.5,
         whiteSpace: "nowrap",
+        cursor: onClick ? "pointer" : "default",
       }}
     >
       {label}

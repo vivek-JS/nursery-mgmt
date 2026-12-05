@@ -32,11 +32,11 @@ export const MIS_COLUMN_GUIDE_EN = {
   },
   partiallyCompleted: {
     title: "Partial",
-    body: "Partly dispatched; some plants still remaining on the order.",
+    body: "Partly dispatched. The plant count is what is still left, not the original booking.",
   },
   yetToDispatch: {
     title: "Yet to dispatch",
-    body: "Sum of Accepted through Partial + Other — not fully Out/Done yet.",
+    body: "Sum of Accepted through Partial + Other. Partial counts plants still left, not the original booking.",
   },
   dispatched: {
     title: "Out / Dispatched",
@@ -108,11 +108,11 @@ export const MIS_COLUMN_GUIDE_HI = {
   },
   partiallyCompleted: {
     title: "Partial",
-    body: "Kuch dispatch ho chuka, kuch plants abhi baki.",
+    body: "Kuch dispatch ho chuka. Plant count = jo abhi baki hai (remaining), poori booking nahi.",
   },
   yetToDispatch: {
     title: "Yet to dispatch",
-    body: "Accepted se Partial + Other ka jod — abhi poora Out/Done nahi hua.",
+    body: "Accepted se Partial + Other ka jod. Partial mein sirf baki plants count hote hain.",
   },
   dispatched: {
     title: "Out",

@@ -80,11 +80,15 @@ export function hasPlants(cell) {
 
 export const nowCell = (row) => row?.now || row?.current || null
 
-/** The cards one variety shows: now (if it has plants or overdue) then its own dated cells. */
+/** Past free dates (oldest first), then Now, then future — date-wise excess. */
 export function rowCards(row) {
   const now = nowCell(row)
-  const showNow = hasPlants(now) || Number(now?.overdue?.booked) > 0 || Number(now?.overdue?.unsold) > 0
+  const showNow = hasPlants(now) || Number(now?.overdue?.booked) > 0
+  const past = (row?.pastCells || [])
+    .filter(hasPlants)
+    .map((cell) => ({ ...cell, isNow: false, isPast: true }))
   return [
+    ...past,
     ...(showNow ? [{ ...now, key: "now", isNow: true }] : []),
     ...(row?.cells || []).filter(hasPlants).map((cell) => ({ ...cell, isNow: false })),
   ]
@@ -138,21 +142,36 @@ export function modeTotal(row, mode = "excess") {
 }
 
 /**
- * Board columns: "now" (current slot + overdue) then one column per date that has plants in any row.
- * Dates with nothing are skipped, so 16 Oct can sit right next to 20 Oct.
+ * Board columns: past free dates, then "now", then future dates with plants.
  */
 export function boardColumns(rows) {
   const list = rows || []
   const ranges = new Set(list.map((row) => nowCell(row)).filter((cell) => cell?.startDay).map((cell) => `${cell.startDay}|${cell.endDay}`))
   const [nowStart, nowEnd] = ranges.size === 1 ? [...ranges][0].split("|") : ["", ""]
+  const pastByKey = new Map()
+  for (const row of list) {
+    for (const cell of row.pastCells || []) {
+      if (!cell?.key || pastByKey.has(cell.key)) continue
+      pastByKey.set(cell.key, cell)
+    }
+  }
   const columns = [
+    ...[...pastByKey].sort(([a], [b]) => a.localeCompare(b)).map(([key, cell]) => ({
+      key,
+      startDay: cell.startDay,
+      endDay: cell.endDay,
+      shared: true,
+      past: true,
+      ...cellLabel(cell),
+      sub: cellLabel(cell).sub ? `Past · ${cellLabel(cell).sub}` : "Past",
+    })),
     {
       key: "now",
       startDay: nowStart,
       endDay: nowEnd,
       range: nowStart ? slotRangeLabel(nowStart, nowEnd) : "",
       shared: ranges.size <= 1,
-      sub: "Now + overdue",
+      sub: "Now",
     },
   ]
   const byKey = new Map()
@@ -169,7 +188,11 @@ export function boardColumns(rows) {
 
 export function cellFor(row, column) {
   if (column.key === "now") return nowCell(row)
-  return (row.cells || []).find((cell) => cell.key === column.key) || null
+  return (
+    (row.pastCells || []).find((cell) => cell.key === column.key) ||
+    (row.cells || []).find((cell) => cell.key === column.key) ||
+    null
+  )
 }
 
 /** Rows grouped under their crop, in the order the crops first appear (keeps urgent-first sorting). */

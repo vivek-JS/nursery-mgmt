@@ -196,7 +196,7 @@ const PlantTrackingTable = () => {
     const multipliers = {
       R1: 10,
       R2: 10,
-      R3: 9
+      R3: 10
     }
     return bottles * multipliers[size]
   }

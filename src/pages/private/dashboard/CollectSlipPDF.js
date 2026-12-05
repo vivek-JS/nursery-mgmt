@@ -1,10 +1,67 @@
 import { Dialog } from "@mui/material"
-import React, { useRef } from "react"
+import React, { useEffect, useRef, useState } from "react"
 import html2canvas from "html2canvas"
 import jsPDF from "jspdf"
+import { NetworkManager, API } from "network/core"
+
+function plantsOnDetail(detail) {
+  const crates = Array.isArray(detail?.crates) ? detail.crates : []
+  let fromCrates = 0
+  for (const crate of crates) {
+    const rows = Array.isArray(crate?.crateDetails) ? crate.crateDetails : []
+    if (rows.length) {
+      fromCrates += rows.reduce((sum, row) => sum + Number(row?.plantCount || 0), 0)
+    } else {
+      fromCrates += Number(crate?.plantCount || crate?.quantity || 0)
+    }
+  }
+  const pack = Number(detail?.packQuantity || 0)
+  const billed = Number(detail?.dispatchQuantity || 0)
+  return Math.max(fromCrates, pack, billed)
+}
+
+function primarySowing(items) {
+  const rows = Array.isArray(items) ? items : []
+  if (!rows.length) return null
+  return [...rows].sort(
+    (a, b) => (Number(b?.sowedQuantity) || 0) - (Number(a?.sowedQuantity) || 0)
+  )[0]
+}
 
 const CollectSlipPDF = ({ open, onClose, dispatchData }) => {
   const printRef = useRef()
+  const [sowByOrder, setSowByOrder] = useState({})
+  const orderKey = (Array.isArray(dispatchData?.orderIds) ? dispatchData.orderIds : [])
+    .map((order) => String(order?._id || ""))
+    .filter(Boolean)
+    .join(",")
+
+  useEffect(() => {
+    if (!orderKey) {
+      setSowByOrder({})
+      return undefined
+    }
+    let alive = true
+    Promise.all(
+      orderKey.split(",").map((orderId) =>
+        NetworkManager(API.sowing.GET_SOWING_ENTRIES_FOR_ORDER)
+          .request({}, { orderId })
+          .then((res) => ({ orderId, sowing: primarySowing(res?.data?.items) }))
+          .catch(() => ({ orderId, sowing: null }))
+      )
+    ).then((rows) => {
+      if (!alive) return
+      const next = {}
+      for (const row of rows) {
+        if (row.sowing) next[row.orderId] = row.sowing
+      }
+      setSowByOrder(next)
+    })
+    return () => {
+      alive = false
+    }
+  }, [orderKey])
+
   if (!dispatchData) return null
 
   const generatePDF = async () => {
@@ -65,6 +122,21 @@ const CollectSlipPDF = ({ open, onClose, dispatchData }) => {
     }
   }
 
+  const varietyLabel = (order, fallback = "") => {
+    const variety = String(
+      order?.plantDetails?.subtypeName ||
+        order?.plantSubtype?.name ||
+        order?.details?.plantSubtype?.name ||
+        ""
+    ).trim()
+    if (variety) return variety
+    const raw = String(fallback || order?.plantDetails?.name || "")
+      .replace(/&gt;/g, ">")
+      .trim()
+    const parts = raw.split(/\s*(?:->|>|\/)\s*/).map((part) => part.trim()).filter(Boolean)
+    return parts.length > 1 ? parts[parts.length - 1] : parts[0] || "Unknown"
+  }
+
   const buildPlantsFromOrderDispatchDetails = () => {
     const details = Array.isArray(dispatchData?.orderDispatchDetails) ? dispatchData.orderDispatchDetails : []
     const orders = Array.isArray(dispatchData?.orderIds) ? dispatchData.orderIds : []
@@ -74,20 +146,23 @@ const CollectSlipPDF = ({ open, onClose, dispatchData }) => {
     const plantMap = new Map()
 
     details.forEach((detail) => {
-      const dispatchQty = Number(detail?.dispatchQuantity || 0)
+      const dispatchQty = plantsOnDetail(detail)
       if (dispatchQty <= 0) return
-      const order = orderById.get(String(detail?.orderId || ""))
-      const plantName = order?.plantDetails?.name || "Unknown Plant"
+      const orderId = String(detail?.orderId || "")
+      const order = orderById.get(orderId)
+      const plantName = varietyLabel(order)
 
       if (!plantMap.has(plantName)) {
         plantMap.set(plantName, {
           name: plantName,
           pickupDetails: [],
           crates: [],
+          orderIds: [],
         })
       }
 
       const currentPlant = plantMap.get(plantName)
+      if (orderId && !currentPlant.orderIds.includes(orderId)) currentPlant.orderIds.push(orderId)
       const sourceCrates = Array.isArray(detail?.crates) ? detail.crates : []
       if (sourceCrates.length > 0) {
         sourceCrates.forEach((crate) => {
@@ -111,15 +186,15 @@ const CollectSlipPDF = ({ open, onClose, dispatchData }) => {
     return Array.from(plantMap.values())
   }
 
-  const fallbackPlants = Array.isArray(dispatchData?.plants) ? dispatchData.plants : []
+  const fallbackPlants = (Array.isArray(dispatchData?.plants) ? dispatchData.plants : []).map((plant) => ({
+    ...plant,
+    name: varietyLabel(null, plant?.name),
+  }))
   const detailPlants = buildPlantsFromOrderDispatchDetails()
   const plantsForSlip = detailPlants.length > 0 ? detailPlants : fallbackPlants
 
   const totalPlantsFromDetails = Array.isArray(dispatchData?.orderDispatchDetails)
-    ? dispatchData.orderDispatchDetails.reduce(
-        (sum, detail) => sum + Number(detail?.dispatchQuantity || 0),
-        0
-      )
+    ? dispatchData.orderDispatchDetails.reduce((sum, detail) => sum + plantsOnDetail(detail), 0)
     : 0
   const totalPlantsFromCrates =
     plantsForSlip.reduce(
@@ -145,6 +220,13 @@ const CollectSlipPDF = ({ open, onClose, dispatchData }) => {
     const fs = (n) => `${Math.round(n * scale)}px`
     return plantsForSlip.map((plant, plantIndex) => {
       const cleanPlantName = plant.name?.replace(/&gt;/g, ">").replace(/\s*-\s*>\s*/g, "-")
+      const sowing = (plant.orderIds || [])
+        .map((id) => sowByOrder[id])
+        .filter(Boolean)
+        .sort((a, b) => (Number(b.sowedQuantity) || 0) - (Number(a.sowedQuantity) || 0))[0]
+      const sowingLabel = sowing
+        ? `${sowing.requestNumber || "Sowing"} · ${(Number(sowing.sowedQuantity) || 0).toLocaleString("en-IN")} sowed`
+        : ""
       const cavityShades = new Map()
       ;(Array.isArray(plant?.pickupDetails) ? plant.pickupDetails : []).forEach((pickup) => {
         if (!cavityShades.has(pickup.cavityName)) cavityShades.set(pickup.cavityName, [])
@@ -155,6 +237,11 @@ const CollectSlipPDF = ({ open, onClose, dispatchData }) => {
           {/* Plant Name */}
           <div style={{ fontSize: fs(14), fontWeight: "900", border: "2px solid #000", padding: `${fs(3)} ${fs(6)}`, textAlign: "center", textTransform: "uppercase", marginBottom: fs(6), letterSpacing: "0.5px" }}>
             🌱 {cleanPlantName}
+            {sowingLabel ? (
+              <div style={{ fontSize: fs(11), fontWeight: "800", textTransform: "none", marginTop: fs(2) }}>
+                {sowingLabel}
+              </div>
+            ) : null}
           </div>
 
           {(Array.isArray(plant?.crates) ? plant.crates : []).map((rawCrate, crateIndex) => {

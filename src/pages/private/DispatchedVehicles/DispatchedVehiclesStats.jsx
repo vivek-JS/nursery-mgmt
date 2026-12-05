@@ -3,7 +3,7 @@ import { CheckCircle, Package, Truck, Users } from "lucide-react";
 
 export default function DispatchedVehiclesStats({ stats }) {
   const cards = [
-    { label: "Vehicles", value: stats.vehicles, icon: Truck, tone: "text-green-700 bg-green-50 border-green-100" },
+    { label: "Entries", value: stats.vehicles, icon: Truck, tone: "text-green-700 bg-green-50 border-green-100" },
     { label: "Orders", value: stats.orders, icon: Users, tone: "text-blue-700 bg-blue-50 border-blue-100" },
     { label: "Plants", value: stats.plants.toLocaleString(), icon: Package, tone: "text-purple-700 bg-purple-50 border-purple-100" },
     { label: "Delivered", value: stats.delivered, icon: CheckCircle, tone: "text-emerald-700 bg-emerald-50 border-emerald-100" },

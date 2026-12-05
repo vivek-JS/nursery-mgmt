@@ -5,6 +5,8 @@ import { OrgSwitcher } from "./OrgSwitcher"
 const TABS = [
   { id: "payments", label: "Payments", icon: "₹" },
   { id: "advances", label: "Advances", icon: "⏳" },
+  { id: "balances", label: "Balances", icon: "⚖️" },
+  { id: "drivers", label: "Driver pay", icon: "🚛" },
   { id: "bank", label: "Bank Recon", icon: "🏦" },
   { id: "ledger-parties", label: "All farmers", icon: "👥" },
   { id: "central-ledger", label: "Central ledger", icon: "📒" },
@@ -24,8 +26,12 @@ export function DashboardHeader({
   userInitials,
   agriOnly = false,
   showPayouts = false,
+  viewOnly = false,
 }) {
-  const tabs = TABS.filter((t) => !t.requiresPaymentAccess || showPayouts)
+  const tabs = TABS.filter((t) => {
+    if (viewOnly) return t.id === "payments" || t.id === "advances"
+    return !t.requiresPaymentAccess || showPayouts
+  })
   return (
     <header className="bg-card border-b border-border sticky top-0 z-30 shadow-erp-sm w-full min-w-0 max-w-full">
       <div className="px-5 py-2.5 flex items-center justify-between gap-4 min-w-0">
@@ -74,12 +80,14 @@ export function DashboardHeader({
             key={tab.id}
             type="button"
             onClick={() => onTabChange(tab.id)}
-            className={`flex items-center gap-1.5 px-4 py-2 text-xs font-semibold border-b-2 transition-all duration-150 ${
-              activeTab === tab.id ? "border-primary text-primary" : "border-transparent text-muted-foreground hover:text-foreground hover:border-border"
+            className={`flex items-center gap-1.5 whitespace-nowrap px-4 py-2.5 text-sm font-bold tracking-tight border-b-2 transition-all duration-150 ${
+              activeTab === tab.id
+                ? "border-primary text-primary"
+                : "border-transparent text-foreground/75 hover:text-foreground hover:border-border"
             }`}
           >
-            <span>{tab.icon}</span>
-            {tab.label}
+            <span className="text-base leading-none">{tab.icon}</span>
+            <span>{tab.label}</span>
             {tab.id === "payments" && pendingCount > 0 && (
               <span className="text-[10px] badge-pending px-1.5 py-0.5 rounded-full font-bold ml-0.5">{pendingCount}</span>
             )}

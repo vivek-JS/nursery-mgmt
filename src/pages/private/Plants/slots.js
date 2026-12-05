@@ -176,6 +176,7 @@ const Slots = () => {
         dailyDispatchCapacity: values.dailyDispatchCapacity,
         buffer: values.buffer,
         sowingBuffer: values.sowingBuffer || 0,
+        freePlantsPerCrate: Math.max(0, Number(values.freePlantsPerCrate) || 0),
         sowingAllowed: values.sowingAllowed || false,
         subtypes: values.subtypes // Contains all slot configuration fields
       }
@@ -383,7 +384,7 @@ const Slots = () => {
                           </div>
                         </div>
                         
-                        <div className="grid grid-cols-2 gap-4">
+                        <div className="grid grid-cols-3 gap-4">
                           <div className="bg-gradient-to-br from-purple-50 to-purple-100 rounded-xl p-4">
                             <div className="text-sm font-medium text-purple-600 mb-1">Buffer</div>
                             <div className="text-lg font-bold text-purple-900">{plant.buffer || 0}%</div>
@@ -391,6 +392,10 @@ const Slots = () => {
                           <div className="bg-gradient-to-br from-orange-50 to-orange-100 rounded-xl p-4">
                             <div className="text-sm font-medium text-orange-600 mb-1">Sowing Buffer</div>
                             <div className="text-lg font-bold text-orange-900">{plant.sowingBuffer || 0}%</div>
+                          </div>
+                          <div className="bg-gradient-to-br from-amber-50 to-amber-100 rounded-xl p-4">
+                            <div className="text-sm font-medium text-amber-700 mb-1">Free / full crate</div>
+                            <div className="text-lg font-bold text-amber-900">{plant.freePlantsPerCrate || 0}</div>
                           </div>
                         </div>
 
@@ -488,6 +493,7 @@ const Slots = () => {
                     dailyDispatchCapacity: editPlant?.dailyDispatchCapacity || 2000,
                     buffer: editPlant?.buffer || 0,
                     sowingBuffer: editPlant?.sowingBuffer || 0,
+                    freePlantsPerCrate: editPlant?.freePlantsPerCrate || 0,
                     sowingAllowed: editPlant?.sowingAllowed || false,
                     subtypes: editPlant?.subtypes?.map((subtype) => ({
                       ...subtype,
@@ -574,6 +580,28 @@ const Slots = () => {
                           <div className="bg-purple-50 rounded-xl p-3">
                             <p className="text-sm text-purple-700 font-medium">
                               📊 Additional buffer percentage at plant level (0-100%)
+                            </p>
+                          </div>
+                        </div>
+
+                        <div className="space-y-3">
+                          <Label htmlFor="freePlantsPerCrate" className="text-base">
+                            Free plants per full crate
+                          </Label>
+                          <Input
+                            id="freePlantsPerCrate"
+                            name="freePlantsPerCrate"
+                            type="number"
+                            min="0"
+                            step="1"
+                            onChange={handleChange}
+                            onBlur={handleBlur}
+                            value={values.freePlantsPerCrate}
+                            placeholder="0"
+                          />
+                          <div className="bg-amber-50 rounded-xl p-3">
+                            <p className="text-sm text-amber-800 font-medium">
+                              Pack only (e.g. watermelon = 1). DC / invoice stay on original order qty.
                             </p>
                           </div>
                         </div>

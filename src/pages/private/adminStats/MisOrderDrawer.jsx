@@ -55,7 +55,11 @@ function formatIstDate(dateVal) {
 }
 
 function plantCount(order) {
-  return (Number(order?.numberOfPlants) || 0) + (Number(order?.additionalPlants) || 0)
+  const booked = (Number(order?.numberOfPlants) || 0) + (Number(order?.additionalPlants) || 0)
+  if (order?.orderStatus === "PARTIALLY_COMPLETED" && order.remainingPlants != null) {
+    return Math.max(0, Number(order.remainingPlants) || 0)
+  }
+  return booked
 }
 
 function farmerLabel(order) {

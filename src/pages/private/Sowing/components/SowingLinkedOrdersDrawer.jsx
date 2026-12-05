@@ -26,8 +26,8 @@ const exportDay = (value) => {
 }
 
 /**
- * Orders linked / covered by an active or completed sowing request.
- * Includes ±4d cover-window orders (and excess requests that still covered farmers).
+ * Orders on this sowing request only — linkedOrderIds (+ uncovered leftovers).
+ * Do not invent nearby-slot / ±4d orders; that drifts from the request.
  */
 export default function SowingLinkedOrdersDrawer({
   open,
@@ -57,11 +57,7 @@ export default function SowingLinkedOrdersDrawer({
       setRows([])
       return
     }
-    const slotIds = (card.slotIds || card.slots || [])
-      .map((s) => (typeof s === "object" ? s._id || s.slotId : s))
-      .filter(Boolean)
-      .join(",")
-    if (!linkedIds.length && !slotIds) {
+    if (!linkedIds.length) {
       setRows([])
       return
     }
@@ -70,37 +66,40 @@ export default function SowingLinkedOrdersDrawer({
       try {
         setLoading(true)
         const instance = NetworkManager(API.sowing.GET_ORDER_WISE_SOWING)
-        const [linkedRes, slotRes] = await Promise.all([
-          linkedIds.length
-            ? instance.request(
-                {},
-                {
-                  plantId: card.plantId,
-                  subtypeId: card.subtypeId,
-                  orderIds: linkedIds.join(","),
-                }
-              )
-            : null,
-          slotIds
-            ? instance.request(
-                {},
-                {
-                  plantId: card.plantId,
-                  subtypeId: card.subtypeId,
-                  slotIds,
-                  days: 0,
-                }
-              )
-            : null,
-        ])
+        const linkedRes = await instance.request(
+          {},
+          {
+            plantId: card.plantId,
+            subtypeId: card.subtypeId,
+            orderIds: linkedIds.join(","),
+          }
+        )
         if (cancelled) return
         const linked = Array.isArray(linkedRes?.data?.data) ? linkedRes.data.data : []
-        const slotRows = Array.isArray(slotRes?.data?.data) ? slotRes.data.data : []
-        const seen = new Set(linked.map((o) => String(o.orderId)))
-        const unsown = slotRows.filter(
-          (o) => !o.sowingDone && !seen.has(String(o.orderId))
-        )
-        setRows([...unsown, ...linked])
+        // Prefer request linkedOrderIds order (mongo id and/or public orderId).
+        const byId = new Map()
+        for (const o of linked) {
+          for (const key of [o._id, o.orderMongoId, o.orderId, o.orderNumber]) {
+            if (key != null && key !== "") byId.set(String(key), o)
+          }
+        }
+        const ordered = []
+        const seen = new Set()
+        for (const id of linkedIds) {
+          const o = byId.get(String(id))
+          if (!o) continue
+          const k = String(o._id || o.orderMongoId || o.orderId)
+          if (seen.has(k)) continue
+          seen.add(k)
+          ordered.push(o)
+        }
+        for (const o of linked) {
+          const k = String(o._id || o.orderMongoId || o.orderId)
+          if (seen.has(k)) continue
+          seen.add(k)
+          ordered.push(o)
+        }
+        setRows(ordered)
       } catch {
         if (!cancelled) setRows([])
       } finally {
@@ -217,8 +216,8 @@ export default function SowingLinkedOrdersDrawer({
               Excessive sowing — no farmer orders covered yet
             </Typography>
             <Typography variant="body2" color="text.secondary">
-              Surplus / buffer stock. Nearby orders (±4d of ready date) are covered
-              automatically when capacity allows at complete.
+              Surplus / buffer stock. Farmer orders are linked explicitly on the
+              request when covered — not by nearby ready-date scan.
             </Typography>
             {pkts > 0 && (
               <Typography mt={1.5} fontWeight={700} color="#b45309">
@@ -240,13 +239,12 @@ export default function SowingLinkedOrdersDrawer({
           <Stack spacing={1.25} sx={{ flex: 1, overflow: "auto", pb: 2 }}>
             {flaggedExcess && (
               <Alert severity="warning" sx={{ py: 0.5 }}>
-                Excess request — still covered {rows.length} order
-                {rows.length === 1 ? "" : "s"} in ready-date ±4d window.
+                Excess request — {rows.length} linked order
+                {rows.length === 1 ? "" : "s"} on this sowing.
               </Alert>
             )}
             <Typography variant="caption" fontWeight={700} color="text.secondary">
-              {rows.length} order{rows.length === 1 ? "" : "s"} covered by this sowing
-              {" · "}ready-date ±4d
+              {rows.length} order{rows.length === 1 ? "" : "s"} linked on this request
             </Typography>
             {rows.map((o) => (
               <Box

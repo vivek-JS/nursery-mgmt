@@ -13,8 +13,8 @@ import {
   orderMongoId,
 } from "./orderBoardUtils";
 
-const PAGE_LIMIT = 40;
-const MAX_PAGES = 4;
+const PAGE_LIMIT = 10;
+const READY_PAGE_LIMIT = 40;
 
 function mergeOrders(prev, incoming) {
   const map = new Map();
@@ -29,9 +29,9 @@ function mergeOrders(prev, incoming) {
   return [...map.values()];
 }
 
-async function fetchOrderPage(params, abortScope, page) {
+async function fetchOrderPage(params, abortScope, page, limit = PAGE_LIMIT) {
   const instance = NetworkManager(API.ORDER.GET_ORDERS, false, { abortScope });
-  const response = await instance.request({}, { ...params, page, limit: PAGE_LIMIT });
+  const response = await instance.request({}, { ...params, view: "board", page, limit });
   if (response?.aborted) return { aborted: true, rows: [], totalPages: 1 };
   const parsed = extractOrderPage(response);
   return { aborted: false, rows: parsed.rows, totalPages: parsed.totalPages };
@@ -66,35 +66,18 @@ export default function useDispatchBoardData() {
   const [debouncedSearch, setDebouncedSearch] = useState("");
   const [callingLoading, setCallingLoading] = useState(true);
   const [readyLoading, setReadyLoading] = useState(true);
+  const [callingHasMore, setCallingHasMore] = useState(false);
+  const [readyHasMore, setReadyHasMore] = useState(false);
+  const [callingLoadingMore, setCallingLoadingMore] = useState(false);
+  const [readyLoadingMore, setReadyLoadingMore] = useState(false);
   const [fleetLoading, setFleetLoading] = useState(true);
   const [markingIds, setMarkingIds] = useState(() => new Set());
   const [savingQtyId, setSavingQtyId] = useState("");
   const loadSeq = useRef(0);
   const callingSeq = useRef(0);
   const callingFiltersRef = useRef(defaultCallingFilters());
-
-  const loadOrders = useCallback(async (seq, params, abortScope, accept, setOrders, setLoadingFlag) => {
-    setLoadingFlag(true);
-    try {
-      const first = await fetchOrderPage(params, abortScope, 1);
-      if (loadSeq.current !== seq || first.aborted) return;
-      setOrders(accept(first.rows));
-      setLoadingFlag(false);
-      const pages = Math.min(first.totalPages || 1, MAX_PAGES);
-      for (let page = 2; page <= pages; page += 1) {
-        const next = await fetchOrderPage(params, abortScope, page);
-        if (loadSeq.current !== seq || next.aborted) return;
-        if (!next.rows.length) break;
-        setOrders((prev) => mergeOrders(prev, accept(next.rows)));
-      }
-    } catch (error) {
-      if (error?.code === "ERR_CANCELED" || error?.name === "CanceledError") return;
-      console.error("[DispatchBoard] orders load failed", error);
-      Toast.error(error?.response?.data?.message || "Could not load orders");
-    } finally {
-      if (loadSeq.current === seq) setLoadingFlag(false);
-    }
-  }, []);
+  const callingPageRef = useRef({ mode: "window", page: 1, hasMore: false, busy: false });
+  const readyPageRef = useRef({ page: 1, hasMore: false, busy: false });
 
   useEffect(() => {
     const timer = setTimeout(() => setDebouncedSearch(String(callingFilters.search || "").trim()), 400);
@@ -120,36 +103,65 @@ export default function useDispatchBoardData() {
       });
     const windowParams = buildCallingParams(filters, { includePastDue: false });
     const wantPastDue = Boolean(filters.includePastDue) && !String(filters.search || "").trim();
+    callingPageRef.current = { mode: "window", page: 1, hasMore: false, busy: true };
     setCallingOrders([]);
     setCallingLoading(true);
+    setCallingHasMore(false);
     try {
       const first = await fetchOrderPage(windowParams, "dispatch-board-calling", 1);
       if (callingSeq.current !== seq || first.aborted) return;
       setCallingOrders(accept(first.rows));
-      setCallingLoading(false);
-      const windowPages = Math.min(first.totalPages || 1, MAX_PAGES);
-      for (let page = 2; page <= windowPages; page += 1) {
-        const next = await fetchOrderPage(windowParams, "dispatch-board-calling", page);
-        if (callingSeq.current !== seq || next.aborted || !next.rows.length) break;
-        setCallingOrders((prev) => mergeOrders(prev, accept(next.rows)));
-      }
-      if (!wantPastDue || callingSeq.current !== seq) return;
-      const pastParams = buildCallingParams(filters, { includePastDue: true });
-      const pastFirst = await fetchOrderPage(pastParams, "dispatch-board-calling-due", 1);
-      if (callingSeq.current !== seq || pastFirst.aborted) return;
-      setCallingOrders((prev) => mergeOrders(prev, accept(pastFirst.rows)));
-      const pastPages = Math.min(pastFirst.totalPages || 1, MAX_PAGES);
-      for (let page = 2; page <= pastPages; page += 1) {
-        const next = await fetchOrderPage(pastParams, "dispatch-board-calling-due", page);
-        if (callingSeq.current !== seq || next.aborted || !next.rows.length) break;
-        setCallingOrders((prev) => mergeOrders(prev, accept(next.rows)));
-      }
+      const moreWindow = first.rows.length > 0 && 1 < (first.totalPages || 1);
+      const hasMore = moreWindow || wantPastDue;
+      callingPageRef.current = { mode: "window", page: 1, hasMore, busy: false, wantPastDue, windowDone: !moreWindow };
+      setCallingHasMore(hasMore);
     } catch (error) {
       if (error?.code === "ERR_CANCELED" || error?.name === "CanceledError") return;
       console.error("[DispatchBoard] calling list failed", error);
       Toast.error(error?.response?.data?.message || "Could not load the calling list");
+      callingPageRef.current.busy = false;
     } finally {
       if (callingSeq.current === seq) setCallingLoading(false);
+    }
+  }, []);
+
+  const loadMoreCalling = useCallback(async () => {
+    const state = callingPageRef.current;
+    if (!state.hasMore || state.busy) return;
+    const seq = callingSeq.current;
+    const filters = callingFiltersRef.current;
+    const accept = (rows) =>
+      rows.filter((order) => {
+        const status = String(order?.orderStatus || "").toUpperCase();
+        if (filters.farmReadyOnly) return status === "FARM_READY";
+        return status === "ACCEPTED" || status === "FARM_READY";
+      });
+    state.busy = true;
+    setCallingLoadingMore(true);
+    try {
+      const usePast = Boolean(state.windowDone);
+      const page = usePast && state.mode !== "past" ? 1 : state.page + 1;
+      const mode = usePast ? "past" : "window";
+      const params = buildCallingParams(filters, { includePastDue: mode === "past" });
+      const next = await fetchOrderPage(params, mode === "past" ? "dispatch-board-calling-due" : "dispatch-board-calling", page);
+      if (callingSeq.current !== seq || next.aborted) return;
+      if (next.rows.length) setCallingOrders((prev) => mergeOrders(prev, accept(next.rows)));
+      const moreInMode = next.rows.length > 0 && page < (next.totalPages || 1);
+      const hasMore = moreInMode || (mode === "window" && state.wantPastDue && !moreInMode);
+      callingPageRef.current = {
+        mode,
+        page,
+        hasMore,
+        busy: false,
+        wantPastDue: state.wantPastDue,
+        windowDone: mode === "past" || !moreInMode,
+      };
+      setCallingHasMore(hasMore);
+    } catch (error) {
+      if (error?.code === "ERR_CANCELED" || error?.name === "CanceledError") return;
+      callingPageRef.current.busy = false;
+    } finally {
+      if (callingSeq.current === seq) setCallingLoadingMore(false);
     }
   }, []);
 
@@ -161,6 +173,43 @@ export default function useDispatchBoardData() {
     }
     loadCalling();
   }, [callingFiltersKey, loadCalling]);
+
+  const loadReady = useCallback(async (seq) => {
+    setReadyLoading(true);
+    readyPageRef.current = { page: 1, hasMore: false, busy: true };
+    try {
+      const collected = [];
+      let page = 1;
+      let more = true;
+      while (more && page <= 30) {
+        const next = await fetchOrderPage(
+          { dispatched: false, ready_for_dispatch: "true" },
+          "dispatch-board-ready",
+          page,
+          READY_PAGE_LIMIT
+        );
+        if (loadSeq.current !== seq || next.aborted) return;
+        collected.push(
+          ...next.rows.filter((order) => String(order?.orderStatus || "").toUpperCase() === "READY_FOR_DISPATCH")
+        );
+        more = next.rows.length > 0 && page < (next.totalPages || 1);
+        page += 1;
+      }
+      if (loadSeq.current !== seq) return;
+      setReadyOrders(collected);
+      readyPageRef.current = { page: Math.max(1, page - 1), hasMore: false, busy: false };
+      setReadyHasMore(false);
+    } catch (error) {
+      if (error?.code === "ERR_CANCELED" || error?.name === "CanceledError") return;
+      console.error("[DispatchBoard] ready load failed", error);
+      Toast.error(error?.response?.data?.message || "Could not load ready orders");
+      readyPageRef.current.busy = false;
+    } finally {
+      if (loadSeq.current === seq) setReadyLoading(false);
+    }
+  }, []);
+
+  const loadMoreReady = useCallback(async () => {}, []);
 
   const patchCallingFilters = useCallback((patch) => {
     setCallingFilters((prev) => ({ ...prev, ...patch }));
@@ -188,18 +237,10 @@ export default function useDispatchBoardData() {
     })();
     await Promise.all([
       loadCalling(),
-      loadOrders(
-        seq,
-        { dispatched: false, ready_for_dispatch: "true" },
-        "dispatch-board-ready",
-        (rows) =>
-          rows.filter((order) => String(order?.orderStatus || "").toUpperCase() === "READY_FOR_DISPATCH"),
-        setReadyOrders,
-        setReadyLoading
-      ),
+      loadReady(seq),
       fleetTask,
     ]);
-  }, [loadCalling, loadOrders]);
+  }, [loadCalling, loadReady]);
 
   useEffect(() => {
     load();
@@ -285,6 +326,12 @@ export default function useDispatchBoardData() {
     openDispatches,
     callingLoading,
     readyLoading,
+    callingHasMore,
+    readyHasMore,
+    callingLoadingMore,
+    readyLoadingMore,
+    loadMoreCalling,
+    loadMoreReady,
     fleetLoading,
     markingIds,
     savingQtyId,

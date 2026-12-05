@@ -4,17 +4,22 @@ import axiosInstance from "services/axiosConfig"
 import DosageStart from "./DosageStart"
 import DosageCreator from "./DosageCreator"
 import { findCropTemplate } from "./doseTemplates"
-import { resizeDoses } from "./dosageRules"
+import { blankPlantingDose, plantingMessageOf, resizeDoses } from "./dosageRules"
 
-function dosesForSelection(selection, plants) {
+function seedForSelection(selection, plants) {
   const plant = plants.find((row) => String(row._id) === String(selection?.plantId))
   const subtype = plant?.subtypes?.find((row) => String(row._id) === String(selection?.subtypeId))
   const template = findCropTemplate(
     selection?.plantName || plant?.name || selection?.label,
     selection?.subtypeName || subtype?.name || selection?.label
   )
-  if (template) return template.doses()
-  return resizeDoses([], 4)
+  if (template) {
+    return {
+      doses: template.doses(),
+      plantingDose: typeof template.plantingDose === "function" ? template.plantingDose() : blankPlantingDose(),
+    }
+  }
+  return { doses: resizeDoses([], 4), plantingDose: blankPlantingDose() }
 }
 
 function listOf(payload) {
@@ -70,6 +75,7 @@ function DosageConfigure() {
     setDraft({
       ...nextDraft,
       doses: nextDraft.doses?.length ? nextDraft.doses : resizeDoses([], 4),
+      plantingDose: plantingMessageOf(nextDraft.plantingDose) ? nextDraft.plantingDose : blankPlantingDose(),
     })
     setLabel(nextLabel)
     setScreen("creator")
@@ -81,26 +87,30 @@ function DosageConfigure() {
     setBusy(true)
     setError("")
     try {
-      const seed = dosesForSelection(selection, plants)
+      const seed = seedForSelection(selection, plants)
       const res = await axiosInstance.post("/api/v1/telecaller/dose-schedules", {
         plantId: selection.plantId,
         subtypeId: selection.subtypeId,
-        doses: seed,
+        doses: seed.doses,
+        plantingDose: seed.plantingDose,
       })
       let saved = res?.data?.data || res?.data
       const id = saved?._id || saved?.id
       const emptyMessages = !(saved?.doses || []).some((dose) => String(dose?.messages?.mr || dose?.messages?.en || "").trim())
-      if (id && seed.length > 4 && (emptyMessages || (saved.doses?.length || 0) < seed.length)) {
+      const emptyD0 = !plantingMessageOf(saved?.plantingDose)
+      if (id && (seed.doses.length > 4 && (emptyMessages || (saved.doses?.length || 0) < seed.doses.length) || emptyD0)) {
         const putRes = await axiosInstance.put(`/api/v1/telecaller/dose-schedules/${id}`, {
           plantId: selection.plantId,
           subtypeId: selection.subtypeId,
-          doses: seed,
+          doses: seed.doses,
+          plantingDose: seed.plantingDose,
         })
-        saved = putRes?.data?.data || putRes?.data || { ...saved, doses: seed }
+        saved = putRes?.data?.data || putRes?.data || { ...saved, doses: seed.doses, plantingDose: seed.plantingDose }
       }
       openCreator({
         ...saved,
-        doses: saved?.doses?.length ? saved.doses : seed,
+        doses: saved?.doses?.length ? saved.doses : seed.doses,
+        plantingDose: plantingMessageOf(saved?.plantingDose) ? saved.plantingDose : seed.plantingDose,
         plantName: saved?.plantName || selection.plantName,
         subtypeName: saved?.subtypeName || selection.subtypeName,
       }, selection.label)
@@ -124,6 +134,7 @@ function DosageConfigure() {
         plantId: row.plantId,
         subtypeId: row.subtypeId,
         doses: row.doses || [],
+        plantingDose: row.plantingDose || blankPlantingDose(),
       })
       openCreator(res?.data?.data || res?.data, nextLabel)
       await loadSchedules()
@@ -138,7 +149,12 @@ function DosageConfigure() {
     setBusy(true)
     setError("")
     try {
-      const body = { plantId: next.plantId, subtypeId: next.subtypeId, doses: next.doses }
+      const body = {
+        plantId: next.plantId,
+        subtypeId: next.subtypeId,
+        doses: next.doses,
+        plantingDose: next.plantingDose || blankPlantingDose(),
+      }
       const res = next._id || next.id
         ? await axiosInstance.put(`/api/v1/telecaller/dose-schedules/${next._id || next.id}`, body)
         : await axiosInstance.post("/api/v1/telecaller/dose-schedules", body)
@@ -152,12 +168,17 @@ function DosageConfigure() {
     }
   }
 
-  const onPublish = async (doses, applyToPending) => {
+  const onPublish = async (doses, applyToPending, plantingDose) => {
     setBusy(true)
     setError("")
     try {
       const id = draft?._id || draft?.id
-      const body = { plantId: draft.plantId, subtypeId: draft.subtypeId, doses }
+      const body = {
+        plantId: draft.plantId,
+        subtypeId: draft.subtypeId,
+        doses,
+        plantingDose: plantingDose || draft.plantingDose || blankPlantingDose(),
+      }
       const savedRes = await axiosInstance.put(`/api/v1/telecaller/dose-schedules/${id}`, body)
       const saved = savedRes?.data?.data || savedRes?.data
       await axiosInstance.post(`/api/v1/telecaller/dose-schedules/${saved._id || id}/publish`, { applyToPending })

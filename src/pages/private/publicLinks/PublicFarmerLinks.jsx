@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from "react"
 import {
   Box,
   Chip,
+  Autocomplete,
   Dialog,
   DialogActions,
   DialogContent,
@@ -19,6 +20,8 @@ import PlaceOutlinedIcon from "@mui/icons-material/PlaceOutlined"
 import { API, NetworkManager } from "network/core"
 import { Toast } from "helpers/toasts/toastHelper"
 import PublicLocationRuleSelector from "./PublicLocationRuleSelector"
+import PublicLinkFarmersList from "./PublicLinkFarmersList"
+import PublicLinkLeadStats from "./PublicLinkLeadStats"
 
 const C = {
   primary: "#1B7A4E",
@@ -42,7 +45,9 @@ const emptyForm = () => ({
   slug: "",
   description: "",
   isActive: true,
-  locationRules: []
+  locationRules: [],
+  assignedUserIds: [],
+  dailyTarget: 10
 })
 
 const isCompleteRule = (rule) =>
@@ -59,10 +64,24 @@ const PublicFarmerLinks = () => {
   const [dialogOpen, setDialogOpen] = useState(false)
   const [editingLink, setEditingLink] = useState(null)
   const [expandedId, setExpandedId] = useState(null)
-  const [linkLeads, setLinkLeads] = useState({})
-  const [linkLeadsLoading, setLinkLeadsLoading] = useState({})
   const [slugTouched, setSlugTouched] = useState(false)
   const [form, setForm] = useState(emptyForm)
+  const [users, setUsers] = useState([])
+  const [leadStats, setLeadStats] = useState(null)
+
+  useEffect(() => {
+    const loadUsers = async () => {
+      try {
+        const instance = NetworkManager(API.USER.GET_USERS)
+        const response = await instance.request()
+        const rows = response?.data?.data
+        setUsers(Array.isArray(rows) ? rows : [])
+      } catch (e) {
+        console.error("Failed to load users", e)
+      }
+    }
+    loadUsers()
+  }, [])
 
   const resetForm = () => {
     setForm(emptyForm())
@@ -85,10 +104,27 @@ const PublicFarmerLinks = () => {
     }
   }
 
+  const loadLeadStats = async () => {
+    try {
+      const instance = NetworkManager(API.PUBLIC_LINKS.GET_LEAD_STATS)
+      const response = await instance.request()
+      setLeadStats(response?.data?.data || null)
+    } catch (e) {
+      console.error("Failed to load lead stats", e)
+    }
+  }
+
   useEffect(() => {
     loadLinks()
+    loadLeadStats()
     setDialogOpen(true)
   }, [])
+
+  const statsByLink = useMemo(() => {
+    const map = {}
+    for (const row of leadStats?.byLink || []) map[row.publicLinkId] = row
+    return map
+  }, [leadStats])
 
   const handleBasicChange = (field, value) => {
     setForm((prev) => {
@@ -115,7 +151,9 @@ const PublicFarmerLinks = () => {
       isActive: link.isActive !== false,
       locationRules: Array.isArray(link.locationRules)
         ? link.locationRules.filter((rule) => rule.stateCode)
-        : []
+        : [],
+      assignedUserIds: Array.isArray(link.assignedUserIds) ? link.assignedUserIds.map(String) : [],
+      dailyTarget: 10
     })
     setDialogOpen(true)
   }
@@ -123,21 +161,6 @@ const PublicFarmerLinks = () => {
   const closeDialog = () => {
     setDialogOpen(false)
     resetForm()
-  }
-
-  const loadLeadsForLink = async (linkId) => {
-    setLinkLeadsLoading((prev) => ({ ...prev, [linkId]: true }))
-    try {
-      const instance = NetworkManager(API.PUBLIC_LINKS.GET_LEADS)
-      const response = await instance.request(null, [linkId])
-      const leads = response?.data?.data?.leads || []
-      setLinkLeads((prev) => ({ ...prev, [linkId]: leads }))
-    } catch (e) {
-      console.error("Failed to load farmer leads for link", e)
-      Toast.error("Failed to load farmers for this link")
-    } finally {
-      setLinkLeadsLoading((prev) => ({ ...prev, [linkId]: false }))
-    }
   }
 
   const handleSubmit = async (e) => {
@@ -240,6 +263,8 @@ const PublicFarmerLinks = () => {
             </button>
           </Box>
 
+          <PublicLinkLeadStats stats={leadStats} />
+
           <Box
             sx={{
               backgroundColor: "#fff",
@@ -266,6 +291,8 @@ const PublicFarmerLinks = () => {
             <Box>
               {links.map((link) => {
                 const rules = Array.isArray(link.locationRules) ? link.locationRules : []
+                const linkStats = statsByLink[link._id]
+                const farmerCount = linkStats?.totalLeads ?? link.leadCount ?? 0
                 return (
                   <Box
                     key={link._id}
@@ -285,6 +312,11 @@ const PublicFarmerLinks = () => {
                         </Typography>
                         <Chip
                           size="small"
+                          label={`${Array.isArray(link.assignedUserIds) ? link.assignedUserIds.length : 0} assigned`}
+                          sx={{ backgroundColor: C.primarySoft, color: C.primary, fontWeight: 700 }}
+                        />
+                        <Chip
+                          size="small"
                           label={link.isActive ? "Active" : "Inactive"}
                           sx={{
                             height: 22,
@@ -294,11 +326,36 @@ const PublicFarmerLinks = () => {
                           }}
                         />
                       </Box>
-                      <Typography sx={{ fontSize: 12, color: C.muted, mt: 0.5 }}>
-                        <strong style={{ color: C.ink }}>{link.leadCount ?? 0}</strong> farmers
-                        {" · "}
-                        <span className="font-mono">{link.slug}</span>
-                      </Typography>
+                      <Box sx={{ mt: 1.25, display: "flex", alignItems: "center", gap: 1.25 }}>
+                        <Box
+                          sx={{
+                            minWidth: 76,
+                            px: 1.25,
+                            py: 0.9,
+                            borderRadius: 2.5,
+                            backgroundColor: C.primary,
+                            color: "#fff",
+                            textAlign: "center",
+                            lineHeight: 1
+                          }}>
+                          <Typography sx={{ fontSize: 22, fontWeight: 800, lineHeight: 1 }}>
+                            {Number(farmerCount).toLocaleString("en-IN")}
+                          </Typography>
+                          <Typography sx={{ fontSize: 10, fontWeight: 700, mt: 0.4, opacity: 0.85 }}>
+                            farmers
+                          </Typography>
+                        </Box>
+                        <Box sx={{ minWidth: 0 }}>
+                          <Typography sx={{ fontSize: 12, fontWeight: 700, color: C.ink }}>
+                            {linkStats
+                              ? `${linkStats.newFarmers} new · ${linkStats.repeatFarmers} repeat`
+                              : "Added from this link"}
+                          </Typography>
+                          <Typography sx={{ fontSize: 11, color: C.muted, fontFamily: "ui-monospace, monospace" }}>
+                            {link.slug}
+                          </Typography>
+                        </Box>
+                      </Box>
                       <Box sx={{ mt: 1, display: "flex", flexWrap: "wrap", gap: 0.6 }}>
                         {rules.length === 0 ? (
                           <Chip
@@ -331,13 +388,7 @@ const PublicFarmerLinks = () => {
                       <button
                         type="button"
                         onClick={() => {
-                          setExpandedId((prev) => {
-                            const nextId = prev === link._id ? null : link._id
-                            if (nextId && !linkLeads[nextId]) {
-                              loadLeadsForLink(nextId)
-                            }
-                            return nextId
-                          })
+                          setExpandedId((prev) => (prev === link._id ? null : link._id))
                         }}
                         className="mt-2 text-xs font-semibold underline"
                         style={{ color: C.primary }}>
@@ -369,70 +420,7 @@ const PublicFarmerLinks = () => {
                             </Box>
                           ))}
 
-                          <Box sx={{ pt: 1, borderTop: `1px solid ${C.line}` }}>
-                            <Box sx={{ display: "flex", justifyContent: "space-between", mb: 1 }}>
-                              <Typography sx={{ fontSize: 12, fontWeight: 800, color: C.ink }}>
-                                Farmers from this link
-                              </Typography>
-                              {linkLeadsLoading[link._id] && (
-                                <Typography sx={{ fontSize: 11, color: C.muted }}>
-                                  Loading...
-                                </Typography>
-                              )}
-                            </Box>
-                            {Array.isArray(linkLeads[link._id]) && linkLeads[link._id].length > 0 ? (
-                              <Box
-                                sx={{
-                                  maxHeight: 180,
-                                  overflowY: "auto",
-                                  border: `1px solid ${C.line}`,
-                                  borderRadius: 1.5,
-                                  backgroundColor: "#fff"
-                                }}>
-                                <table className="min-w-full text-xs">
-                                  <thead style={{ backgroundColor: C.surface }}>
-                                    <tr>
-                                      <th className="px-2 py-1.5 text-left font-semibold">Name</th>
-                                      <th className="px-2 py-1.5 text-left font-semibold">Mobile</th>
-                                      <th className="px-2 py-1.5 text-left font-semibold">
-                                        Location
-                                      </th>
-                                      <th className="px-2 py-1.5 text-left font-semibold">
-                                        Created
-                                      </th>
-                                    </tr>
-                                  </thead>
-                                  <tbody>
-                                    {linkLeads[link._id].map((lead) => (
-                                      <tr key={lead._id} className="border-t border-gray-100">
-                                        <td className="px-2 py-1.5">{lead.name || "-"}</td>
-                                        <td className="px-2 py-1.5">{lead.mobileNumber || "-"}</td>
-                                        <td className="px-2 py-1.5">
-                                          {[
-                                            lead.villageName,
-                                            lead.talukaName,
-                                            lead.districtName,
-                                            lead.stateName
-                                          ]
-                                            .filter(Boolean)
-                                            .join(", ")}
-                                        </td>
-                                        <td className="px-2 py-1.5">
-                                          {lead.createdAt
-                                            ? new Date(lead.createdAt).toLocaleDateString()
-                                            : "-"}
-                                        </td>
-                                      </tr>
-                                    ))}
-                                  </tbody>
-                                </table>
-                              </Box>
-                            ) : !linkLeadsLoading[link._id] ? (
-                              <Typography sx={{ fontSize: 12, color: C.muted }}>
-                                No farmers submitted from this link yet.
-                              </Typography>
-                            ) : null}
-                          </Box>
+                          <PublicLinkFarmersList linkId={link._id} />
                         </Box>
                       )}
                     </Box>
@@ -586,6 +574,43 @@ const PublicFarmerLinks = () => {
                   }}
                 />
               </Box>
+            </Box>
+
+            <Box
+              sx={{
+                p: 2,
+                borderRadius: 3,
+                border: `1px solid ${C.line}`,
+                backgroundColor: "#fff"
+              }}>
+              <Typography sx={{ fontSize: 12, fontWeight: 800, color: C.ink, mb: 1.5 }}>
+                Field assignment
+              </Typography>
+              <Autocomplete
+                multiple
+                options={users}
+                getOptionLabel={(user) => user.name || user.phoneNumber || "User"}
+                isOptionEqualToValue={(a, b) => String(a._id) === String(b._id)}
+                value={users.filter((user) => (form.assignedUserIds || []).includes(String(user._id)))}
+                onChange={(_, value) =>
+                  handleBasicChange(
+                    "assignedUserIds",
+                    value.map((user) => String(user._id))
+                  )
+                }
+                renderInput={(params) => (
+                  <TextField {...params} size="small" label="Assigned users" placeholder="Select one or more" sx={fieldSx} />
+                )}
+              />
+              <TextField
+                size="small"
+                type="number"
+                label="Daily lead target"
+                value={form.dailyTarget}
+                onChange={(e) => handleBasicChange("dailyTarget", Number(e.target.value))}
+                sx={{ ...fieldSx, mt: 1.5, maxWidth: 220 }}
+                inputProps={{ min: 0 }}
+              />
             </Box>
 
             <Box

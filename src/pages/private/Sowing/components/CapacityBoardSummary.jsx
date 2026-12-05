@@ -36,7 +36,7 @@ function Card({ label, value, hint, color, bg, bar, children }) {
   )
 }
 
-export default function CapacityBoardSummary({ summary, onOpen }) {
+export default function CapacityBoardSummary({ summary, onOpen, onExcessAge }) {
   if (!summary) return null
   const due = summary.dueSow || []
   const byDate = []
@@ -51,17 +51,45 @@ export default function CapacityBoardSummary({ summary, onOpen }) {
     bucket.plants += Number(item.plants) || 0
     bucket.items.push(item)
   }
+  const excessClickable = typeof onExcessAge === "function" && Number(summary.totalExcess) > 0
 
   return (
     <Stack direction={{ xs: "column", md: "row" }} spacing={1.25} sx={{ mb: 1.5 }} useFlexGap flexWrap="wrap">
-      <Card
-        label="Sellable excess"
-        value={summary.totalExcess}
-        hint={`Next ${summary.tableDays || 30} days · after 10% mortality`}
-        color="#047857"
-        bg="#ecfdf5"
-        bar="#10b981"
-      />
+      <Box
+        onClick={excessClickable ? onExcessAge : undefined}
+        sx={{
+          flex: "1 1 180px",
+          minWidth: 160,
+          cursor: excessClickable ? "pointer" : "default",
+          borderRadius: 2,
+          "&:hover": excessClickable ? { boxShadow: "0 2px 10px rgba(16,185,129,0.18)" } : undefined,
+        }}
+        title={excessClickable ? "Today’s free excess by ready date & age (oldest first)" : undefined}
+      >
+        <Box
+          sx={{
+            px: 1.5,
+            py: 1.1,
+            borderRadius: 2,
+            bgcolor: "#ecfdf5",
+            border: `1px solid ${C.line}`,
+            borderTop: "3px solid #10b981",
+            height: "100%",
+          }}
+        >
+          <Typography sx={{ fontSize: 11, fontWeight: 800, color: C.muted, textTransform: "uppercase", letterSpacing: 0.3 }}>
+            Sellable excess
+          </Typography>
+          <Typography sx={{ fontSize: 22, fontWeight: 900, color: "#047857", lineHeight: 1.2, fontVariantNumeric: "tabular-nums" }}>
+            {fmt(summary.totalExcess)}
+          </Typography>
+          <Typography sx={{ fontSize: 11, color: C.muted, fontWeight: 600 }}>
+            {excessClickable
+              ? `Next ${summary.tableDays || 30} days · click → today by age`
+              : `Next ${summary.tableDays || 30} days · after 10% mortality`}
+          </Typography>
+        </Box>
+      </Box>
       <Card
         label="Not sown"
         value={summary.totalUnsown}

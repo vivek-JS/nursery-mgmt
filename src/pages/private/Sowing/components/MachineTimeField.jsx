@@ -44,14 +44,17 @@ export function durationLabel(minutes) {
 export const EMPTY_CLOCK = { hour: "", minute: "", ampm: "" }
 
 /** Hour / minute / AM-PM selects for a machine clock time. */
-export default function MachineTimeField({ label, value, onChange, disabled }) {
+export default function MachineTimeField({ label, value, onChange, disabled, hideLabel = false, inputSx }) {
   const v = value || EMPTY_CLOCK
   const set = (patch) => onChange({ ...v, ...patch })
+  const fieldSx = inputSx || undefined
   return (
     <Stack spacing={0.5} flex={1} minWidth={0}>
-      <Typography fontSize="0.75rem" fontWeight={700} color="text.secondary">
-        {label}
-      </Typography>
+      {hideLabel ? null : (
+        <Typography fontSize="0.75rem" fontWeight={700} color="text.secondary">
+          {label}
+        </Typography>
+      )}
       <Stack direction="row" spacing={0.75}>
         <TextField
           select
@@ -60,7 +63,7 @@ export default function MachineTimeField({ label, value, onChange, disabled }) {
           value={v.hour}
           onChange={(e) => set({ hour: e.target.value })}
           disabled={disabled}
-          sx={{ flex: 1, minWidth: 64 }}
+          sx={{ flex: 1, minWidth: 64, ...fieldSx }}
         >
           {HOURS.map((h) => (
             <MenuItem key={h} value={h}>
@@ -75,7 +78,7 @@ export default function MachineTimeField({ label, value, onChange, disabled }) {
           value={v.minute}
           onChange={(e) => set({ minute: e.target.value })}
           disabled={disabled}
-          sx={{ flex: 1, minWidth: 64 }}
+          sx={{ flex: 1, minWidth: 64, ...fieldSx }}
           SelectProps={{ MenuProps: { PaperProps: { sx: { maxHeight: 280 } } } }}
         >
           {MINUTES.map((m) => (
@@ -91,7 +94,7 @@ export default function MachineTimeField({ label, value, onChange, disabled }) {
           value={v.ampm}
           onChange={(e) => set({ ampm: e.target.value })}
           disabled={disabled}
-          sx={{ flex: 1, minWidth: 72 }}
+          sx={{ flex: 1, minWidth: 72, ...fieldSx }}
         >
           <MenuItem value="AM">AM</MenuItem>
           <MenuItem value="PM">PM</MenuItem>

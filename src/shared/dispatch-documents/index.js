@@ -17,6 +17,7 @@ export {
   partitionOrderLinesByBillable,
   resolveLineIsBillable,
   resolveOrderCrates,
+  freePlantsForChallan,
   numberToWords,
   toWordsRupees,
   formatInrLocale,

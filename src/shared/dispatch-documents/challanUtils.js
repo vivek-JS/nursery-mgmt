@@ -19,9 +19,24 @@ export function cleanPlantLabel(raw) {
     .trim();
 }
 
+function dcRank(label) {
+  const match = String(label || "").match(/(\d+)\s*$/);
+  return match ? Number(match[1]) : Number.POSITIVE_INFINITY;
+}
+
+/** One printed DC. A joined label keeps the earlier number (R3705, not R3706). */
+export function lowestDcLabel(labels) {
+  const parts = (Array.isArray(labels) ? labels : [labels])
+    .flatMap((label) => String(label || "").split("·"))
+    .map((part) => part.trim())
+    .filter((part) => part && part !== "—");
+  if (!parts.length) return "—";
+  return parts.slice().sort((a, b) => dcRank(a) - dcRank(b) || a.localeCompare(b))[0];
+}
+
 /** Indian currency for PDFs e.g. ₹80,000 */
 export function formatInr(amount) {
-  const n = Number(amount);
+  const n = Number(String(amount ?? "").replace(/,/g, ""));
   if (!Number.isFinite(n)) return "₹0";
   return `₹${n.toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
 }
@@ -41,20 +56,21 @@ function resolveDispatchHistoryId(ref) {
 
 export function resolveChallanInvoiceLabel(order, dispatchMongoId, options = {}) {
   const billable = options?.billable !== false;
-  if (!billable) {
-    const nb =
-      order?.officialNonBillableDeliveryChallanNumber ||
-      order?.details?.officialNonBillableDeliveryChallanNumber;
-    if (nb) return String(nb).trim();
-  }
-  const official =
+  const officialNb = String(
+    order?.officialNonBillableDeliveryChallanNumber ||
+      order?.details?.officialNonBillableDeliveryChallanNumber ||
+      ""
+  ).trim();
+  const official = String(
     order?.officialDeliveryChallanNumber ||
-    order?.details?.officialDeliveryChallanNumber;
-  if (official && billable) return String(official).trim();
-  if (!billable) {
-    // Non-billable page with no dedicated number — do not fall back to billable DC
-    return "";
-  }
+      order?.details?.officialDeliveryChallanNumber ||
+      ""
+  ).trim();
+  if (billable && official) return official;
+  if (!billable && officialNb) return officialNb;
+  // One number per order: the other page uses whichever field holds it.
+  if (official || officialNb) return official || officialNb;
+  if (!billable) return "";
   const edited =
     order?.deliveryChallanInvoiceNumber ||
     order?.details?.deliveryChallanInvoiceNumber;
@@ -155,10 +171,25 @@ export function getFarmerFromOrder(order) {
   return {};
 }
 
-export function getPaymentEntries(order) {
-  if (Array.isArray(order?.details?.payment)) return order.details.payment;
-  if (Array.isArray(order?.payment)) return order.payment;
-  return [];
+/**
+ * Vehicle challan: accountant-accepted rows only (COLLECTED, or ACCEPTED on a bulk receipt).
+ * Instant sale: also print PENDING — that payment is taken at the counter and stays pending until accepted.
+ * Rejected and bank-verified stay off the challan.
+ */
+function isChallanPayment(payment, includePending) {
+  const status = String(payment?.paymentStatus || "").toUpperCase();
+  if (status === "COLLECTED" || status === "ACCEPTED") return true;
+  return includePending && status === "PENDING";
+}
+
+export function getPaymentEntries(order, options = {}) {
+  const rows = Array.isArray(order?.details?.payment)
+    ? order.details.payment
+    : Array.isArray(order?.payment)
+      ? order.payment
+      : [];
+  const includePending = Boolean(options.includePending);
+  return rows.filter((payment) => isChallanPayment(payment, includePending));
 }
 
 export function getDispatchedQty(order, orderDispatchDetails) {
@@ -193,7 +224,8 @@ export function plantDisplayName(order, plantsDetails = [], options = {}) {
       "—"
   );
   const plantOnly = /papaya/i.test(raw) ? "Papaya" : raw;
-  if (omitSubtype) return plantOnly || "—";
+  // Papaya prints as the crop name only. Other plants keep the variety.
+  if (omitSubtype || plantOnly === "Papaya") return plantOnly || "—";
   const sub = cleanPlantLabel(
     order?.plantSubtype?.name ||
       order?.plantDetails?.subtype ||
@@ -231,6 +263,38 @@ export function resolveLineIsBillable(line, order = null) {
     if (typeof st?.isBillable === "boolean") return st.isBillable;
   }
   return true;
+}
+
+function plantNameBits(line, order) {
+  return [
+    line?.plantNameSnapshot,
+    line?.plantName?.name,
+    typeof line?.plantName === "string" ? line.plantName : "",
+    order?.plantName?.name,
+    order?.plantType?.name,
+    order?.plantDetails?.name,
+  ]
+    .map((value) => String(value || ""))
+    .join(" ");
+}
+
+/** Papaya Pandurang prints on its own challan. Any other crop stays on the regular one. */
+export function isPandurangLine(line, order = null) {
+  if (!/papaya/i.test(plantNameBits(line, order))) return false;
+  const names = [
+    line?.plantSubtypeSnapshot,
+    line?.plantSubtype?.name,
+    line?.plantDetails?.subtype,
+    order?.plantSubtype?.name,
+    order?.plantDetails?.subtype,
+  ];
+  const plant = line?.plantName?.subtypes ? line.plantName : order?.plantName;
+  const subtypeId = line?.plantSubtype ?? order?.plantSubtype;
+  if (plant && Array.isArray(plant.subtypes) && subtypeId != null) {
+    const st = plant.subtypes.find((s) => String(s._id) === String(subtypeId?._id ?? subtypeId));
+    if (st?.name) names.push(st.name);
+  }
+  return names.some((name) => /pandurang/i.test(String(name || "")));
 }
 
 /**
@@ -277,7 +341,7 @@ export function multiPlantDisplayName(order, plantsDetails = [], options = {}) {
         "—"
     );
     const plant = /papaya/i.test(raw) ? "Papaya" : raw;
-    if (omitSubtype) return plant;
+    if (omitSubtype || plant === "Papaya") return plant;
     const sub = cleanPlantLabel(
       line?.plantSubtypeSnapshot ||
         line?.plantSubtype?.name ||
@@ -328,6 +392,34 @@ export function resolveOrderCrates(order, dispatch, plantsDetails) {
   }
   if (!hasBreakup && Array.isArray(plant?.crates)) return plant.crates;
   return [];
+}
+
+/**
+ * Exact free plants saved when the order was packed.
+ * Uses freePlantBonus, otherwise packed plantCount minus the billed quantity.
+ * Does not recalculate from the current plant setting.
+ */
+export function freePlantsForChallan(order, dispatch) {
+  const crates = resolveOrderCrates(order, dispatch, dispatch?.plantsDetails);
+  let storedBonus = 0;
+  let packed = 0;
+  let orderedOnCrates = 0;
+  let sawOrdered = false;
+  for (const crate of crates || []) {
+    const bonus = Number(crate?.freePlantBonus);
+    if (Number.isFinite(bonus) && bonus > 0) storedBonus += bonus;
+    packed += Math.max(0, Number(crate?.plantCount) || 0);
+    const ordered = Number(crate?.orderPlantCount);
+    if (Number.isFinite(ordered) && ordered >= 0) {
+      orderedOnCrates += ordered;
+      sawOrdered = true;
+    }
+  }
+  if (storedBonus > 0) return storedBonus;
+  if (sawOrdered && packed > orderedOnCrates) return packed - orderedOnCrates;
+  const billed = getDispatchedQty(order, dispatch?.orderDispatchDetails);
+  if (packed > billed && billed > 0) return packed - billed;
+  return 0;
 }
 
 export function numberToWords(num) {

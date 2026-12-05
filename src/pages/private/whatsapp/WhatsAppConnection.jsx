@@ -28,6 +28,13 @@ const STATUS_LABEL = {
   idle: { label: "Idle", color: "default" },
 }
 
+/** Poll while a QR / link is in progress. Stop once linked (manual refresh only). */
+function needsStatusPoll(next) {
+  if (!next || next.whatsappReady) return false
+  const st = String(next.status || "")
+  return st === "qr" || st === "connecting" || st === "reconnecting" || st === "needs_scan"
+}
+
 const WhatsAppConnection = () => {
   const hasAccess = useHasWhatsAppAccess()
   const [data, setData] = useState(null)
@@ -37,15 +44,27 @@ const WhatsAppConnection = () => {
   const [pairingCode, setPairingCode] = useState("")
   const [info, setInfo] = useState("")
   const mounted = useRef(true)
+  const connectKickoff = useRef(false)
+  const pollTimer = useRef(null)
+
+  const stopPoll = useCallback(() => {
+    if (pollTimer.current) {
+      clearInterval(pollTimer.current)
+      pollTimer.current = null
+    }
+  }, [])
 
   const fetchStatus = useCallback(async () => {
     try {
+      // No query params — avoids global query whitelist rejecting `watch`.
       const instance = NetworkManager(API.WHATSAPP_CONNECTION.STATUS)
-      const res = await instance.request({}, { watch: 1 })
+      const res = await instance.request({})
       if (!mounted.current) return
       if (res?.success) {
-        setData(res.data?.data || res.data)
+        const next = res.data?.data || res.data
+        setData(next)
         setError("")
+        if (!needsStatusPoll(next)) stopPoll()
       } else {
         setError(res?.message || "Failed to load WhatsApp status")
       }
@@ -53,18 +72,51 @@ const WhatsAppConnection = () => {
       if (!mounted.current) return
       setError(err?.response?.data?.message || err?.message || "Failed to load status")
     }
-  }, [])
+  }, [stopPoll])
+
+  const startPoll = useCallback(() => {
+    if (pollTimer.current) return
+    pollTimer.current = setInterval(fetchStatus, 5000)
+  }, [fetchStatus])
 
   useEffect(() => {
     mounted.current = true
+    connectKickoff.current = false
     if (!hasAccess) return undefined
-    fetchStatus()
-    const timer = setInterval(fetchStatus, 3000)
+    void fetchStatus()
     return () => {
       mounted.current = false
-      clearInterval(timer)
+      stopPoll()
     }
-  }, [hasAccess, fetchStatus])
+  }, [hasAccess, fetchStatus, stopPoll])
+
+  // After each status update: poll only while QR/linking; one CONNECT kickoff if idle.
+  useEffect(() => {
+    if (!hasAccess || !data) return undefined
+    if (data.whatsappReady) {
+      stopPoll()
+      return undefined
+    }
+    if (needsStatusPoll(data)) {
+      startPoll()
+    } else {
+      stopPoll()
+    }
+    const st = String(data.status || "")
+    if (
+      !connectKickoff.current &&
+      (st === "needs_scan" || st === "logged_out" || st === "idle" || (st === "qr" && !data.qr))
+    ) {
+      connectKickoff.current = true
+      void NetworkManager(API.WHATSAPP_CONNECTION.CONNECT)
+        .request({})
+        .then(() => {
+          if (mounted.current) void fetchStatus()
+        })
+        .catch(() => {})
+    }
+    return undefined
+  }, [hasAccess, data, startPoll, stopPoll, fetchStatus])
 
   const runAction = async (key, api, body = {}) => {
     setBusy(key)
@@ -188,7 +240,11 @@ const WhatsAppConnection = () => {
                 variant="outlined"
                 startIcon={busy === "connect" ? <CircularProgress size={14} /> : <RefreshCw size={16} />}
                 disabled={Boolean(busy)}
-                onClick={onConnect}
+                onClick={() => {
+                  connectKickoff.current = true
+                  startPoll()
+                  void onConnect()
+                }}
               >
                 Connect / QR
               </Button>

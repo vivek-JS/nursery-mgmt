@@ -15,6 +15,7 @@ import {
   Box,
 } from "@mui/material"
 import { NetworkManager, API } from "network/core"
+import { isApiErrorResponse } from "network/core/responseParser"
 import { cropPool, findSmartShed, shedWouldOverflow } from "../smartShedWarn"
 import { Toast } from "helpers/toasts/toastHelper"
 import MachineTimeField, {
@@ -389,6 +390,7 @@ export default function AdminSowEntryDialog({ open, request, card, onClose, onSu
       }
       const instance = NetworkManager(API.sowing.COMPLETE_SOWING_REQUEST)
       const res = await instance.request(payload, { pathParams: [req._id] })
+      if (isApiErrorResponse(res)) return
       if (res?.data?.success || res?.data?.message) {
         const remaining = Number(res?.data?.data?.packetsRemaining)
         const closed = Boolean(res?.data?.data?.sowingCompleted)

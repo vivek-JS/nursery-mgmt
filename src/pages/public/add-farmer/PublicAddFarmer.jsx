@@ -9,6 +9,8 @@ const PublicAddFarmer = () => {
   const [config, setConfig] = useState(null)
   const [loadingConfig, setLoadingConfig] = useState(true)
   const [submitting, setSubmitting] = useState(false)
+  const [punching, setPunching] = useState(false)
+  const [punch, setPunch] = useState(null)
   const [successInfo, setSuccessInfo] = useState(null)
 
   useEffect(() => {
@@ -218,6 +220,42 @@ const PublicAddFarmer = () => {
     }
   }, [form.talukaCode, availableVillages.length, form.villageName])
 
+  const punchLocation = () => {
+    if (!navigator.geolocation) {
+      Toast.error("या फोनवर लोकेशन उपलब्ध नाही.")
+      return
+    }
+    setPunching(true)
+    navigator.geolocation.getCurrentPosition(
+      async (position) => {
+        const lat = position.coords.latitude
+        const lng = position.coords.longitude
+        let area = ""
+        try {
+          const response = await fetch(
+            `https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${lat}&longitude=${lng}&localityLanguage=en`
+          )
+          const data = await response.json()
+          area = [data.locality, data.city, data.principalSubdivision].filter(Boolean).slice(0, 3).join(", ")
+        } catch (err) {
+          console.error("Area lookup failed", err)
+        }
+        setPunch({
+          lat,
+          lng,
+          accuracy: position.coords.accuracy,
+          area
+        })
+        setPunching(false)
+      },
+      () => {
+        setPunching(false)
+        Toast.error("लोकेशन मिळाली नाही. लोकेशन परवानगी द्या आणि पुन्हा पंच करा.")
+      },
+      { enableHighAccuracy: true, timeout: 15000 }
+    )
+  }
+
   const handleSubmit = async (e) => {
     e.preventDefault()
     if (!form.name || !form.mobileNumber || form.mobileNumber.length !== 10) {
@@ -228,10 +266,18 @@ const PublicAddFarmer = () => {
       Toast.error("कृपया राज्य, जिल्हा, तालुका आणि गाव निवडा.")
       return
     }
+    if (!punch?.lat || !punch?.lng) {
+      Toast.error("कृपया लोकेशन पंच करा.")
+      return
+    }
 
     const payload = {
       slug,
-      ...form
+      ...form,
+      lat: punch.lat,
+      lng: punch.lng,
+      accuracy: punch.accuracy,
+      area: punch.area || ""
     }
 
     try {
@@ -250,6 +296,7 @@ const PublicAddFarmer = () => {
         name: form.name,
         mobileNumber: form.mobileNumber
       })
+      setPunch(null)
       setForm({
         name: "",
         mobileNumber: "",
@@ -381,6 +428,18 @@ const PublicAddFarmer = () => {
             placeholder="गाव निवडा"
             disabled={!form.talukaCode}
           />
+
+          <button
+            type="button"
+            onClick={punchLocation}
+            disabled={punching}
+            className="w-full inline-flex items-center justify-center px-3 py-2 rounded-md border border-green-700 text-green-800 text-sm font-medium hover:bg-green-50 disabled:opacity-60">
+            {punching
+              ? "Locating..."
+              : punch
+                ? `Punched ${punch.area ? `${punch.area} · ` : ""}${Number(punch.lat).toFixed(5)}, ${Number(punch.lng).toFixed(5)}`
+                : "Punch location"}
+          </button>
 
           <button
             type="submit"

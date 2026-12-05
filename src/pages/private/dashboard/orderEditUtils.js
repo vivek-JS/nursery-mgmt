@@ -778,7 +778,7 @@ export function validateOrderEditSave({
     return {
       ok: false,
       message:
-        "Plant quantity cannot be changed after Ready for dispatch or for completed/cancelled orders."
+        "Plant quantity cannot be changed on completed or cancelled orders."
     }
   }
 

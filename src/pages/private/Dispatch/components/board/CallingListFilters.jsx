@@ -16,22 +16,21 @@ const fieldSx = {
   "& .MuiInputLabel-root": { fontSize: "0.7rem" },
 };
 
+const menuProps = {
+  ListboxProps: { style: { maxHeight: 280, overflowY: "auto" } },
+};
+
 export default function CallingListFilters({ filters, onFiltersChange, dayKey, onDayKey, onReadyAll, busyAll, canMarkAll }) {
-  const [moreOpen, setMoreOpen] = useState(
-    () => Boolean(filters.plantId || filters.subtypeId || filters.district || filters.taluka || filters.village)
-  );
   const [plants, setPlants] = useState([]);
   const [districts, setDistricts] = useState([]);
-  const [talukas, setTalukas] = useState([]);
   const [villages, setVillages] = useState([]);
 
   useEffect(() => {
     let active = true;
     (async () => {
-      const [plantsRes, districtRes, talukaRes, villageRes] = await Promise.allSettled([
+      const [plantsRes, districtRes, villageRes] = await Promise.allSettled([
         NetworkManager(API.slots.GET_PLANTS).request(),
         NetworkManager(API.ORDER.GET_DISTRICTS).request(),
-        NetworkManager(API.ORDER.GET_TALUKAS).request(),
         NetworkManager(API.ORDER.GET_VILLAGES).request(),
       ]);
       if (!active) return;
@@ -48,13 +47,14 @@ export default function CallingListFilters({ filters, onFiltersChange, dayKey, o
                   label: subtype?.name || subtype?.subtypeName || "Variety",
                   value: String(subtype?._id ?? subtype?.subtypeId ?? ""),
                 }))
-                .filter((subtype) => subtype.value),
+                .filter((subtype) => subtype.value)
+                .sort((a, b) => a.label.localeCompare(b.label)),
             }))
             .filter((plant) => plant.value)
+            .sort((a, b) => a.label.localeCompare(b.label))
         );
       }
       if (districtRes.status === "fulfilled") setDistricts(asStringList(districtRes.value).sort((a, b) => a.localeCompare(b)));
-      if (talukaRes.status === "fulfilled") setTalukas(asStringList(talukaRes.value).sort((a, b) => a.localeCompare(b)));
       if (villageRes.status === "fulfilled") setVillages(asStringList(villageRes.value).sort((a, b) => a.localeCompare(b)));
     })();
     return () => {
@@ -65,7 +65,6 @@ export default function CallingListFilters({ filters, onFiltersChange, dayKey, o
   const plantValue = plants.find((plant) => plant.value === filters.plantId) || null;
   const subtypes = plantValue?.subtypes || [];
   const varietyValue = subtypes.find((subtype) => subtype.value === filters.subtypeId) || null;
-  const placeOn = Boolean(filters.plantId || filters.subtypeId || filters.district || filters.taluka || filters.village);
   const dayLabel = DISPATCH_DAY_OPTIONS.find((option) => option.value === dayKey)?.label || "Aaj";
 
   return (
@@ -103,7 +102,15 @@ export default function CallingListFilters({ filters, onFiltersChange, dayKey, o
           Overdue
         </Button>
       </Box>
-      <Box sx={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 0.6 }}>
+      <Box sx={{ display: "flex", alignItems: "center", gap: 0.6 }}>
+        <Button
+          size="small"
+          variant={!filters.startDate && !filters.endDate ? "contained" : "outlined"}
+          onClick={() => onFiltersChange({ startDate: "", endDate: "" })}
+          sx={{ textTransform: "none", fontWeight: 800, fontSize: "0.7rem", borderRadius: 2, py: 0.25, boxShadow: "none", whiteSpace: "nowrap" }}
+        >
+          All dates
+        </Button>
         <TextField
           size="small"
           type="date"
@@ -123,62 +130,47 @@ export default function CallingListFilters({ filters, onFiltersChange, dayKey, o
           sx={fieldSx}
         />
       </Box>
-      <Button
-        size="small"
-        onClick={() => setMoreOpen((open) => !open)}
-        sx={{ textTransform: "none", fontWeight: 800, fontSize: "0.7rem", justifyContent: "flex-start", px: 0.25, minWidth: 0, color: "#334155" }}
-      >
-        {moreOpen ? "Hide plant and place" : "Plant, variety, taluka, village"}
-        {placeOn ? " · on" : ""}
-      </Button>
-      {moreOpen ? (
-        <Box sx={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 0.6 }}>
-          <Autocomplete
-            size="small"
-            options={plants}
-            value={plantValue}
-            onChange={(_, value) => onFiltersChange({ plantId: value?.value || "", subtypeId: "" })}
-            getOptionLabel={(option) => option.label || ""}
-            isOptionEqualToValue={(a, b) => a.value === b.value}
-            renderInput={(params) => <TextField {...params} placeholder="Plant" sx={fieldSx} />}
-          />
-          <Autocomplete
-            size="small"
-            options={subtypes}
-            value={varietyValue}
-            disabled={!filters.plantId}
-            onChange={(_, value) => onFiltersChange({ subtypeId: value?.value || "" })}
-            getOptionLabel={(option) => option.label || ""}
-            isOptionEqualToValue={(a, b) => a.value === b.value}
-            renderInput={(params) => (
-              <TextField {...params} placeholder={filters.plantId ? "Variety" : "Plant first"} sx={fieldSx} />
-            )}
-          />
-          <Autocomplete
-            size="small"
-            options={districts}
-            value={filters.district || null}
-            onChange={(_, value) => onFiltersChange({ district: value || "" })}
-            renderInput={(params) => <TextField {...params} placeholder="District" sx={fieldSx} />}
-          />
-          <Autocomplete
-            size="small"
-            freeSolo
-            options={talukas}
-            value={filters.taluka || null}
-            onChange={(_, value) => onFiltersChange({ taluka: typeof value === "string" ? value : value || "" })}
-            renderInput={(params) => <TextField {...params} placeholder="Taluka" sx={fieldSx} />}
-          />
-          <Autocomplete
-            size="small"
-            options={villages}
-            value={filters.village || null}
-            onChange={(_, value) => onFiltersChange({ village: value || "" })}
-            sx={{ gridColumn: "1 / -1" }}
-            renderInput={(params) => <TextField {...params} placeholder="Village" sx={fieldSx} />}
-          />
-        </Box>
-      ) : null}
+      <Box sx={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 0.6 }}>
+        <Autocomplete
+          size="small"
+          {...menuProps}
+          options={plants}
+          value={plantValue}
+          onChange={(_, value) => onFiltersChange({ plantId: value?.value || "", subtypeId: "" })}
+          getOptionLabel={(option) => option.label || ""}
+          isOptionEqualToValue={(a, b) => a.value === b.value}
+          renderInput={(params) => <TextField {...params} placeholder="Plant" sx={fieldSx} />}
+        />
+        <Autocomplete
+          size="small"
+          {...menuProps}
+          options={subtypes}
+          value={varietyValue}
+          disabled={!filters.plantId}
+          onChange={(_, value) => onFiltersChange({ subtypeId: value?.value || "" })}
+          getOptionLabel={(option) => option.label || ""}
+          isOptionEqualToValue={(a, b) => a.value === b.value}
+          renderInput={(params) => (
+            <TextField {...params} placeholder={filters.plantId ? "Variety" : "Variety"} sx={fieldSx} />
+          )}
+        />
+        <Autocomplete
+          size="small"
+          {...menuProps}
+          options={districts}
+          value={filters.district || null}
+          onChange={(_, value) => onFiltersChange({ district: value || "", taluka: "", village: "" })}
+          renderInput={(params) => <TextField {...params} placeholder="District" sx={fieldSx} />}
+        />
+        <Autocomplete
+          size="small"
+          {...menuProps}
+          options={villages}
+          value={filters.village || null}
+          onChange={(_, value) => onFiltersChange({ village: value || "" })}
+          renderInput={(params) => <TextField {...params} placeholder="Village" sx={fieldSx} />}
+        />
+      </Box>
       <Box sx={{ display: "flex", alignItems: "center", gap: 0.6 }}>
         <ToggleButtonGroup
           exclusive

@@ -1,4 +1,4 @@
-import { blankDose } from "./dosageRules"
+import { blankDose, blankPlantingDose, DEFAULT_PLANTING_MESSAGE } from "./dosageRules"
 
 function wa(text) {
   const body = String(text || "").trim()
@@ -787,6 +787,7 @@ export const CROP_TEMPLATES = [
     subtype: /g9|grand\s*naine|./i,
     doseCount: BANANA_ROWS.length,
     doses: () => toDoses(BANANA_ROWS),
+    plantingDose: () => blankPlantingDose(DEFAULT_PLANTING_MESSAGE),
   },
   {
     id: "papaya",
@@ -795,6 +796,7 @@ export const CROP_TEMPLATES = [
     subtype: /./i,
     doseCount: PAPAYA_ROWS.length,
     doses: () => toDoses(PAPAYA_ROWS),
+    plantingDose: () => blankPlantingDose(DEFAULT_PLANTING_MESSAGE),
   },
 ]
 

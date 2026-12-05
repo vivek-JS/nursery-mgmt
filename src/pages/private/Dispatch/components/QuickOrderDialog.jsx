@@ -17,6 +17,10 @@ import {
   Popover,
   Divider,
   Paper,
+  Radio,
+  RadioGroup,
+  FormControl,
+  FormControlLabel,
 } from "@mui/material"
 import {
   Close as CloseIcon,
@@ -107,6 +111,8 @@ const INITIAL_FORM = {
   selectedSlotId: null, // which slot card is active
   cavityId: "",
   shadeId: "",
+  attributionMode: "default",
+  attributionId: "",
 }
 
 function refId(v) {
@@ -162,6 +168,7 @@ const QuickOrderDialog = ({
   const userData = useSelector((s) => s?.userData?.userData)
   const appUser = useSelector((s) => s?.app?.user)
   const user = userData || appUser || {}
+  const isDealerUser = String(user?.jobTitle || user?.role || "").toUpperCase() === "DEALER"
 
   const [form, setForm] = useState(INITIAL_FORM)
   const [farmerData, setFarmerData] = useState({})
@@ -183,6 +190,8 @@ const QuickOrderDialog = ({
   const [recentOrders, setRecentOrders] = useState([])
   const [recentOrdersLoading, setRecentOrdersLoading] = useState(false)
   const [historyAnchor, setHistoryAnchor] = useState(null)
+  const [dealerOptions, setDealerOptions] = useState([])
+  const [salesOptions, setSalesOptions] = useState([])
 
   const debouncedMobile = useDebounce(form.mobileNumber, 500)
 
@@ -203,6 +212,25 @@ const QuickOrderDialog = ({
     setErrors({})
     loadPlants()
     loadShadesAndCavities()
+    ;(async () => {
+      try {
+        const employeeApi = NetworkManager(API.EMPLOYEE.GET_EMPLOYEE)
+        const [dealerRes, salesRes] = await Promise.all([
+          employeeApi.request(null, { jobTitle: "DEALER" }),
+          NetworkManager(API.EMPLOYEE.GET_EMPLOYEE).request(null, { jobTitle: "SALES" }),
+        ])
+        const mapRows = (res) =>
+          (Array.isArray(res?.data?.data) ? res.data.data : []).map((row) => ({
+            label: row.name,
+            value: String(row._id),
+          }))
+        setDealerOptions(mapRows(dealerRes))
+        setSalesOptions(mapRows(salesRes))
+      } catch {
+        setDealerOptions([])
+        setSalesOptions([])
+      }
+    })()
   }, [open, dispatchSnapshot])
 
   // Farmer auto-fetch
@@ -501,6 +529,12 @@ const QuickOrderDialog = ({
     if (!form.deliveryDate) e.deliveryDate = "Select delivery date"
     if (!form.cavityId) e.cavityId = "Select cavity (tray)"
     if (!form.shadeId) e.shadeId = "Select shade"
+    if (form.attributionMode === "dealer" && !isDealerUser && !String(form.attributionId || "").trim()) {
+      e.attributionId = "Select a dealer"
+    }
+    if (form.attributionMode === "sales" && !String(form.attributionId || "").trim()) {
+      e.attributionId = "Select a sales person"
+    }
     setErrors(e)
     return Object.keys(e).length === 0
   }
@@ -548,8 +582,20 @@ const QuickOrderDialog = ({
         orderStatus: "READY_FOR_DISPATCH",
         paymentStatus: "not paid",
         orderPaymentStatus: "PENDING",
-        // salesPerson is required by the backend validator
-        salesPerson: user?._id || user?.id,
+      }
+      const loggedInId = String(user?._id || user?.id || "").trim()
+      const mode = form.attributionMode || "default"
+      const pick = String(form.attributionId || "").trim()
+      if (isDealerUser && loggedInId) {
+        payload.dealer = loggedInId
+        payload.salesPerson = mode === "sales" && pick ? pick : loggedInId
+      } else if (mode === "dealer" && pick) {
+        payload.dealer = pick
+        payload.salesPerson = pick
+      } else if (mode === "sales" && pick) {
+        payload.salesPerson = pick
+      } else {
+        payload.salesPerson = loggedInId
       }
       Object.entries(payload).forEach(([k, v]) => {
         if (v !== undefined && v !== null) fd.append(k, v)
@@ -637,7 +683,7 @@ const QuickOrderDialog = ({
       >
         <DialogTitle
           sx={{
-            background: "linear-gradient(135deg, #2e7d32 0%, #1b5e20 100%)",
+            bgcolor: "#188a3a",
             color: "white",
             py: 1.2,
             px: 2,
@@ -917,6 +963,64 @@ const QuickOrderDialog = ({
               )}
             </Box>
 
+            <FormControl component="fieldset" variant="standard" sx={{ width: "100%" }}>
+              <Typography variant="caption" sx={{ fontWeight: 700, color: "text.secondary", display: "block", mb: 0.5 }}>
+                Assign order to
+              </Typography>
+              <RadioGroup
+                value={form.attributionMode || "default"}
+                onChange={(event) => {
+                  setForm((prev) => ({ ...prev, attributionMode: event.target.value, attributionId: "" }))
+                  setErrors((prev) => ({ ...prev, attributionId: undefined }))
+                }}
+              >
+                <FormControlLabel
+                  value="default"
+                  control={<Radio size="small" />}
+                  label={<Typography variant="body2">Default (logged-in user)</Typography>}
+                />
+                {!isDealerUser ? (
+                  <FormControlLabel
+                    value="dealer"
+                    control={<Radio size="small" />}
+                    label={<Typography variant="body2">Dealer</Typography>}
+                  />
+                ) : null}
+                <FormControlLabel
+                  value="sales"
+                  control={<Radio size="small" />}
+                  label={
+                    <Typography variant="body2">
+                      {isDealerUser ? "Another sales person" : "Sales person"}
+                    </Typography>
+                  }
+                />
+              </RadioGroup>
+              {(form.attributionMode === "dealer" || form.attributionMode === "sales") && (
+                <Box sx={{ mt: 1 }}>
+                  <SearchableSelect
+                    label={form.attributionMode === "dealer" ? "Dealer" : "Sales person"}
+                    items={[
+                      { label: "Select…", value: "" },
+                      ...(form.attributionMode === "dealer" ? dealerOptions : salesOptions),
+                    ]}
+                    value={form.attributionId}
+                    onChange={(event) => {
+                      const val = event?.target?.value ?? event
+                      setForm((prev) => ({ ...prev, attributionId: String(val || "") }))
+                      setErrors((prev) => ({ ...prev, attributionId: undefined }))
+                    }}
+                    placeholder={form.attributionMode === "dealer" ? "Search dealer…" : "Search sales…"}
+                  />
+                  {errors.attributionId ? (
+                    <Typography variant="caption" color="error" sx={{ mt: 0.25, display: "block" }}>
+                      {errors.attributionId}
+                    </Typography>
+                  ) : null}
+                </Box>
+              )}
+            </FormControl>
+
             {/* ── Plant ── */}
             <Box>
               <Typography variant="caption" sx={{ fontWeight: 600, color: "text.secondary", mb: 0.35, display: "block" }}>
@@ -1190,8 +1294,8 @@ const QuickOrderDialog = ({
             sx={{
               textTransform: "none",
               fontWeight: 700,
-              background: "linear-gradient(135deg, #2e7d32 0%, #1b5e20 100%)",
-              "&:hover": { background: "linear-gradient(135deg, #388e3c 0%, #2e7d32 100%)" },
+              bgcolor: "#188a3a",
+              "&:hover": { bgcolor: "#146e2f" },
             }}
           >
             {loading ? "Placing..." : "Place & Dispatch"}

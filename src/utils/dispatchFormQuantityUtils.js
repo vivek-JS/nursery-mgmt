@@ -1,4 +1,72 @@
-import { orderRemainingForDispatch } from "utils/dispatchManagerExtra"
+import {
+  getMaxDispatchQty,
+  orderRemainingForDispatch,
+} from "utils/dispatchManagerExtra"
+
+function detailRowForOrder(detailRows, order) {
+  const rk = orderRowKeyFromOrder(order)
+  if (!rk) return null
+  for (const row of detailRows || []) {
+    if (orderDispatchDetailKey(row?.orderId) === rk) return row
+  }
+  return null
+}
+
+/**
+ * Plants to add on this vehicle once.
+ * A partial leftover (remaining, no office edit) stays for a later vehicle.
+ * An office top-up is added only while this line is still at its original qty.
+ * After that raise, opening edit again does not add the same plants.
+ */
+export function pendingLoadMoreQty(order, savedQty, detailRow) {
+  const rem = Math.max(0, Number(orderRemainingForDispatch(order)) || 0)
+  if (rem < 1 || !detailRow) return 0
+  const saved = Math.max(0, Number(savedQty) || 0)
+  const originalRaw = detailRow.originalDispatchQuantity
+  const original =
+    originalRaw != null && Number.isFinite(Number(originalRaw))
+      ? Number(originalRaw)
+      : null
+  if (original != null && saved > original) return 0
+  const delta = Math.max(0, Number(detailRow.lastOfficeQtyDelta) || 0)
+  const edited = Boolean(detailRow.lastOfficeEditedAt)
+  if (!edited && delta < 1) return 0
+  const pending = delta > 0 ? delta : rem
+  if (original != null && saved >= original + pending) return 0
+  return Math.min(rem, pending)
+}
+
+/**
+ * Edit → load more: raise only the unapplied office top-up, capped at edit max.
+ * Does not pull a partial order's leftover onto this vehicle again.
+ */
+export function autofillLoadMoreQuantities(
+  ordersArray,
+  qtyMap,
+  extraQty = 0,
+  detailRows = null
+) {
+  const next = new Map(qtyMap instanceof Map ? qtyMap : [])
+  let raised = 0
+  for (const order of ordersArray || []) {
+    const rk = orderRowKeyFromOrder(order)
+    if (!rk) continue
+    const saved = Math.max(0, Number(next.get(rk)) || 0)
+    const pending = pendingLoadMoreQty(order, saved, detailRowForOrder(detailRows, order))
+    if (pending < 1) continue
+    const rem = Math.max(0, Number(orderRemainingForDispatch(order)) || 0)
+    const max = getMaxDispatchQty(rem, extraQty, {
+      isEditMode: true,
+      savedDispatchQty: saved,
+    })
+    const target = Math.min(max, saved + pending)
+    if (target > saved) {
+      next.set(rk, target)
+      raised += target - saved
+    }
+  }
+  return { qtyMap: next, raised }
+}
 
 /** Stable row key for dispatch order maps (Mongo order id). */
 export function orderRowKeyFromOrder(order) {

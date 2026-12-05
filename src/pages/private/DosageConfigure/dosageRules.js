@@ -33,6 +33,25 @@ export function blankDose(doseNo, prevOffset) {
   }
 }
 
+/** D0 — at planting, before lagwad (not numbered in 1..N). */
+export const DEFAULT_PLANTING_MESSAGE = `लागवड करत असताना लागलीच
+
+सेटिंग किंग/सेव्हन 1 लिटर
+गूळ/साखर 2 किलो
+12.61.00 1 किलो`
+
+export function blankPlantingDose(message = DEFAULT_PLANTING_MESSAGE) {
+  const body = String(message || "").trim()
+  return {
+    title: { mr: "D0 · लागवड करताना", en: "D0 · At planting" },
+    messages: { mr: body, hi: body, en: body },
+  }
+}
+
+export function plantingMessageOf(planting) {
+  return String(planting?.messages?.mr || planting?.messages?.en || "").trim()
+}
+
 export function resizeDoses(doses, count) {
   const safe = Math.max(1, Math.min(MAX_DOSES, Number(count) || 1))
   const next = doses.slice(0, safe).map((dose, index) => ({ ...dose, doseNo: index + 1 }))

@@ -8,8 +8,10 @@ import {
 } from "utils/dispatchPdfHelpers";
 import { canShowInvoice } from "./dispatchVehiclesUtils";
 import { buildInvoiceNumberOverrides } from "./invoiceNumberUtils";
+import { applyLiveOrderPricing } from "./orderPricingOverlay";
 
 const MOCK_PDF_HOST = /mock-reports\.example\.com/i;
+const PDF_GEN_CONCURRENCY = 3;
 
 function orderHasDcNumber(order) {
   return Boolean(
@@ -44,6 +46,22 @@ async function fetchOrdersForDispatch(dispatch) {
     /* keep existing */
   }
   return list;
+}
+
+/** Reload rate and quantity so a challan does not keep the values from when the list was opened. */
+export async function withFreshOrderPricing(dispatch) {
+  const orders = Array.isArray(dispatch?.orderIds) ? dispatch.orderIds : [];
+  if (!orders.length) return dispatch;
+  const fresh = await fetchOrdersForDispatch(dispatch);
+  if (!fresh?.length || fresh === orders) return dispatch;
+  const byId = new Map(fresh.map((order) => [String(order?._id ?? order?.id ?? ""), order]));
+  return {
+    ...dispatch,
+    orderIds: orders.map((order) => {
+      const id = String(order?._id ?? order?.id ?? "");
+      return applyLiveOrderPricing(order, id ? byId.get(id) : null);
+    }),
+  };
 }
 
 function mergeOrderDcNumbers(orders, orderDcNumbers = []) {
@@ -87,9 +105,59 @@ export async function ensureDispatchDcNumbers(dispatch) {
   }
 }
 
+/** Run async work over items with a fixed concurrency pool. */
+async function mapPool(items, concurrency, fn) {
+  if (!items.length) return [];
+  const results = new Array(items.length);
+  let next = 0;
+  const workers = Array.from({ length: Math.min(concurrency, items.length) }, async () => {
+    while (next < items.length) {
+      const idx = next++;
+      results[idx] = await fn(items[idx], idx);
+    }
+  });
+  await Promise.all(workers);
+  return results;
+}
+
+/**
+ * Generate missing per-order DC PDFs in the background (does not block preview).
+ * HTML DC preview does not need these URLs — they are for "Open DC" / WhatsApp later.
+ */
+export function scheduleMissingOrderDcPdfs(orders) {
+  const missing = (orders || []).filter((o) => orderHasDcNumber(o) && !getOrderDcPdfUrl(o));
+  if (!missing.length) return;
+
+  void (async () => {
+    let generated = 0;
+    let failed = 0;
+    await mapPool(missing, PDF_GEN_CONCURRENCY, async (order) => {
+      const orderId = String(order?._id || "");
+      if (!orderId) return;
+      try {
+        const inst = NetworkManager(API.ORDER.GENERATE_DELIVERY_CHALLAN_PDF);
+        const res = await inst.request({}, [orderId]);
+        const data = res?.data?.data || res?.data;
+        if (String(data?.deliveryChallanPdfUrl || "").trim()) generated += 1;
+      } catch {
+        failed += 1;
+      }
+    });
+    if (generated > 0) {
+      Toast.success(
+        failed > 0
+          ? `Saved DC PDF for ${generated} order(s); ${failed} failed`
+          : `Saved DC PDF for ${generated} order(s)`
+      );
+    } else if (failed > 0) {
+      console.warn(`[DC] background PDF gen failed for ${failed} order(s)`);
+    }
+  })();
+}
+
 /**
  * Same as DispatchAccordion Delivery Challan:
- * generate missing per-order DC PDFs only, then open browser DC preview.
+ * ensure DC numbers → open browser preview immediately → generate missing PDFs in background.
  */
 export async function runDeliveryChallanFlow(dispatch, { onOpenDcPreview, agriLoadBlocked } = {}) {
   if (agriLoadBlocked) {
@@ -98,60 +166,18 @@ export async function runDeliveryChallanFlow(dispatch, { onOpenDcPreview, agriLo
   }
 
   try {
-    let list = await fetchOrdersForDispatch(dispatch);
-    const dispatchWithDc = await ensureDispatchDcNumbers({
-      ...dispatch,
-      orderIds: list.length > 0 ? list : dispatch.orderIds || [],
-    });
-    list = Array.isArray(dispatchWithDc.orderIds) ? dispatchWithDc.orderIds : list;
-    const missing = (list || []).filter((o) => orderHasDcNumber(o) && !getOrderDcPdfUrl(o));
-    let generated = 0;
-    let failed = 0;
-    const pdfUpdates = new Map();
+    const dispatchWithDc = await ensureDispatchDcNumbers(await withFreshOrderPricing(dispatch));
+    const list = Array.isArray(dispatchWithDc.orderIds)
+      ? dispatchWithDc.orderIds
+      : dispatch.orderIds || [];
 
-    for (const order of missing) {
-      const orderId = String(order?._id || "");
-      if (!orderId) continue;
-      try {
-        const inst = NetworkManager(API.ORDER.GENERATE_DELIVERY_CHALLAN_PDF);
-        const res = await inst.request({}, [orderId]);
-        const data = res?.data?.data || res?.data;
-        if (String(data?.deliveryChallanPdfUrl || "").trim()) {
-          generated += 1;
-          pdfUpdates.set(orderId, data);
-        }
-      } catch {
-        failed += 1;
-      }
-    }
-
-    if (pdfUpdates.size) {
-      list = (list || []).map((item) => {
-        const data = pdfUpdates.get(String(item?._id || ""));
-        if (!data) return item;
-        return {
-          ...item,
-          deliveryChallanPdfUrl: data.deliveryChallanPdfUrl,
-          deliveryChallanPdfGeneratedAt: data.deliveryChallanPdfGeneratedAt,
-          deliveryChallanPdfHistory: data.deliveryChallanPdfHistory,
-        };
-      });
-    }
-
-    if (generated > 0) {
-      Toast.success(
-        failed > 0
-          ? `Generated DC PDF for ${generated} order(s); ${failed} failed`
-          : `Generated DC PDF for ${generated} order(s)`
-      );
-    } else if (missing.length > 0 && failed > 0) {
-      Toast.error("Could not generate DC PDFs for orders on this dispatch");
-    }
-
+    // Preview is HTML — do not wait on Puppeteer/S3 per-order PDFs.
     await onOpenDcPreview?.({
-      ...dispatch,
-      orderIds: list.length > 0 ? list : dispatch.orderIds || [],
+      ...dispatchWithDc,
+      orderIds: list,
     });
+
+    scheduleMissingOrderDcPdfs(list);
   } catch (error) {
     Toast.error(
       error?.response?.data?.message || error?.message || "Failed to prepare delivery challan"

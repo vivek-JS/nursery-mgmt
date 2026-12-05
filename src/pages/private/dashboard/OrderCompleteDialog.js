@@ -20,7 +20,7 @@ import { normalizeOrderFor } from "utils/orderCustomerDisplay"
 import CompleteInvoicePDF from "./CompleteInvoicePDF"
 import { buildCompletePreviewDispatch } from "./orderCompletePreview"
 import LinkShedStockDialog from "./LinkShedStockDialog"
-import { fetchFreightSlip, printFreightSlip } from "./FreightSlipPrint"
+import OrderCompleteFreightReadout from "./OrderCompleteFreightReadout"
 import ReturnToShedBlock, {
   appShedReturnedForOrder,
   returnToShedPayload,
@@ -30,6 +30,7 @@ import {
   normalizeDispatchOrderPlantFields,
   orderPlantDisplayLabel,
   orderPlantIds,
+  orderPlantSubtypeNames,
 } from "utils/orderPlantResolve"
 import {
   batchPickGroupLabel,
@@ -93,27 +94,6 @@ const existingDiscountTotal = (order) => {
     }
     return sum
   }, 0)
-}
-
-const applyFreightField = (prev, field, value) => {
-  const next = { ...prev, [field]: value }
-  const total = Math.max(0, Number(next.totalAmount) || 0)
-  if (field === "totalAmount" || field === "farmerSharePercent") {
-    const pct = Math.min(100, Math.max(0, Number(next.farmerSharePercent) || 0))
-    const farmer = round2(total * (pct / 100))
-    next.farmerShareAmount = String(farmer)
-    next.companyShareAmount = String(round2(total - farmer))
-  } else if (field === "farmerShareAmount") {
-    const farmer = Math.max(0, Number(value) || 0)
-    next.companyShareAmount = String(round2(Math.max(0, total - farmer)))
-    next.farmerSharePercent = total > 0 ? String(round2((farmer / total) * 100)) : "0"
-  } else if (field === "companyShareAmount") {
-    const company = Math.max(0, Number(value) || 0)
-    const farmer = round2(Math.max(0, total - company))
-    next.farmerShareAmount = String(farmer)
-    next.farmerSharePercent = total > 0 ? String(round2((farmer / total) * 100)) : "0"
-  }
-  return next
 }
 
 /** Human-readable order # from list row, API doc, or short id fallback. */
@@ -288,6 +268,47 @@ function orderDispatchRowId(row) {
   return String(row?.orderId?._id ?? row?.orderId ?? "").trim()
 }
 
+function mongoId(value) {
+  if (value == null) return ""
+  if (typeof value === "object") return String(value._id || value.id || "")
+  return String(value)
+}
+
+function pickupDetailsAsLoadedBatches(dispatch, order) {
+  const plants = Array.isArray(dispatch?.plantsDetails) ? dispatch.plantsDetails : []
+  const ids = order ? orderPlantIds(normalizeDispatchOrderPlantFields(order)) : {}
+  const plantId = String(ids.plantCmsId || "")
+  const subtypeId = String(ids.plantSubtypeId || "")
+  const matched = plants.filter((plant) => {
+    const pid = mongoId(plant?.plantId)
+    const sid = mongoId(plant?.subTypeId)
+    if (plantId && pid && plantId !== pid) return false
+    if (subtypeId && sid && subtypeId !== sid) return false
+    return true
+  })
+  const source = matched.length ? matched : plants.length === 1 ? plants : []
+  const out = []
+  for (const plant of source) {
+    for (const p of Array.isArray(plant?.pickupDetails) ? plant.pickupDetails : []) {
+      const batchNumber = String(p?.batchNumber ?? "").trim()
+      const sowingDate = String(p?.sowingDate ?? "").trim()
+      if (!batchNumber && !sowingDate) continue
+      out.push({
+        batchId: p?.batchId || p?.sowingBatchId,
+        batchNumber: batchNumber || sowingDate,
+        sowingDate,
+        fromDispatch: true,
+        pollyhouse: String(
+          p?.pollyhouseMatched || p?.shadeName || p?.shade || ""
+        ).trim(),
+        plants: Number(p?.quantity) || 0,
+        secondaryInwardId: p?.secondaryInwardId,
+      })
+    }
+  }
+  return out
+}
+
 function shedBatchesForOrder(dispatch, order) {
   const oid = String(apiOrderId(order) ?? "").trim()
   if (!oid) return []
@@ -295,7 +316,10 @@ function shedBatchesForOrder(dispatch, order) {
     ? dispatch.orderDispatchDetails
     : []
   const row = rows.find((d) => orderDispatchRowId(d) === oid)
-  return Array.isArray(row?.shedLoadedBatches) ? row.shedLoadedBatches : []
+  const fromShed = Array.isArray(row?.shedLoadedBatches) ? row.shedLoadedBatches : []
+  if (fromShed.length) return fromShed
+  // Office dispatch and shed load both store the chosen batch on pickupDetails.
+  return pickupDetailsAsLoadedBatches(dispatch, order)
 }
 
 /** Live secondary inward lines that are dispatch-eligible (lagwad ready). */
@@ -465,6 +489,100 @@ function vehicleLoadedBatches(dispatch, order) {
   )
 }
 
+function linesForCompleteOrder(lines, order, orderCount) {
+  const oid = String(apiOrderId(order) ?? "").trim()
+  const linked = (lines || []).filter((line) => oid && String(line?.linkedOrderId || "") === oid)
+  if (linked.length) return linked
+  if (orderCount === 1) return (lines || []).filter((line) => !line?.linkedOrderId)
+  return []
+}
+
+function dispatchPlantsForComplete(dispatch, order) {
+  const oid = String(apiOrderId(order) ?? "").trim()
+  const row = (dispatch?.orderDispatchDetails || []).find(
+    (detail) => String(detail?.orderId?._id ?? detail?.orderId ?? "") === oid
+  )
+  const qty = Number(
+    row?.dispatchQuantity ?? order?.numberOfPlants ?? order?.quantity ?? order?.details?.quantity ?? 0
+  )
+  return Math.max(0, Math.floor(Number.isFinite(qty) ? qty : 0))
+}
+
+function uniqueSowDates(batches) {
+  const dates = new Set()
+  for (const batch of batches || []) {
+    const date = String(batch?.sowingDate || "").trim()
+    if (date) dates.add(date)
+  }
+  return [...dates]
+}
+
+function plantLabelTokens(value) {
+  return String(value || "")
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter(Boolean)
+}
+
+/** Plant row on this vehicle that matches the order's variety (GH15 vs G9, etc.). */
+function orderMatchesPlantRow(order, row) {
+  if (!row) return false
+  const normalized = normalizeDispatchOrderPlantFields(order)
+  const ids = orderPlantIds(normalized)
+  const rowPlantId = mongoId(row.plantId)
+  const rowSubtypeId = mongoId(row.subTypeId ?? row.subtypeId)
+  if (rowPlantId && ids.plantCmsId && rowPlantId !== ids.plantCmsId) return false
+  if (rowSubtypeId && ids.plantSubtypeId && rowSubtypeId !== ids.plantSubtypeId) return false
+  if (rowPlantId && rowSubtypeId && ids.plantCmsId && ids.plantSubtypeId) return true
+  const names = orderPlantSubtypeNames(normalized)
+  const tokens = new Set(
+    plantLabelTokens(`${row.name || ""} ${row.plantName || ""} ${row.subtypeName || ""}`)
+  )
+  const subtype = String(names.subtype || "").trim().toLowerCase()
+  const plant = String(names.plant || "").trim().toLowerCase()
+  if (!subtype || !tokens.has(subtype)) return false
+  if (plant && !tokens.has(plant) && tokens.size > 1) return false
+  return true
+}
+
+/**
+ * Sowing dates/batches for this order's plant row.
+ * A mixed vehicle (GH15 + G9) must not share row 0's list.
+ * One plant on the vehicle keeps the single list.
+ */
+function sowBatchesForOrder(sowRows, dispatch, order) {
+  const rows = Array.isArray(sowRows) ? sowRows : []
+  const normalized = normalizeDispatchOrderPlantFields(order)
+  const ids = orderPlantIds(normalized)
+  const byIds = rows.find(
+    (entry) =>
+      mongoId(entry?.plantId) &&
+      mongoId(entry?.subtypeId) &&
+      mongoId(entry.plantId) === ids.plantCmsId &&
+      mongoId(entry.subtypeId) === ids.plantSubtypeId
+  )
+  if (byIds) return byIds
+  const plantRows = Array.isArray(dispatch?.plantsDetails) ? dispatch.plantsDetails : []
+  const idx = plantRows.findIndex((row) => orderMatchesPlantRow(order, row))
+  if (idx >= 0) {
+    const byRow = rows.find((entry) => Number(entry.plantRowIndex) === idx)
+    if (byRow) return byRow
+  }
+  if (rows.length === 1 && plantRows.length <= 1) return rows[0]
+  return null
+}
+
+function payloadFromAppOrSow({ batchNumber, batchId, pollyhouse, secondaryInwardId }) {
+  return {
+    batchNumber: String(batchNumber || "").trim(),
+    ...(batchId ? { batchId: String(batchId) } : {}),
+    pollyhouse: String(pollyhouse || "").trim(),
+    ...(secondaryInwardId ? { secondaryInwardId: String(secondaryInwardId) } : {}),
+    batchSource: "vehicle_load",
+    requiresPollyhouse: false,
+  }
+}
+
 /** @returns {"locked_vehicle"|"pick_vehicle"|"pick_stock"} */
 function getBatchUiMode(order, dispatch) {
   const loaded = vehicleLoadedBatches(dispatch, order)
@@ -534,8 +652,36 @@ function resolveBatchPayloadForOrder(
   batchShedByOrderKey,
   batchStockByOrderKey,
   vehicleLoadPickByOrderKey,
-  batchManualEntryByOrderKey = {}
+  batchManualEntryByOrderKey = {},
+  appLoadedLines = [],
+  sowSelection = null,
+  sowBatches = []
 ) {
+  const loadedLine = (appLoadedLines || []).find((line) =>
+    String(line?.batchNumber || line?.sowingDate || line?.sowingBatchId || line?.sowBucket || "").trim()
+  )
+  if (loadedLine) {
+    return payloadFromAppOrSow({
+      batchNumber:
+        loadedLine.batchNumber || loadedLine.sowingDate || loadedLine.sowBucket || "SOW",
+      batchId: loadedLine.sowingBatchId || loadedLine.batchId,
+      pollyhouse: loadedLine.pollyhouse,
+      secondaryInwardId: loadedLine.secondaryInwardId,
+    })
+  }
+  if ((sowBatches || []).length) {
+    const picked = sowBatches.find(
+      (batch) => String(batch?.batchId || "") === String(sowSelection?.batchId || "")
+    )
+    if (!picked) {
+      throw new Error(`Select sowing date and batch for order #${displayOrderNumber(order)}`)
+    }
+    return payloadFromAppOrSow({
+      batchNumber: picked.requestNumber || picked.sowingDate || "SOW",
+      batchId: picked.batchId,
+      pollyhouse: picked.shedName,
+    })
+  }
   const k = rowKey(order)
   const mode = getBatchUiMode(order, dispatch)
   const loaded = vehicleLoadedBatches(dispatch, order)
@@ -653,27 +799,7 @@ function resolveBatchPayloadForOrder(
   return payloadFromStockLine(order, selectedBatchRecord, batchSheds, selectedShed)
 }
 
-const slipInr = (n) => `₹${(Number(n) || 0).toLocaleString("en-IN", { maximumFractionDigits: 2 })}`
-
-function bhattaLinesOf(entry) {
-  const lines = (Array.isArray(entry?.bhattas) ? entry.bhattas : [])
-    .map((b) => ({ name: String(b?.name || "").trim(), amount: Number(b?.amount) || 0 }))
-    .filter((b) => b.name || b.amount > 0)
-  if (lines.length) return lines
-  const amount = Number(entry?.bhatta) || 0
-  return amount > 0 ? [{ name: "Bhatta", amount }] : []
-}
-
-function vehiclePlantLoads(dispatch, slip) {
-  const fromSlip = Array.isArray(slip?.loadSummary) ? slip.loadSummary : []
-  if (fromSlip.length) {
-    return fromSlip.map((l) => ({
-      key: l.crop || "Plants",
-      crop: l.crop || "Plants",
-      plants: Number(l.plants) || 0,
-      crates: Number(l.crates) || 0,
-    }))
-  }
+function vehiclePlantLoads(dispatch) {
   return (Array.isArray(dispatch?.plantsDetails) ? dispatch.plantsDetails : [])
     .map((p, i) => ({
       key: p?.id || p?._id || `${p?.name || "plant"}-${i}`,
@@ -687,8 +813,8 @@ function vehiclePlantLoads(dispatch, slip) {
     .filter((l) => l.plants > 0 || l.crates > 0)
 }
 
-function VehiclePlantLoad({ dispatch, slip }) {
-  const lines = vehiclePlantLoads(dispatch, slip)
+function VehiclePlantLoad({ dispatch }) {
+  const lines = vehiclePlantLoads(dispatch)
   if (!lines.length) return null
   const plants = lines.reduce((s, l) => s + l.plants, 0)
   const crates = lines.reduce((s, l) => s + l.crates, 0)
@@ -721,54 +847,6 @@ function VehiclePlantLoad({ dispatch, slip }) {
   )
 }
 
-function FreightSlipSummary({ slip }) {
-  const isFinal = slip.status === "FINAL" && slip.final
-  const e = isFinal ? slip.final : slip.tentative
-  const bhattas = bhattaLinesOf(e)
-  return (
-    <div className="mt-3 rounded-lg border border-amber-200 bg-amber-50/60 px-3 py-2.5 text-xs">
-      <div className="flex flex-wrap items-center gap-2">
-        <span className="font-semibold text-amber-900">Driver slip {slip.slipNumber}</span>
-        <span
-          className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
-            isFinal ? "bg-emerald-100 text-emerald-800" : "bg-amber-200 text-amber-900"
-          }`}>
-          {isFinal ? "FINAL" : "TENTATIVE"}
-        </span>
-        <button
-          type="button"
-          onClick={() => printFreightSlip(slip)}
-          className="ml-auto rounded border border-amber-300 bg-white px-2 py-0.5 text-[10px] font-semibold text-amber-900 hover:bg-amber-100">
-          Print driver slip
-        </button>
-      </div>
-      <div className="mt-1.5 grid grid-cols-2 gap-x-3 gap-y-0.5 text-gray-700 sm:grid-cols-3">
-        <span>Distance: <b>{e?.km ?? "—"} KM</b></span>
-        <span>Freight: <b>{slipInr(e?.freightAmount)}</b></span>
-        <span>Total: <b>{slipInr(e?.totalAmount)}</b></span>
-      </div>
-      {bhattas.length > 0 && (
-        <div className="mt-1.5 flex flex-wrap gap-1.5">
-          {bhattas.map((b, i) => (
-            <span
-              key={`${b.name}-${i}`}
-              className="rounded border border-amber-300 bg-white px-2 py-0.5 text-[11px] font-semibold text-amber-950">
-              {b.name || "Bhatta"} · {slipInr(b.amount)}
-            </span>
-          ))}
-        </div>
-      )}
-      <div className="mt-1 text-[11px] text-amber-800">
-        {isFinal
-          ? slip.finalUnchanged
-            ? "Finalized by travel manager with no changes. Trip km and charges are taken from this slip."
-            : `Finalized with changes (tentative ${slipInr(slip.tentative?.totalAmount)}). Trip km and charges are taken from this slip.`
-          : "Distance and bhatta come from this driver slip. They are not entered again here."}
-      </div>
-    </div>
-  )
-}
-
 const OrderCompleteDialog = ({ open, onClose, dispatchData, onSuccess }) => {
   const hasPaymentAccess = useHasPaymentAccess()
   const user = useUserData()
@@ -785,6 +863,7 @@ const OrderCompleteDialog = ({ open, onClose, dispatchData, onSuccess }) => {
   const [returnedPlants, setReturnedPlants] = useState({})
   const [damagedPlants, setDamagedPlants] = useState({})
   const [expandedRows, setExpandedRows] = useState(new Set())
+  const [openOrderKeys, setOpenOrderKeys] = useState(() => new Set())
   const [returnReasons, setReturnReasons] = useState({})
   const [batchNumbers, setBatchNumbers] = useState({})
   /** Per order: selected shed (pollyhouse) when the batch exists in more than one shed. */
@@ -798,6 +877,9 @@ const OrderCompleteDialog = ({ open, onClose, dispatchData, onSuccess }) => {
   const [vehicleLoadPickByOrder, setVehicleLoadPickByOrder] = useState({})
   const [shedReturnRowsByOrder, setShedReturnRowsByOrder] = useState({})
   const [vehicleReturnInfo, setVehicleReturnInfo] = useState({ lines: [], shedReturns: [], sheds: [] })
+  /** One sowing list per vehicle plant row (GH15 and G9 stay separate). */
+  const [sowBatchesByRow, setSowBatchesByRow] = useState([])
+  const [sowPickByOrder, setSowPickByOrder] = useState({})
   const handleShedReturnRowsChange = useCallback((k, rows) => {
     setShedReturnRowsByOrder((prev) => ({ ...prev, [k]: rows }))
   }, [])
@@ -900,7 +982,9 @@ const OrderCompleteDialog = ({ open, onClose, dispatchData, onSuccess }) => {
           sheds,
         })
       } catch {
-        if (!cancelled) setVehicleReturnInfo({ lines: [], shedReturns: [], sheds: [] })
+        if (!cancelled) {
+          setVehicleReturnInfo({ lines: [], shedReturns: [], sheds: [] })
+        }
       }
     })()
     return () => {
@@ -908,20 +992,68 @@ const OrderCompleteDialog = ({ open, onClose, dispatchData, onSuccess }) => {
     }
   }, [open, returnInfoDispatchId])
 
-  /** Prefetched driver slip. Km and bhatta come from it — there is no trip settlement form. */
-  const [freightSlip, setFreightSlip] = useState(null)
+  const plantRowCount = Math.max(1, (localDispatch?.plantsDetails || []).length)
   useEffect(() => {
-    const id = String(dispatchData?._id || "")
-    setFreightSlip(null)
-    if (!open || !id) return
-    let alive = true
-    fetchFreightSlip(id)
-      .then((slip) => alive && setFreightSlip(slip))
-      .catch(() => {})
-    return () => {
-      alive = false
+    if (!open || !returnInfoDispatchId) {
+      setSowBatchesByRow([])
+      return
     }
-  }, [open, dispatchData?._id])
+    let cancelled = false
+    ;(async () => {
+      const rows = await Promise.all(
+        Array.from({ length: plantRowCount }, (_, plantRowIndex) =>
+          NetworkManager(API.PLANT_OUTWARD.SECONDARY_VEHICLE_SOW_BATCH_OPTIONS)
+            .request({}, { pathParams: [returnInfoDispatchId], plantRowIndex })
+            .then((sowRes) => {
+              const data = sowRes?.data?.data || {}
+              const rowIndex = Number(data.plantRowIndex)
+              return {
+                plantRowIndex: Number.isFinite(rowIndex) ? rowIndex : plantRowIndex,
+                plantId: String(data.plantId || ""),
+                subtypeId: String(data.subtypeId || ""),
+                batches: Array.isArray(data.batches) ? data.batches : [],
+              }
+            })
+            .catch(() => ({
+              plantRowIndex,
+              plantId: "",
+              subtypeId: "",
+              batches: [],
+            }))
+        )
+      )
+      if (!cancelled) setSowBatchesByRow(rows)
+    })()
+    return () => {
+      cancelled = true
+    }
+  }, [open, returnInfoDispatchId, plantRowCount])
+
+  useEffect(() => {
+    if (!open) return
+    setSowPickByOrder((prev) => {
+      let changed = false
+      const next = { ...prev }
+      for (const order of localDispatch?.orderIds || []) {
+        const key = rowKey(order)
+        const pick = next[key]
+        if (!pick?.date && !pick?.batchId) continue
+        const batches = sowBatchesForOrder(sowBatchesByRow, localDispatch, order)?.batches || []
+        if (!batches.length) continue
+        const dateOk =
+          !pick.date ||
+          batches.some((batch) => String(batch?.sowingDate || "").trim() === pick.date)
+        const batchOk =
+          !pick.batchId ||
+          batches.some((batch) => String(batch?.batchId || "") === String(pick.batchId))
+        if (!dateOk || !batchOk) {
+          next[key] = { date: dateOk ? pick.date : "", batchId: "" }
+          changed = true
+        }
+      }
+      return changed ? next : prev
+    })
+  }, [open, localDispatch, sowBatchesByRow])
 
   const [orderActions, setOrderActions] = useState({})
   const [additionalPlantInputs, setAdditionalPlantInputs] = useState({})
@@ -1004,6 +1136,8 @@ const OrderCompleteDialog = ({ open, onClose, dispatchData, onSuccess }) => {
     setReturnReasons({})
     setShedReturnRowsByOrder({})
     setExpandedRows(new Set())
+    const orderKeys = (localDispatch.orderIds || []).map((order) => rowKey(order)).filter(Boolean)
+    setOpenOrderKeys(new Set(orderKeys.length > 1 ? [orderKeys[0]] : orderKeys))
     setPaymentFormExpandedByOrder({})
     setPaymentReceiptBusy(false)
     setPaymentOcrBusy(false)
@@ -1254,13 +1388,6 @@ const OrderCompleteDialog = ({ open, onClose, dispatchData, onSuccess }) => {
     }
   }
 
-  const handleFreightFieldChange = (k, field, value) => {
-    setFreightByOrder((prev) => ({
-      ...prev,
-      [k]: applyFreightField(prev[k] || emptyFreightDraft(), field, value),
-    }))
-  }
-
   const handleDiscountChange = (k, value) => {
     setDiscountByOrder((prev) => ({ ...prev, [k]: value }))
   }
@@ -1372,6 +1499,15 @@ const OrderCompleteDialog = ({ open, onClose, dispatchData, onSuccess }) => {
     } finally {
       setPaymentOcrBusy(false)
     }
+  }
+
+  const toggleOrderOpen = (k) => {
+    setOpenOrderKeys((prev) => {
+      const next = new Set(prev)
+      if (next.has(k)) next.delete(k)
+      else next.add(k)
+      return next
+    })
   }
 
   const toggleRow = (k) => {
@@ -1552,6 +1688,12 @@ const OrderCompleteDialog = ({ open, onClose, dispatchData, onSuccess }) => {
         String(expectedNurseryByOrderKey[k] ?? "").trim().toUpperCase() ||
         defaultNurserySiteCode(nurserySitesList)
 
+      const orderCount = (dispatchData.orderIds || []).length
+      const appLoadedLines = linesForCompleteOrder(vehicleReturnInfo.lines, order, orderCount)
+      const alreadyOnVehicle =
+        appLoadedLines.length > 0 || vehicleLoadedBatches(dispatchData, order).length > 0
+      const orderSowBatches =
+        sowBatchesForOrder(sowBatchesByRow, dispatchData, order)?.batches || []
       const batchPayload = resolveBatchPayloadForOrder(
         order,
         dispatchData,
@@ -1559,7 +1701,10 @@ const OrderCompleteDialog = ({ open, onClose, dispatchData, onSuccess }) => {
         batchShedByOrderKey,
         batchStockByOrderKey,
         vehicleLoadPickByOrderKey,
-        batchManualEntryByOrder
+        batchManualEntryByOrder,
+        appLoadedLines,
+        sowPickByOrder[k],
+        alreadyOnVehicle ? [] : orderSowBatches
       )
 
       const orderShedLines = vehicleReturnInfo.lines.filter(
@@ -1639,6 +1784,7 @@ const OrderCompleteDialog = ({ open, onClose, dispatchData, onSuccess }) => {
       getExistingDamagedPlants,
       getOrderPayments,
       getPaymentDraftsForOrder,
+      returnReasons,
       previewFlag,
     }),
     tripRemark: "",
@@ -1674,6 +1820,81 @@ const OrderCompleteDialog = ({ open, onClose, dispatchData, onSuccess }) => {
     e.preventDefault()
     try {
       setIsLoading(true)
+      const ordersForSow = localDispatch?.orderIds || []
+      const sowSelectionsByRow = new Map()
+      for (const order of ordersForSow) {
+        const key = rowKey(order)
+        const oid = apiOrderId(order)
+        if (!key || !oid) continue
+        const appLoaded = linesForCompleteOrder(
+          vehicleReturnInfo.lines,
+          order,
+          ordersForSow.length
+        )
+        if (appLoaded.length || vehicleLoadedBatches(localDispatch, order).length) continue
+        const sowForOrder = sowBatchesForOrder(sowBatchesByRow, localDispatch, order)
+        const batches = sowForOrder?.batches || []
+        if (!batches.length) continue
+        const pick = batches.find(
+          (batch) => String(batch?.batchId || "") === String(sowPickByOrder[key]?.batchId || "")
+        )
+        if (!pick) {
+          throw new Error(`Select sowing date and batch for order #${displayOrderNumber(order)}`)
+        }
+        const plants = dispatchPlantsForComplete(localDispatch, order)
+        if (plants < 1) {
+          throw new Error(`No plants to take from sowing for order #${displayOrderNumber(order)}`)
+        }
+        const rowIndex = Number(sowForOrder?.plantRowIndex) || 0
+        const bucket = sowSelectionsByRow.get(rowIndex) || []
+        bucket.push({
+          orderId: String(oid),
+          slotId: String(pick.slotId || ""),
+          batchId: String(pick.batchId),
+          plants,
+          sowingDate: pick.sowingDate || "",
+          requestNumber: pick.requestNumber || "",
+          shedName: pick.shedName || "",
+        })
+        sowSelectionsByRow.set(rowIndex, bucket)
+      }
+      if (sowSelectionsByRow.size) {
+        const loadInst = NetworkManager(API.PLANT_OUTWARD.SECONDARY_VEHICLE_LOAD)
+        const dispatchId = String(localDispatch?._id || dispatchData?._id)
+        const loadedLines = []
+        for (const [plantRowIndex, rows] of sowSelectionsByRow) {
+          await loadInst.request(
+            {
+              sowBatchSelections: rows.map(({ orderId, slotId, batchId, plants }) => ({
+                orderId,
+                slotId,
+                batchId,
+                plants,
+              })),
+              plantRowIndex,
+              source: "SOW_READY",
+              remarks: "Office complete — sowing was not loaded in the shed app",
+            },
+            [dispatchId]
+          )
+          for (const row of rows) {
+            loadedLines.push({
+              linkedOrderId: row.orderId,
+              sowingBatchId: row.batchId,
+              sowingDate: row.sowingDate,
+              sowBucket: row.requestNumber,
+              batchNumber: row.requestNumber,
+              pollyhouse: row.shedName,
+              plants: row.plants,
+              stockSource: "SOW_READY",
+            })
+          }
+        }
+        setVehicleReturnInfo((prev) => ({
+          ...prev,
+          lines: [...(prev.lines || []), ...loadedLines],
+        }))
+      }
       const instance = NetworkManager(API.DISPATCHED.UPDATE_COMPLETE)
       const payload = {
         ...processReturnedPlants(
@@ -1770,11 +1991,19 @@ const OrderCompleteDialog = ({ open, onClose, dispatchData, onSuccess }) => {
                   {localDispatch?.driverName || dispatchData?.driverName || "—"} ·{" "}
                   {localDispatch?.vehicleName || dispatchData?.vehicleName || "—"}
                 </p>
-                <p className="mt-1 line-clamp-3 text-[11px] text-gray-500">
-                  Same farmer kept some plants? Type Returned to nursery — leftover is delivered to him.
-                  Use Reassign refused only if plants went to other farmers (or the vehicle came back unused).
-                </p>
+                {localDispatch?.isInstantPickup || dispatchData?.isInstantPickup ? (
+                  <p className="mt-1 text-[11px] font-medium text-amber-800">
+                    Instant order — same complete form; batch/shed prefilled from shed load
+                  </p>
+                ) : (
+                  <p
+                    className="mt-0.5 truncate text-[11px] text-gray-500"
+                    title="Returned = this farmer sent plants back to nursery. Damaged = unusable, not charged. Refused = plants went to other farmers, or the vehicle came back unused.">
+                    Returned = back to nursery · Damaged = unusable · Refused = other farmers or unused vehicle
+                  </p>
+                )}
               </div>
+              {!(localDispatch?.isInstantPickup || dispatchData?.isInstantPickup) ? (
               <div className="flex shrink-0 flex-wrap items-center gap-2 self-start">
                 <button
                   type="button"
@@ -1802,6 +2031,7 @@ const OrderCompleteDialog = ({ open, onClose, dispatchData, onSuccess }) => {
                   Link order
                 </button>
               </div>
+              ) : null}
             </div>
           </div>
 
@@ -1828,6 +2058,8 @@ const OrderCompleteDialog = ({ open, onClose, dispatchData, onSuccess }) => {
               {localDispatch?.orderIds?.map((order) => {
                 const k = rowKey(order)
                 if (!k) return null
+                const manyOrders = (localDispatch?.orderIds || []).length > 1
+                const orderOpen = !manyOrders || openOrderKeys.has(k)
                 const { basePlants, additionalPlants: additionalPlantCount, totalPlants } =
                   computePlantQuantities(order, additionalPlantInputs)
                 const rate = Number(order.rate ?? order.details?.rate ?? 0) || 0
@@ -1925,6 +2157,24 @@ const OrderCompleteDialog = ({ open, onClose, dispatchData, onSuccess }) => {
                 const lagwadOverDispatch =
                   !batchManualMode && totalPlants > lagwadReadyInShed
                 const batchUiMode = getBatchUiMode(order, localDispatch)
+                const appLoadedLines = linesForCompleteOrder(
+                  vehicleReturnInfo.lines,
+                  order,
+                  (localDispatch?.orderIds || []).length
+                )
+                const sowForOrder = sowBatchesForOrder(sowBatchesByRow, localDispatch, order)
+                const orderSowBatches = sowForOrder?.batches || []
+                const sowPick = sowPickByOrder[k] || { date: "", batchId: "" }
+                const sowDates = uniqueSowDates(orderSowBatches)
+                const sowBatchesForDate = sowPick.date
+                  ? orderSowBatches.filter(
+                      (batch) => String(batch?.sowingDate || "").trim() === sowPick.date
+                    )
+                  : orderSowBatches
+                const useSowSelect =
+                  appLoadedLines.length === 0 &&
+                  vehicleLoadedBatches(localDispatch, order).length === 0 &&
+                  orderSowBatches.length > 0
                 const shedStockLinked = vehicleLoadedBatches(localDispatch, order).length > 0
                 const vehicleLoads = vehicleLoadedBatches(localDispatch, order)
                 const vehiclePickKey =
@@ -2034,6 +2284,19 @@ const OrderCompleteDialog = ({ open, onClose, dispatchData, onSuccess }) => {
                           <Trash2 className="h-3.5 w-3.5" />
                           Remove
                         </button>
+                        {manyOrders ? (
+                          <button
+                            type="button"
+                            onClick={() => toggleOrderOpen(k)}
+                            className="inline-flex h-fit items-center gap-0.5 rounded border border-slate-300 bg-slate-50 px-2 py-1 text-[11px] font-medium text-slate-800 hover:bg-slate-100">
+                            {orderOpen ? (
+                              <ChevronDown className="h-3.5 w-3.5" />
+                            ) : (
+                              <ChevronRight className="h-3.5 w-3.5" />
+                            )}
+                            {orderOpen ? "Hide" : "Open"}
+                          </button>
+                        ) : null}
                         <button
                           type="button"
                           onClick={() => toggleRow(k)}
@@ -2048,6 +2311,8 @@ const OrderCompleteDialog = ({ open, onClose, dispatchData, onSuccess }) => {
                       </div>
                     </div>
 
+                    {orderOpen ? (
+                    <>
                     <div className="mt-2 grid gap-2 lg:grid-cols-[minmax(0,1fr)_minmax(220px,300px)]">
                       <div className="space-y-2">
                         <div className="grid grid-cols-3 gap-1.5 text-xs">
@@ -2088,9 +2353,6 @@ const OrderCompleteDialog = ({ open, onClose, dispatchData, onSuccess }) => {
                             <p className="mt-0.5 text-center text-[10px] text-gray-500">× ₹{rate}</p>
                           </div>
                         </div>
-                        <p className="rounded border border-slate-100 bg-slate-50/90 px-1.5 py-1 text-center text-[10px] font-medium text-slate-800">
-                          Booked value: ₹{grossOrderValue.toLocaleString()} ({totalPlants} pl × ₹{rate})
-                        </p>
                         <div className="grid grid-cols-2 gap-2">
                           <div>
                             <label className="text-[11px] font-medium text-gray-600">
@@ -2105,12 +2367,8 @@ const OrderCompleteDialog = ({ open, onClose, dispatchData, onSuccess }) => {
                               value={returnedQuantity || ""}
                               onChange={(e) => handleReturnedPlantsChange(k, e.target.value)}
                             />
-                            <p className="mt-0.5 text-[11px] text-gray-400">
-                              Max {maxReturnThisBatch} · rest delivered to this farmer ({netWithFarmer})
-                            </p>
-                            <p className="text-[10px] font-medium text-green-800">
-                              Credit this leg: −₹{returnCreditDelta.toLocaleString()}
-                              {returnedQuantity > 0 ? ` (${returnedQuantity}×₹${rate})` : ""}
+                            <p className="mt-0.5 text-[10px] text-gray-500">
+                              Max {maxReturnThisBatch}. Rest stays with this farmer ({netWithFarmer}).
                             </p>
                           </div>
                           <div>
@@ -2124,10 +2382,8 @@ const OrderCompleteDialog = ({ open, onClose, dispatchData, onSuccess }) => {
                               value={damagedQuantity || ""}
                               onChange={(e) => handleDamagedPlantsChange(k, e.target.value)}
                             />
-                            <p className="mt-0.5 text-[11px] text-gray-400">Max {maxDamagedThisBatch}</p>
-                            <p className="text-[10px] font-medium text-red-800">
-                              Credit this leg: −₹{damagedCreditDelta.toLocaleString()}
-                              {damagedQuantity > 0 ? ` (${damagedQuantity}×₹${rate})` : ""}
+                            <p className="mt-0.5 text-[10px] text-gray-500">
+                              Max {maxDamagedThisBatch}. Not charged.
                             </p>
                           </div>
                         </div>
@@ -2168,13 +2424,27 @@ const OrderCompleteDialog = ({ open, onClose, dispatchData, onSuccess }) => {
                               <label className="text-[11px] font-medium text-gray-600">
                                 Batch / shed
                               </label>
-                              {batchUiMode === "locked_vehicle" ? (
+                              {appLoadedLines.length ? (
                                 <span className="rounded bg-emerald-100 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-800">
                                   Loaded from shed app
                                 </span>
+                              ) : useSowSelect ? (
+                                <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-medium text-amber-900">
+                                  {plantRowCount > 1
+                                    ? `Sowing · ${displayPlantLabel(order)}`
+                                    : "Select sowing date"}
+                                </span>
+                              ) : batchUiMode === "locked_vehicle" ? (
+                                <span className="rounded bg-emerald-100 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-800">
+                                  {lockedVehicleRow?.fromDispatch
+                                    ? "Selected on dispatch"
+                                    : "Loaded from shed app"}
+                                </span>
                               ) : batchUiMode === "pick_vehicle" ? (
                                 <span className="rounded bg-emerald-50 px-1.5 py-0.5 text-[10px] font-medium text-emerald-900">
-                                  Pick shed-app load
+                                  {vehicleLoads.some((row) => row?.fromDispatch)
+                                    ? "Selected on dispatch"
+                                    : "Pick shed-app load"}
                                 </span>
                               ) : bananaOrder ? (
                                 <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-medium text-amber-900">
@@ -2189,7 +2459,7 @@ const OrderCompleteDialog = ({ open, onClose, dispatchData, onSuccess }) => {
                                   Select batch / shed
                                 </span>
                               )}
-                              {batchUiMode === "pick_stock" && !shedStockLinked ? (
+                              {batchUiMode === "pick_stock" && !shedStockLinked && !useSowSelect && !appLoadedLines.length ? (
                                 <button
                                   type="button"
                                   disabled={isLoading}
@@ -2201,7 +2471,7 @@ const OrderCompleteDialog = ({ open, onClose, dispatchData, onSuccess }) => {
                                 </button>
                               ) : null}
                             </div>
-                            {batchUiMode === "pick_stock" && !shedStockLinked ? (
+                            {batchUiMode === "pick_stock" && !shedStockLinked && !useSowSelect && !appLoadedLines.length ? (
                               <p className="mt-1 text-[10px] leading-snug text-amber-900/90">
                                 {bananaOrder
                                   ? "Banana needs an existing lagwad batch — pick below, type a batch we can find, or "
@@ -2210,7 +2480,130 @@ const OrderCompleteDialog = ({ open, onClose, dispatchData, onSuccess }) => {
                                 {bananaOrder ? " before complete." : "."}
                               </p>
                             ) : null}
-                            {batchUiMode === "locked_vehicle" ? (
+                            {appLoadedLines.length ? (
+                              <div className="mt-1 space-y-1.5">
+                                {appLoadedLines.map((line, lineIndex) => (
+                                  <div
+                                    key={`${line.secondaryOutwardId || line.batchId || lineIndex}`}
+                                    className="rounded border border-emerald-200 bg-emerald-50/80 px-2 py-1.5 text-xs text-emerald-950"
+                                  >
+                                    <p className="text-[10px] font-semibold uppercase text-emerald-800">
+                                      Already taken in the shed app. Complete does not take it again.
+                                    </p>
+                                    {String(line.pollyhouse || "").trim() ? (
+                                      <div className="mt-0.5">
+                                        <span className="text-emerald-700">Shed: </span>
+                                        <span className="font-medium">
+                                          {String(line.pollyhouse).trim()}
+                                        </span>
+                                      </div>
+                                    ) : null}
+                                    {line.sowingDate ? (
+                                      <div className="mt-0.5">
+                                        <span className="text-emerald-700">Sowing date: </span>
+                                        <span className="font-medium">{String(line.sowingDate)}</span>
+                                      </div>
+                                    ) : null}
+                                    {line.sowBucket || line.batchNumber ? (
+                                      <div className="mt-0.5">
+                                        <span className="text-emerald-700">
+                                          {line.sowingDate ? "Sowing batch: " : "Batch: "}
+                                        </span>
+                                        <span className="font-medium">
+                                          {String(line.sowBucket || line.batchNumber)}
+                                        </span>
+                                      </div>
+                                    ) : null}
+                                    {!line.sowingDate && line.secondaryInwardDate ? (
+                                      <div className="mt-0.5">
+                                        <span className="text-emerald-700">Batch date: </span>
+                                        <span className="font-medium">
+                                          {new Date(line.secondaryInwardDate).toLocaleDateString("en-IN", {
+                                            timeZone: "Asia/Kolkata",
+                                            day: "numeric",
+                                            month: "short",
+                                            year: "numeric",
+                                          })}
+                                        </span>
+                                      </div>
+                                    ) : null}
+                                    {Number(line.plants) > 0 ? (
+                                      <div className="mt-0.5">
+                                        <span className="text-emerald-700">Loaded: </span>
+                                        <span className="font-medium">
+                                          {Number(line.plants).toLocaleString("en-IN")} plants
+                                        </span>
+                                      </div>
+                                    ) : null}
+                                  </div>
+                                ))}
+                              </div>
+                            ) : useSowSelect ? (
+                              <div className="mt-1 space-y-1.5">
+                                {plantRowCount > 1 ? (
+                                  <p className="text-[10px] font-medium leading-snug text-amber-950">
+                                    {displayPlantLabel(order)} sheds and batches only
+                                  </p>
+                                ) : null}
+                                <div>
+                                  <label className="text-[10px] font-medium text-amber-900/80">
+                                    Sowing date
+                                  </label>
+                                  <select
+                                    className="mt-0.5 w-full rounded border border-amber-300 bg-white px-2 py-1 text-xs"
+                                    value={sowPick.date}
+                                    onChange={(e) => {
+                                      const date = e.target.value
+                                      setSowPickByOrder((prev) => ({
+                                        ...prev,
+                                        [k]: { date, batchId: "" },
+                                      }))
+                                    }}
+                                  >
+                                    <option value="">Select sowing date</option>
+                                    {sowDates.map((date) => (
+                                      <option key={date} value={date}>
+                                        {date}
+                                      </option>
+                                    ))}
+                                  </select>
+                                </div>
+                                <div>
+                                  <label className="text-[10px] font-medium text-amber-900/80">
+                                    Sowing batch
+                                  </label>
+                                  <select
+                                    className="mt-0.5 w-full rounded border border-amber-300 bg-white px-2 py-1 text-xs disabled:bg-gray-100"
+                                    value={sowPick.batchId}
+                                    disabled={!sowPick.date}
+                                    onChange={(e) => {
+                                      const batchId = e.target.value
+                                      setSowPickByOrder((prev) => ({
+                                        ...prev,
+                                        [k]: { date: sowPick.date, batchId },
+                                      }))
+                                    }}
+                                  >
+                                    <option value="">
+                                      {sowPick.date ? "Select batch" : "Select sowing date first"}
+                                    </option>
+                                    {sowBatchesForDate.map((batch) => (
+                                      <option key={batch.batchId} value={batch.batchId}>
+                                        {[
+                                          batch.requestNumber,
+                                          batch.shedName,
+                                          Number(batch.availablePlants) > 0
+                                            ? `${Number(batch.availablePlants).toLocaleString("en-IN")} plants`
+                                            : "",
+                                        ]
+                                          .filter(Boolean)
+                                          .join(" · ") || batch.batchId}
+                                      </option>
+                                    ))}
+                                  </select>
+                                </div>
+                              </div>
+                            ) : batchUiMode === "locked_vehicle" ? (
                               <div className="mt-1 rounded border border-emerald-200 bg-emerald-50/80 px-2 py-1.5 text-xs text-emerald-950">
                                 <div>
                                   <span className="text-emerald-700">Batch: </span>
@@ -2263,7 +2656,8 @@ const OrderCompleteDialog = ({ open, onClose, dispatchData, onSuccess }) => {
                                         Batch
                                       </label>
                                       <select
-                                        className="mt-0.5 w-full rounded border border-emerald-300 bg-white px-2 py-1 text-xs"
+                                        disabled
+                                        className="mt-0.5 w-full rounded border border-emerald-300 bg-gray-50 px-2 py-1 text-xs"
                                         value={vehicleBatch}
                                         onChange={(e) =>
                                           handleVehicleBatchChange(k, e.target.value, vehicleLoads)
@@ -2288,7 +2682,8 @@ const OrderCompleteDialog = ({ open, onClose, dispatchData, onSuccess }) => {
                                           Shed
                                         </label>
                                         <select
-                                          className="mt-0.5 w-full rounded border border-emerald-300 bg-white px-2 py-1 text-xs"
+                                          disabled
+                                          className="mt-0.5 w-full rounded border border-emerald-300 bg-gray-50 px-2 py-1 text-xs"
                                           value={vehicleShedValue}
                                           onChange={(e) =>
                                             handleVehicleShedChange(
@@ -2519,72 +2914,11 @@ const OrderCompleteDialog = ({ open, onClose, dispatchData, onSuccess }) => {
                               onChange={(e) => handleDiscountChange(k, e.target.value)}
                             />
                             <p className="mt-0.5 text-[10px] text-violet-800">
-                              Accountant must approve. Only the farmer share of freight is billed.
+                              Accountant must approve.
                             </p>
                           </div>
                         </div>
-                        <div className="rounded-md border border-amber-100 bg-amber-50/70 p-2">
-                          <p className="mb-1.5 text-[11px] font-bold uppercase tracking-wide text-amber-900/90">
-                            Freight
-                          </p>
-                          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-                            <div className="min-w-0">
-                              <label className="text-[10px] font-medium text-gray-600">Total ₹</label>
-                              <input
-                                type="number"
-                                min="0"
-                                step="0.01"
-                                className="mt-0.5 w-full rounded border border-gray-200 px-2 py-1 text-xs"
-                                value={freightDraft.totalAmount}
-                                onChange={(e) => handleFreightFieldChange(k, "totalAmount", e.target.value)}
-                              />
-                            </div>
-                            <div className="min-w-0">
-                              <label className="text-[10px] font-medium text-gray-600">Farmer %</label>
-                              <input
-                                type="number"
-                                min="0"
-                                max="100"
-                                step="1"
-                                className="mt-0.5 w-full rounded border border-gray-200 px-2 py-1 text-xs"
-                                value={freightDraft.farmerSharePercent}
-                                onChange={(e) => handleFreightFieldChange(k, "farmerSharePercent", e.target.value)}
-                              />
-                            </div>
-                            <div className="min-w-0">
-                              <label className="text-[10px] font-medium text-gray-600">Farmer ₹</label>
-                              <input
-                                type="number"
-                                min="0"
-                                step="0.01"
-                                className="mt-0.5 w-full rounded border border-gray-200 px-2 py-1 text-xs"
-                                value={freightDraft.farmerShareAmount}
-                                onChange={(e) => handleFreightFieldChange(k, "farmerShareAmount", e.target.value)}
-                              />
-                            </div>
-                            <div className="min-w-0">
-                              <label className="text-[10px] font-medium text-gray-600">Company ₹</label>
-                              <input
-                                type="number"
-                                min="0"
-                                step="0.01"
-                                className="mt-0.5 w-full rounded border border-gray-200 px-2 py-1 text-xs"
-                                value={freightDraft.companyShareAmount}
-                                onChange={(e) => handleFreightFieldChange(k, "companyShareAmount", e.target.value)}
-                              />
-                            </div>
-                          </div>
-                          <div className="mt-2">
-                            <label className="text-[10px] font-medium text-gray-600">Freight note</label>
-                            <input
-                              type="text"
-                              className="mt-0.5 w-full rounded border border-gray-200 px-2 py-1 text-xs"
-                              placeholder="e.g. 50-50 split"
-                              value={freightDraft.remark}
-                              onChange={(e) => handleFreightFieldChange(k, "remark", e.target.value)}
-                            />
-                          </div>
-                        </div>
+                        <OrderCompleteFreightReadout farmerDraft={freightDraft} showSlip={false} />
                         <div className="grid grid-cols-1 gap-2">
                           <div className="min-w-0">
                             <label className="text-[11px] font-medium text-gray-600">Note</label>
@@ -2669,28 +3003,34 @@ const OrderCompleteDialog = ({ open, onClose, dispatchData, onSuccess }) => {
                               </dd>
                             </div>
                           )}
-                          <div className="flex justify-between gap-1 leading-tight text-green-800">
-                            <dt>Return credit</dt>
-                            <dd>
-                              −₹{returnCreditDelta.toLocaleString()}
-                              <span className="block text-end font-normal text-[10px] opacity-90">
-                                {returnedQuantity} pl × ₹{rate}
-                              </span>
-                            </dd>
-                          </div>
-                          <div className="flex justify-between gap-1 leading-tight text-red-800/90">
-                            <dt>Damage credit</dt>
-                            <dd>
-                              −₹{damagedCreditDelta.toLocaleString()}
-                              <span className="block text-end font-normal text-[10px] opacity-90">
-                                {damagedQuantity} pl × ₹{rate}
-                              </span>
-                            </dd>
-                          </div>
-                          <div className="flex justify-between gap-1 border-t border-blue-200/60 pt-0.5 text-[10px] font-medium leading-tight text-blue-900/90">
-                            <dt>Credits total</dt>
-                            <dd>−₹{dispatchCreditsThisSubmit.toLocaleString()}</dd>
-                          </div>
+                          {returnedQuantity > 0 ? (
+                            <div className="flex justify-between gap-1 leading-tight text-green-800">
+                              <dt>Return credit</dt>
+                              <dd>
+                                −₹{returnCreditDelta.toLocaleString()}
+                                <span className="block text-end font-normal text-[10px] opacity-90">
+                                  {returnedQuantity} pl × ₹{rate}
+                                </span>
+                              </dd>
+                            </div>
+                          ) : null}
+                          {damagedQuantity > 0 ? (
+                            <div className="flex justify-between gap-1 leading-tight text-red-800/90">
+                              <dt>Damage credit</dt>
+                              <dd>
+                                −₹{damagedCreditDelta.toLocaleString()}
+                                <span className="block text-end font-normal text-[10px] opacity-90">
+                                  {damagedQuantity} pl × ₹{rate}
+                                </span>
+                              </dd>
+                            </div>
+                          ) : null}
+                          {dispatchCreditsThisSubmit > 0 ? (
+                            <div className="flex justify-between gap-1 border-t border-blue-200/60 pt-0.5 text-[10px] font-medium leading-tight text-blue-900/90">
+                              <dt>Credits total</dt>
+                              <dd>−₹{dispatchCreditsThisSubmit.toLocaleString()}</dd>
+                            </div>
+                          ) : null}
                           <div className="flex justify-between gap-1 font-semibold leading-tight">
                             <dt>Balance after submit</dt>
                             <dd>₹{estimatedAfterSubmit.toLocaleString()}</dd>
@@ -2816,13 +3156,20 @@ const OrderCompleteDialog = ({ open, onClose, dispatchData, onSuccess }) => {
                         </div>
                       </div>
                     )}
+                    </>
+                    ) : null}
                   </div>
                 )
               })}
             </div>
 
-            <VehiclePlantLoad dispatch={localDispatch} slip={freightSlip} />
-            {freightSlip ? <FreightSlipSummary slip={freightSlip} /> : null}
+            <VehiclePlantLoad dispatch={localDispatch} />
+            <div className="mt-3">
+              <OrderCompleteFreightReadout
+                dispatchId={localDispatch?._id || dispatchData?._id}
+                showFarmer={false}
+              />
+            </div>
           </div>
 
           <div className="shrink-0 border-t border-gray-200 bg-gray-50 p-4">

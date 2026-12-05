@@ -45,23 +45,78 @@ describe("slot metric Marathi definitions", () => {
     ).toBeInTheDocument()
   })
 
-  it("uses Actual, not Sow 90%, when the plant is not sowing-allowed", () => {
+  it("shows Lagwad strip for sowing-not-allowed (past = Lagwad only)", () => {
     render(
       <SlotLagwadMetrics
-        slot={{ _id: "s1", sowingAllowed: true, actualPlants: 100, startDay: "01-09-2026", endDay: "07-09-2026" }}
+        slot={{
+          _id: "s1",
+          sowingAllowed: true,
+          actualPlants: 100,
+          startDay: "01-09-2026",
+          endDay: "07-09-2026",
+          isCurrentDateSlot: false,
+        }}
         sowingAllowed={false}
         compact
       />
     )
 
-    expect(screen.getByText("Actual")).toBeInTheDocument()
-    expect(screen.getByText("on slot (no sow %)")).toBeInTheDocument()
+    expect(screen.getByText("Lagwad")).toBeInTheDocument()
+    expect(screen.getByText("happened")).toBeInTheDocument()
     expect(screen.queryByText("Sow")).not.toBeInTheDocument()
-    expect(screen.queryByText("90% sellable")).not.toBeInTheDocument()
+    expect(screen.queryByText("Ready")).not.toBeInTheDocument()
+    expect(screen.queryByText("Exp. ready")).not.toBeInTheDocument()
+    expect(screen.queryByText("Previous ready")).not.toBeInTheDocument()
+    expect(screen.queryByText("Exp. mortality")).not.toBeInTheDocument()
 
-    fireEvent.click(screen.getByRole("button", { name: "Actual definition" }))
-    expect(
-      screen.getByText(/९० टक्के विक्रीयोग्य आणि १० टक्के मृत्यू असा वेगळा हिशोब येथे नाही/)
-    ).toBeInTheDocument()
+    fireEvent.click(screen.getByRole("button", { name: "Lagwad definition" }))
+    expect(screen.getByText(/लागवड झालेली रोपे/)).toBeInTheDocument()
+  })
+
+  it("shows Lagwad + Ready + Exp. ready + Previous ready on current G9 slot", () => {
+    render(
+      <SlotLagwadMetrics
+        slot={{
+          _id: "s2",
+          actualPlants: 700278,
+          actualReadyPlants: 700278,
+          rolledInActualReadyPlants: 12400,
+          startDay: "22-10-2026",
+          endDay: "28-10-2026",
+          isCurrentDateSlot: true,
+        }}
+        sowingAllowed={false}
+        compact
+      />
+    )
+
+    expect(screen.getByText("Lagwad")).toBeInTheDocument()
+    expect(screen.getByText("Ready")).toBeInTheDocument()
+    expect(screen.getByText("Exp. ready")).toBeInTheDocument()
+    expect(screen.getByText("Previous ready")).toBeInTheDocument()
+    expect(screen.getByText("12,400")).toBeInTheDocument()
+    expect(screen.queryByText("Exp. mortality")).not.toBeInTheDocument()
+  })
+
+  it("shows Lagwad + Exp. ready only on future G9 slot", () => {
+    render(
+      <SlotLagwadMetrics
+        slot={{
+          _id: "s3",
+          actualPlants: 80000,
+          startDay: "29-10-2099",
+          endDay: "04-11-2099",
+          isCurrentDateSlot: false,
+        }}
+        sowingAllowed={false}
+        compact
+      />
+    )
+
+    expect(screen.getByText("Lagwad")).toBeInTheDocument()
+    expect(screen.getByText("Exp. ready")).toBeInTheDocument()
+    expect(screen.queryByText("Ready")).not.toBeInTheDocument()
+    expect(screen.queryByText("Previous ready")).not.toBeInTheDocument()
+    expect(screen.queryByText("Exp. mortality")).not.toBeInTheDocument()
   })
 })

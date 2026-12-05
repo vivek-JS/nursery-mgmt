@@ -1,6 +1,6 @@
 import React, { useState, useCallback, useEffect, useRef } from "react"
 import { FileImage, ChevronDown, ChevronUp, BookOpen, Layers, Users, ArrowUpRight, Loader2, Truck, RefreshCw } from "lucide-react"
-import { StatusBadge } from "./StatusBadge"
+import { BankVerifiedChip, StatusBadge } from "./StatusBadge"
 import { StatusChangePopover } from "./StatusChangePopover"
 import { PaymentsTableFilters } from "./PaymentsTableFilters"
 import { cn } from "lib/cn"
@@ -15,6 +15,14 @@ import PaymentAttachmentModal, {
 } from "./PaymentAttachmentModal"
 import OrderTimeline from "components/OrderTimeline"
 import { resolveOrderCustomerCell } from "./orderCustomerDisplay"
+import { PaymentCheckBankButton } from "./PaymentCheckBankButton"
+import { UtrCorrectionButton } from "./UtrCorrectionButton"
+
+function bankCheckSource(row) {
+  if (row?.__source === "farmer") return "order"
+  if (row?.__source === "agri") return "agriSales"
+  return null
+}
 
 const fmt = (n) => `₹${n.toLocaleString("en-IN")}`
 const fmtDate = (d) => new Date(d).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" })
@@ -234,12 +242,13 @@ export function UnifiedPaymentsTable({
 
   const filtered = sorted.filter((r) => {
     if (advancesMode) return r.kind === "order"
+    const rawStatus = r.kind === "order" ? r.data.orderPaymentStatus : r.data.paymentStatus
+    const statusForFilter = rawStatus === "BANK_VERIFIED" ? "PENDING" : rawStatus
     const statusMatch =
       activeStatusFilter === "ALL"
         ? true
-        : r.kind === "order"
-          ? r.data.orderPaymentStatus === activeStatusFilter
-          : r.data.paymentStatus === activeStatusFilter || (activeStatusFilter === "COLLECTED" && r.data.paymentStatus === "ACCEPTED")
+        : statusForFilter === activeStatusFilter ||
+          (r.kind === "bulk" && activeStatusFilter === "COLLECTED" && r.data.paymentStatus === "ACCEPTED")
     const typeMatch = typeFilter === "ALL" ? true : typeFilter === "ORDER" ? r.kind === "order" : r.kind === "bulk"
     return statusMatch && typeMatch
   })
@@ -452,17 +461,43 @@ export function UnifiedPaymentsTable({
                       </td>
                       <td className="text-xs text-muted-foreground tabular">{fmtDate(p.payment?.paymentDate || p.createdAt)}</td>
                       <td onClick={(e) => e.stopPropagation()}>
-                        {canEditStatus ? (
-                          <StatusChangePopover
-                            status={p.orderPaymentStatus}
-                            disabled={false}
-                            onApply={async (newStatus) => {
-                              await onOrderStatusSave(p, newStatus)
-                            }}
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          {canEditStatus ? (
+                            <StatusChangePopover
+                              status={p.orderPaymentStatus === "BANK_VERIFIED" ? "PENDING" : p.orderPaymentStatus}
+                              disabled={false}
+                              onApply={async (newStatus) => {
+                                await onOrderStatusSave(p, newStatus)
+                              }}
+                            />
+                          ) : (
+                            <StatusBadge status={p.orderPaymentStatus === "BANK_VERIFIED" ? "PENDING" : p.orderPaymentStatus} />
+                          )}
+                          <BankVerifiedChip
+                            show={
+                              p.payment?.bankVerificationStatus === "BANK_VERIFIED" ||
+                              p.orderPaymentStatus === "BANK_VERIFIED"
+                            }
                           />
-                        ) : (
-                          <StatusBadge status={p.orderPaymentStatus} />
-                        )}
+                          <PaymentCheckBankButton
+                            source={bankCheckSource(p)}
+                            orderMongoId={p.__raw?._id}
+                            orderId={p.orderId}
+                            payment={p.payment}
+                          />
+                          <UtrCorrectionButton
+                            source={bankCheckSource(p)}
+                            orderMongoId={p.__raw?._id}
+                            paymentId={p.payment?._id}
+                            currentUtr={p.payment?.utrNumber || p.payment?.transactionId || ""}
+                            paymentStatus={p.payment?.paymentStatus}
+                            bankVerificationStatus={p.payment?.bankVerificationStatus}
+                            modeOfPayment={p.payment?.modeOfPayment}
+                            isWallet={p.payment?.isWalletPayment}
+                            isDiscount={p.payment?.isDiscount}
+                            correctedOnce={p.payment?.utrCorrectedOnce}
+                          />
+                        </div>
                       </td>
                       <td>
                         {(() => {
@@ -569,7 +604,12 @@ export function UnifiedPaymentsTable({
                             ) : orderDetailsCache[id] === null ? (
                               <div className="px-5 py-3 text-xs text-muted-foreground">Could not load full order details.</div>
                             ) : orderDetailsCache[id] ? (
-                              <OrderDetailsPanel details={orderDetailsCache[id]} />
+                              <OrderDetailsPanel
+                                details={orderDetailsCache[id]}
+                                source={bankCheckSource(p)}
+                                orderMongoId={p.__raw?._id}
+                                orderId={p.orderId}
+                              />
                             ) : null}
                           </div>
                         </td>
@@ -825,7 +865,8 @@ function TransferOrderCard({ title, order, highlight }) {
         <span className="text-muted-foreground">Payment: </span>
         <span className="font-semibold tabular">{fmt(Number(pay.paidAmount) || 0)}</span>
         <span className="mx-1">·</span>
-        <StatusBadge status={pay.paymentStatus || "PENDING"} />
+        <StatusBadge status={pay.paymentStatus === "BANK_VERIFIED" ? "PENDING" : pay.paymentStatus || "PENDING"} />
+        <BankVerifiedChip show={pay.bankVerificationStatus === "BANK_VERIFIED" || pay.paymentStatus === "BANK_VERIFIED"} />
       </div>
       {pay.remark ? (
         <div className="text-[11px] text-muted-foreground line-clamp-2">{pay.remark}</div>
@@ -888,7 +929,7 @@ function TransferContextPanel({ loading, context, rowOrderId }) {
   )
 }
 
-function OrderDetailsPanel({ details }) {
+function OrderDetailsPanel({ details, source, orderMongoId, orderId }) {
   const payments = Array.isArray(details?.payments) ? details.payments : []
   const dispatchHistory = Array.isArray(details?.order?.dispatchHistory) ? details.order.dispatchHistory : []
   const order = details?.order || {}
@@ -988,6 +1029,7 @@ function OrderDetailsPanel({ details }) {
                   <th className="text-left px-3 py-1.5 text-[10px] uppercase tracking-wider text-muted-foreground font-semibold">Mode</th>
                   <th className="text-left px-3 py-1.5 text-[10px] uppercase tracking-wider text-muted-foreground font-semibold">Status</th>
                   <th className="text-left px-3 py-1.5 text-[10px] uppercase tracking-wider text-muted-foreground font-semibold">Remark</th>
+                  <th className="text-left px-3 py-1.5 text-[10px] uppercase tracking-wider text-muted-foreground font-semibold">Bank</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-border/40">
@@ -1000,9 +1042,34 @@ function OrderDetailsPanel({ details }) {
                       <span className="bg-muted px-1.5 py-0.5 rounded-sm font-medium">{pay.modeOfPayment || "—"}</span>
                     </td>
                     <td className="px-3 py-1.5">
-                      <StatusBadge status={pay.paymentStatus || "PENDING"} />
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <StatusBadge status={pay.paymentStatus === "BANK_VERIFIED" ? "PENDING" : pay.paymentStatus || "PENDING"} />
+                        <BankVerifiedChip
+                          show={pay.bankVerificationStatus === "BANK_VERIFIED" || pay.paymentStatus === "BANK_VERIFIED"}
+                        />
+                      </div>
                     </td>
                     <td className="px-3 py-1.5 text-muted-foreground max-w-[200px] truncate">{pay.remark || "—"}</td>
+                    <td className="px-3 py-1.5">
+                      <PaymentCheckBankButton
+                        source={source}
+                        orderMongoId={orderMongoId}
+                        orderId={orderId}
+                        payment={pay}
+                      />
+                      <UtrCorrectionButton
+                        source={source}
+                        orderMongoId={orderMongoId}
+                        paymentId={pay?._id}
+                        currentUtr={pay?.utrNumber || pay?.transactionId || ""}
+                        paymentStatus={pay?.paymentStatus}
+                        bankVerificationStatus={pay?.bankVerificationStatus}
+                        modeOfPayment={pay?.modeOfPayment}
+                        isWallet={pay?.isWalletPayment}
+                        isDiscount={pay?.isDiscount}
+                        correctedOnce={pay?.utrCorrectedOnce}
+                      />
+                    </td>
                   </tr>
                 ))}
               </tbody>

@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useImperativeHandle, useMemo, useState, forwardRef } from "react"
+import React, { useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, forwardRef } from "react"
 import {
   Box,
   Typography,
@@ -44,6 +44,7 @@ const EasyRequestPanel = forwardRef(function EasyRequestPanel(
     refreshToken = 0,
     embedded = false,
     onSowAll = null,
+    whatsAppSignal = 0,
   },
   ref
 ) {
@@ -111,6 +112,13 @@ const EasyRequestPanel = forwardRef(function EasyRequestPanel(
   useEffect(() => {
     if (refreshToken > 0) load(true)
   }, [refreshToken, load])
+
+  const seenWhatsApp = useRef(0)
+  useEffect(() => {
+    if (!whatsAppSignal || seenWhatsApp.current === whatsAppSignal || loading) return
+    seenWhatsApp.current = whatsAppSignal
+    openAllWhatsApp(cards)
+  }, [whatsAppSignal, loading, cards, openAllWhatsApp])
 
   const cancelPendingRequest = useCallback(
     async (req, card) => {

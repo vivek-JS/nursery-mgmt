@@ -174,6 +174,17 @@ function DirectSowDayCard({
           disabled={saving}
           sx={{ "& .MuiInputBase-input": { fontSize: "0.72rem", py: 0.6 } }}
         />
+        <TextField
+          size="small"
+          label="Name"
+          placeholder="Old/June"
+          value={draft.sowingName || ""}
+          onChange={(e) => patch({ sowingName: e.target.value })}
+          disabled={saving}
+          helperText="Instead of the date. June is Old/June"
+          FormHelperTextProps={{ sx: { fontSize: "0.58rem", m: 0, lineHeight: 1.2 } }}
+          sx={{ "& .MuiInputBase-input": { fontSize: "0.72rem", py: 0.6 } }}
+        />
         <Box sx={{ display: "flex", gap: 0.5, alignItems: "flex-start" }}>
           <TextField
             type="number"

@@ -77,6 +77,19 @@ export async function fetchFarmerOrderPayments({
   }
 }
 
+/** Dispatched / completed farmer-plant orders still owing ₹ after dispatch. */
+export async function fetchOutstandingBalances({ search, page = 1, limit = 40, orderStatus = "" } = {}) {
+  const params = { search: search || "", page, limit }
+  if (orderStatus) params.orderStatus = orderStatus
+  const response = await NetworkManager(API.ORDER.GET_OUTSTANDING_BALANCES).request({}, params)
+  const data = response?.data?.data || {}
+  return {
+    rows: Array.isArray(data.rows) ? data.rows : [],
+    summary: data.summary || { count: 0, dueSum: 0 },
+    pagination: data.pagination || null
+  }
+}
+
 export async function fetchAgriOrderPayments({
   debouncedSearchTerm,
   page,

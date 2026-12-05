@@ -93,7 +93,68 @@ export function formatPlantSubtypeBoldLabel(plant, subtype) {
   return { plant: "", subtype: "", combined: "—" };
 }
 
-/** Summarize dispatch row for table display. */
+const LOAD_SHORT_TOLERANCE = 0.02;
+
+/** Loaded when the shortfall is within 2% of the order quantity. */
+export function orderLoadState(loaded, need) {
+  const wanted = Math.max(0, Number(need) || 0);
+  const done = Math.max(0, Number(loaded) || 0);
+  if (done <= 0) return "not_loaded";
+  if (wanted <= 0 || done >= wanted - Math.floor(wanted * LOAD_SHORT_TOLERANCE)) return "loaded";
+  return "partial";
+}
+
+export function vehicleLoadState(states) {
+  const list = states || [];
+  if (!list.length || list.every((state) => state === "not_loaded")) return "not_loaded";
+  if (list.every((state) => state === "loaded")) return "loaded";
+  return "partial";
+}
+
+export function formatLoadSowingDate(value) {
+  const text = String(value || "").trim();
+  if (!text) return "";
+  const iso = text.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (iso) return `${Number(iso[3])}/${Number(iso[2])}`;
+  const dmy = text.match(/^(\d{1,2})[./-](\d{1,2})(?:[./-](\d{2,4}))?$/);
+  if (dmy) return `${Number(dmy[1])}/${Number(dmy[2])}`;
+  return text;
+}
+
+function visibleLoadBatch(batchNumber, sowingDate) {
+  const name = String(batchNumber || "").trim();
+  if (!name) return "";
+  if (/^(?:RB|CB|SB)\b/i.test(name)) return name;
+  if (!sowingDate) return name;
+  return "";
+}
+
+export function loadSourceLabels(batches) {
+  const batchLabels = [];
+  const sowingDates = [];
+  const seenBatch = new Set();
+  const seenDate = new Set();
+  for (const row of batches || []) {
+    const date = formatLoadSowingDate(row?.sowingDate);
+    const batch = visibleLoadBatch(row?.batchNumber, date);
+    const batchKey = batch.toLowerCase().replace(/[\s_]+/g, "");
+    if (batch && !seenBatch.has(batchKey)) {
+      seenBatch.add(batchKey);
+      batchLabels.push(batch);
+    }
+    if (date && !seenDate.has(date)) {
+      seenDate.add(date);
+      sowingDates.push(date);
+    }
+  }
+  return { batches: batchLabels, sowingDates };
+}
+
+export const LOAD_STATE_LABEL = {
+  loaded: "Loaded",
+  partial: "Partially loaded",
+  not_loaded: "Not loaded",
+};
 export function summarizeDispatchRow(dispatch) {
   const orders = Array.isArray(dispatch?.orderIds) ? dispatch.orderIds : [];
   let plantTotal = 0;
@@ -108,14 +169,18 @@ export function summarizeDispatchRow(dispatch) {
     const farmer = det.farmer || entry?.farmer || {};
     const name = entry?.farmerName || farmer?.name || "—";
     if (name && name !== "—") farmerNames.push(name);
-    const qty = Number(
-      dispatch?.orderDispatchDetails?.find((d) => String(d.orderId) === String(entry?._id))
-        ?.dispatchQuantity ?? entry?.quantity ?? entry?.numberOfPlants ?? 0
-    );
+    const detail = dispatch?.orderDispatchDetails?.find((d) => String(d.orderId) === String(entry?._id));
+    const qty = Number(detail?.dispatchQuantity ?? entry?.quantity ?? entry?.numberOfPlants ?? 0);
+    const loadedQty = Math.max(0, Number(detail?.shedLoadedQuantity) || 0);
+    const loadState = orderLoadState(loadedQty, qty);
+    const sources = loadSourceLabels(detail?.shedLoadedBatches);
     const rate = Number(entry?.rate ?? det?.rate ?? 0);
     const freight = Math.max(0, Number(entry?.freightCharges ?? det?.freightCharges ?? 0) || 0);
     const lineTotal = qty * rate + freight;
-    const paid = Number(entry?.["Paid Amt"] ?? entry?.PaidAmt ?? 0) || 0;
+    const paidFromField = Number(entry?.paidAmount);
+    const paid = Number.isFinite(paidFromField)
+      ? paidFromField
+      : Number(String(entry?.["Paid Amt"] ?? entry?.PaidAmt ?? "").replace(/[^\d.]/g, "")) || 0;
     plantTotal += qty;
     amountTotal += lineTotal;
     paidTotal += paid;
@@ -140,18 +205,38 @@ export function summarizeDispatchRow(dispatch) {
       due: Math.max(0, lineTotal - paid),
       paid,
       lineTotal,
+      loadState,
+      loadedQty,
+      loadBatches: sources.batches,
+      loadSowingDates: sources.sowingDates,
+      returnReason: String(entry?.returnReason || "").trim(),
+      freightRemark: String(entry?.freightRemark || entry?.freight?.remark || "").trim(),
     });
   }
 
+  const officeNotes = [];
+  for (const order of orderRows) {
+    if (order.returnReason) officeNotes.push(order.returnReason);
+    if (order.freightRemark && order.freightRemark !== order.returnReason) {
+      officeNotes.push(order.freightRemark);
+    }
+  }
+  const officeNote = [...new Set(officeNotes)].join(" · ");
+
   const uniqueFarmers = [...new Set(farmerNames)];
   const dispatchAt = dispatch?.createdAt || dispatch?.updatedAt || null;
+  const isInstantPickup = Boolean(dispatch?.isInstantPickup);
+  const vehicleLabel = isInstantPickup
+    ? dispatch?.vehicleName || "Farmer pickup"
+    : [dispatch?.vehicleNumber, dispatch?.vehicleName].filter(Boolean).join(" · ") || "—";
   return {
     transportId: dispatch?.transportId ?? "—",
     dispatchName: dispatch?.name || "",
+    isInstantPickup,
     dispatchDate: dispatchAt,
     dispatchDateLabel: formatDispatchDateLabel(dispatchAt),
     dispatchTimeLabel: formatDispatchTimeLabel(dispatchAt),
-    vehicleLabel: [dispatch?.vehicleNumber, dispatch?.vehicleName].filter(Boolean).join(" · ") || "—",
+    vehicleLabel,
     driverName: dispatch?.driverName || "—",
     driverMobile: dispatch?.driverMobile || "",
     status: dispatch?.transportStatus || dispatch?.dispatchStatus || "PENDING",
@@ -161,6 +246,8 @@ export function summarizeDispatchRow(dispatch) {
     amountTotal,
     paidTotal,
     dueTotal: Math.max(0, amountTotal - paidTotal),
+    loadState: vehicleLoadState(orderRows.map((order) => order.loadState)),
+    officeNote,
     routeNotes: dispatch?.routeNotes || "",
     driverRemark: dispatch?.driverRemark || "",
     vehicleRemark: dispatch?.vehicleRemark || "",

@@ -44,7 +44,7 @@ export function StatusChangePopover({ status, onApply, disabled }) {
     return () => document.removeEventListener("keydown", onKey)
   }, [open])
 
-  const effectiveStatus = status === "BANK_VERIFIED" ? "COLLECTED" : status
+  const effectiveStatus = status === "BANK_VERIFIED" ? "PENDING" : status
 
   const panel =
     open &&
@@ -62,8 +62,7 @@ export function StatusChangePopover({ status, onApply, disabled }) {
           Change payment status
         </div>
         {OPTIONS.map((o) => {
-          const isCurrent =
-            o.value === effectiveStatus || (status === "BANK_VERIFIED" && o.value === "COLLECTED")
+          const isCurrent = o.value === effectiveStatus
           return (
             <button
               key={o.value}
@@ -107,7 +106,7 @@ export function StatusChangePopover({ status, onApply, disabled }) {
           !disabled && "hover:ring-2 hover:ring-primary/25 focus-visible:ring-2 focus-visible:ring-primary/40"
         )}
       >
-        <StatusBadge status={status} />
+        <StatusBadge status={status === "BANK_VERIFIED" ? "PENDING" : status} />
         {!disabled && <ChevronDown className="w-3.5 h-3.5 text-muted-foreground opacity-70" aria-hidden />}
       </button>
       {panel}

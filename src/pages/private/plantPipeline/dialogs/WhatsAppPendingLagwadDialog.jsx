@@ -1,0 +1,411 @@
+import React, { useCallback, useEffect, useState } from "react";
+import {
+  Alert,
+  Box,
+  Button,
+  Chip,
+  CircularProgress,
+  Dialog,
+  DialogActions,
+  DialogContent,
+  DialogTitle,
+  MenuItem,
+  Paper,
+  Stack,
+  TextField,
+  Typography,
+} from "@mui/material";
+import AddCircleOutlineIcon from "@mui/icons-material/AddCircleOutline";
+import CheckCircleIcon from "@mui/icons-material/CheckCircle";
+import DeleteOutlineIcon from "@mui/icons-material/DeleteOutline";
+import WarningAmberIcon from "@mui/icons-material/WarningAmber";
+import WhatsAppIcon from "@mui/icons-material/WhatsApp";
+import { API, NetworkManager } from "network/core";
+
+const POLL_MS = 20000;
+
+export default function WhatsAppPendingLagwadDialog({ refreshToken = 0, onApproved }) {
+  const [slips, setSlips] = useState([]);
+  const [plants, setPlants] = useState([]);
+  const [batches, setBatches] = useState([]);
+  const [shades, setShades] = useState([]);
+  const [activeIdx, setActiveIdx] = useState(0);
+  const [draft, setDraft] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [creatingBatchIdx, setCreatingBatchIdx] = useState(null);
+  const [error, setError] = useState("");
+
+  const loadPending = useCallback(async () => {
+    try {
+      const res = await NetworkManager(API.PLANT_OUTWARD.GET_WHATSAPP_PENDING_LAGWAD).request();
+      const data = res?.data || res || {};
+      const list = Array.isArray(data.pending) ? data.pending : [];
+      setSlips(list);
+      if (Array.isArray(data.plants)) setPlants(data.plants);
+      if (Array.isArray(data.batches)) setBatches(data.batches);
+      if (Array.isArray(data.shades)) setShades(data.shades);
+      setActiveIdx((i) => (i >= list.length ? 0 : i));
+    } catch {
+      /* silent poll */
+    }
+  }, []);
+
+  useEffect(() => {
+    loadPending();
+    const t = setInterval(loadPending, POLL_MS);
+    return () => clearInterval(t);
+  }, [loadPending, refreshToken]);
+
+  const activeSlip = slips[activeIdx] || null;
+
+  useEffect(() => {
+    if (!activeSlip) {
+      setDraft(null);
+      setError("");
+      return;
+    }
+    setDraft({
+      inwardDate: activeSlip.inwardDate || new Date().toISOString().slice(0, 10),
+      laboursLadies: activeSlip.laboursLadies ?? 0,
+      laboursGents: activeSlip.laboursGents ?? 0,
+      items: (activeSlip.items || []).map((it) => ({
+        ...it,
+        sizeSplit: {
+          R1: Number(it.sizeSplit?.R1) || 0,
+          R2: Number(it.sizeSplit?.R2) || 0,
+          R3: Number(it.sizeSplit?.R3) || 0,
+        },
+        cavity: it.cavity || 104,
+      })),
+    });
+    setError("");
+  }, [activeSlip?._id]);
+
+  if (!activeSlip || !draft) return null;
+
+  const updateItem = (idx, patch) => {
+    setDraft((prev) => {
+      const next = [...prev.items];
+      next[idx] = { ...next[idx], ...patch };
+      return { ...prev, items: next };
+    });
+  };
+
+  const updateSplit = (idx, code, val) => {
+    const n = Math.max(0, parseInt(String(val || "").replace(/[^\d]/g, ""), 10) || 0);
+    setDraft((prev) => {
+      const next = [...prev.items];
+      const sp = { ...(next[idx].sizeSplit || { R1: 0, R2: 0, R3: 0 }), [code]: n };
+      next[idx] = { ...next[idx], sizeSplit: sp, totalPlants: sp.R1 + sp.R2 + sp.R3 };
+      return { ...prev, items: next };
+    });
+  };
+
+  const handleCreateBatch = async (idx) => {
+    const row = draft.items[idx];
+    const batchNumber = String(row?.batchNumber || "").trim();
+    if (!batchNumber) {
+      setError("Enter a batch number before creating batch");
+      return;
+    }
+    setCreatingBatchIdx(idx);
+    setError("");
+    try {
+      const res = await NetworkManager(API.BATCH.CREATE_BATCH).request({
+        batchNumber,
+        dateAdded: draft.inwardDate || new Date().toISOString().slice(0, 10),
+        ...(row.plantId ? { plantCmsId: row.plantId } : {}),
+        ...(row.subtypeId ? { plantSubtypeId: row.subtypeId } : {}),
+      });
+      const created = res?.data?.data || res?.data?.batch || res?.data || null;
+      const newId = created?._id || created?.id;
+      if (!newId) {
+        setError(res?.data?.message || "Batch creation did not return an ID");
+        return;
+      }
+      const newBatch = {
+        _id: newId,
+        batchNumber: created.batchNumber || batchNumber,
+        plantCmsId: created.plantCmsId || row.plantId || null,
+        plantSubtypeId: created.plantSubtypeId || row.subtypeId || null,
+      };
+      setBatches((prev) => [newBatch, ...prev]);
+      setDraft((prev) => ({
+        ...prev,
+        items: prev.items.map((it, i) =>
+          i === idx || String(it.batchNumber || "").trim().toUpperCase() === batchNumber.toUpperCase()
+            ? { ...it, batchId: newId, batchNumber: newBatch.batchNumber, batchFound: true, recordError: "" }
+            : it
+        ),
+      }));
+    } catch (e) {
+      setError(e?.response?.data?.message || e?.message || "Failed to create batch");
+    } finally {
+      setCreatingBatchIdx(null);
+    }
+  };
+
+  const handleApprove = async () => {
+    const missing = draft.items.find((it) => !it.batchId && (it.sizeSplit.R1 + it.sizeSplit.R2 + it.sizeSplit.R3) > 0);
+    if (missing) {
+      setError(`Batch "${missing.batchNumber || "missing"}" not found — click Create Batch or pick an existing batch first.`);
+      return;
+    }
+    setBusy(true);
+    setError("");
+    try {
+      const res = await NetworkManager(API.PLANT_OUTWARD.APPROVE_WHATSAPP_PENDING_LAGWAD).request(
+        draft,
+        [activeSlip._id]
+      );
+      const data = res?.data || res || {};
+      if (data?.success === false) {
+        setError(data?.message || "Approve failed");
+        return;
+      }
+      await loadPending();
+      onApproved?.();
+    } catch (e) {
+      setError(e?.response?.data?.message || e?.message || "Approve failed");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleReject = async () => {
+    setBusy(true);
+    setError("");
+    try {
+      await NetworkManager(API.PLANT_OUTWARD.REJECT_WHATSAPP_PENDING_LAGWAD).request(
+        { reason: "Discarded from Plant Pipeline" },
+        [activeSlip._id]
+      );
+      await loadPending();
+    } catch (e) {
+      setError(e?.response?.data?.message || e?.message || "Discard failed");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const grandTotal = draft.items.reduce(
+    (s, it) => s + (it.sizeSplit?.R1 || 0) + (it.sizeSplit?.R2 || 0) + (it.sizeSplit?.R3 || 0),
+    0
+  );
+
+  return (
+    <Dialog open disableEscapeKeyDown onClose={() => {}} maxWidth="md" fullWidth>
+      <DialogTitle sx={{ bgcolor: "#ecfdf5", borderBottom: "1px solid #a7f3d0" }}>
+        <Stack direction="row" alignItems="center" justifyContent="space-between">
+          <Stack direction="row" alignItems="center" spacing={1}>
+            <WhatsAppIcon sx={{ color: "#16a34a" }} />
+            <Typography fontWeight={800}>WhatsApp Lagwad — Approval Required</Typography>
+            <Chip size="small" color="success" label={`${activeIdx + 1} of ${slips.length}`} />
+          </Stack>
+          <Typography variant="subtitle2" fontWeight={700} color="success.dark">
+            Total: {grandTotal.toLocaleString("en-IN")} plants
+          </Typography>
+        </Stack>
+      </DialogTitle>
+      <DialogContent dividers>
+        <Stack spacing={2}>
+          {error ? <Alert severity="error">{error}</Alert> : null}
+
+          <Stack direction={{ xs: "column", sm: "row" }} spacing={1.5}>
+            <TextField
+              size="small"
+              type="date"
+              label="Lagwad Date"
+              InputLabelProps={{ shrink: true }}
+              value={draft.inwardDate}
+              onChange={(e) => setDraft((p) => ({ ...p, inwardDate: e.target.value }))}
+            />
+            <TextField
+              size="small"
+              type="number"
+              label="Ladies"
+              value={draft.laboursLadies}
+              onChange={(e) => setDraft((p) => ({ ...p, laboursLadies: Number(e.target.value) || 0 }))}
+              sx={{ width: 110 }}
+            />
+            <TextField
+              size="small"
+              type="number"
+              label="Gents"
+              value={draft.laboursGents}
+              onChange={(e) => setDraft((p) => ({ ...p, laboursGents: Number(e.target.value) || 0 }))}
+              sx={{ width: 110 }}
+            />
+          </Stack>
+
+          {draft.items.map((row, idx) => {
+            const plantObj = plants.find((p) => String(p._id) === String(row.plantId));
+            const subtypes = plantObj?.subtypes || [];
+            const rowTotal = (row.sizeSplit?.R1 || 0) + (row.sizeSplit?.R2 || 0) + (row.sizeSplit?.R3 || 0);
+            return (
+              <Paper key={row._id || idx} variant="outlined" sx={{ p: 1.5, borderRadius: 2 }}>
+                <Stack spacing={1.25}>
+                  <Stack direction="row" alignItems="center" justifyContent="space-between" flexWrap="wrap" gap={1}>
+                    <Typography fontWeight={700}>
+                      Row {idx + 1}: {row.rawShed || row.pollyhouse || "Shed"} — {rowTotal.toLocaleString("en-IN")} plants
+                    </Typography>
+                    <Stack direction="row" spacing={1}>
+                      {row.defaultedToBananaG9 ? (
+                        <Chip size="small" color="info" label="Defaulted to Banana G9" />
+                      ) : null}
+                      {!row.batchId ? (
+                        <Chip size="small" color="warning" icon={<WarningAmberIcon />} label="Batch not found" />
+                      ) : (
+                        <Chip size="small" color="success" label={`Batch ${row.batchNumber}`} />
+                      )}
+                    </Stack>
+                  </Stack>
+
+                  {!row.batchId ? (
+                    <Alert
+                      severity="warning"
+                      action={
+                        <Button
+                          size="small"
+                          variant="contained"
+                          color="warning"
+                          startIcon={creatingBatchIdx === idx ? <CircularProgress size={14} color="inherit" /> : <AddCircleOutlineIcon />}
+                          disabled={creatingBatchIdx !== null}
+                          onClick={() => handleCreateBatch(idx)}
+                          sx={{ textTransform: "none", fontWeight: 700 }}
+                        >
+                          Create Batch
+                        </Button>
+                      }
+                    >
+                      Batch <strong>{row.batchNumber || "(empty)"}</strong> not found — create batch first or pick an existing batch below.
+                    </Alert>
+                  ) : null}
+
+                  <Stack direction={{ xs: "column", sm: "row" }} spacing={1.25}>
+                    <TextField
+                      select
+                      size="small"
+                      label="Shed / Gad"
+                      value={row.pollyhouse || ""}
+                      onChange={(e) => updateItem(idx, { pollyhouse: e.target.value })}
+                      sx={{ minWidth: 180, flex: 1 }}
+                    >
+                      {shades.map((s) => (
+                        <MenuItem key={s._id} value={s.name}>{s.name}</MenuItem>
+                      ))}
+                      {row.pollyhouse && !shades.some((s) => s.name === row.pollyhouse) ? (
+                        <MenuItem value={row.pollyhouse}>{row.pollyhouse}</MenuItem>
+                      ) : null}
+                    </TextField>
+
+                    <TextField
+                      select
+                      size="small"
+                      label="Batch"
+                      value={row.batchId || ""}
+                      onChange={(e) => {
+                        const b = batches.find((x) => String(x._id) === String(e.target.value));
+                        updateItem(idx, {
+                          batchId: b?._id || null,
+                          batchNumber: b?.batchNumber || row.batchNumber,
+                          batchFound: Boolean(b),
+                        });
+                      }}
+                      sx={{ minWidth: 160, flex: 1 }}
+                    >
+                      <MenuItem value="">-- Select batch --</MenuItem>
+                      {batches.map((b) => (
+                        <MenuItem key={b._id} value={b._id}>{b.batchNumber}</MenuItem>
+                      ))}
+                    </TextField>
+
+                    {!row.batchId ? (
+                      <TextField
+                        size="small"
+                        label="New Batch No."
+                        value={row.batchNumber || ""}
+                        onChange={(e) => updateItem(idx, { batchNumber: e.target.value })}
+                        sx={{ width: 150 }}
+                      />
+                    ) : null}
+                  </Stack>
+
+                  <Stack direction={{ xs: "column", sm: "row" }} spacing={1.25}>
+                    <TextField
+                      select
+                      size="small"
+                      label="Plant"
+                      value={row.plantId || ""}
+                      onChange={(e) => {
+                        const p = plants.find((x) => String(x._id) === String(e.target.value));
+                        updateItem(idx, {
+                          plantId: p?._id || null,
+                          plantName: p?.name || "",
+                          subtypeId: p?.subtypes?.[0]?._id || null,
+                          subtypeName: p?.subtypes?.[0]?.name || "",
+                          defaultedToBananaG9: false,
+                        });
+                      }}
+                      sx={{ minWidth: 140, flex: 1 }}
+                    >
+                      {plants.map((p) => (
+                        <MenuItem key={p._id} value={p._id}>{p.name}</MenuItem>
+                      ))}
+                    </TextField>
+                    <TextField
+                      select
+                      size="small"
+                      label="Subtype"
+                      value={row.subtypeId || ""}
+                      onChange={(e) => {
+                        const st = subtypes.find((x) => String(x._id) === String(e.target.value));
+                        updateItem(idx, { subtypeId: st?._id || null, subtypeName: st?.name || "" });
+                      }}
+                      sx={{ minWidth: 140, flex: 1 }}
+                    >
+                      {subtypes.map((st) => (
+                        <MenuItem key={st._id} value={st._id}>{st.name}</MenuItem>
+                      ))}
+                    </TextField>
+                    <TextField size="small" label="R1" type="number" value={row.sizeSplit?.R1 ?? 0} onChange={(e) => updateSplit(idx, "R1", e.target.value)} sx={{ width: 100 }} />
+                    <TextField size="small" label="R2" type="number" value={row.sizeSplit?.R2 ?? 0} onChange={(e) => updateSplit(idx, "R2", e.target.value)} sx={{ width: 100 }} />
+                    <TextField size="small" label="R3" type="number" value={row.sizeSplit?.R3 ?? 0} onChange={(e) => updateSplit(idx, "R3", e.target.value)} sx={{ width: 100 }} />
+                    <TextField size="small" label="Cavity" type="number" value={row.cavity ?? 104} onChange={(e) => updateItem(idx, { cavity: Number(e.target.value) || 104 })} sx={{ width: 90 }} />
+                  </Stack>
+                </Stack>
+              </Paper>
+            );
+          })}
+
+          <Box sx={{ bgcolor: "#f8fafc", p: 1.25, borderRadius: 1.5, border: "1px solid #e2e8f0" }}>
+            <Typography variant="caption" color="text.secondary" sx={{ whiteSpace: "pre-wrap" }}>
+              {activeSlip.rawMessage}
+            </Typography>
+          </Box>
+        </Stack>
+      </DialogContent>
+      <DialogActions sx={{ px: 2.5, py: 1.5, justifyContent: "space-between" }}>
+        <Button
+          color="error"
+          startIcon={<DeleteOutlineIcon />}
+          disabled={busy}
+          onClick={handleReject}
+          sx={{ textTransform: "none", fontWeight: 700 }}
+        >
+          Discard
+        </Button>
+        <Button
+          variant="contained"
+          color="success"
+          startIcon={busy ? <CircularProgress size={16} color="inherit" /> : <CheckCircleIcon />}
+          disabled={busy}
+          onClick={handleApprove}
+          sx={{ textTransform: "none", fontWeight: 800 }}
+        >
+          {busy ? "Saving..." : "Approve & Record Lagwad"}
+        </Button>
+      </DialogActions>
+    </Dialog>
+  );
+}

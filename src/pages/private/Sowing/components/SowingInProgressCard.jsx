@@ -1,9 +1,16 @@
 import React from "react"
-import { Box, Typography, Stack, Chip, Button } from "@mui/material"
+import { Box, Typography, Stack, Chip, Button, CircularProgress } from "@mui/material"
 import { fmt } from "./sowingPackingUtils"
 
 /** Compact card for accepted / issued requests — click to see linked orders / excess */
-export default function SowingInProgressCard({ card, onClick, showEnterSow, onEnterSow }) {
+export default function SowingInProgressCard({
+  card,
+  onClick,
+  showEnterSow,
+  onEnterSow,
+  onCancel,
+  cancelling = false,
+}) {
   const req = card?.activeRequest || card?.pendingRequest || null
   const pkts =
     Number(card?.totalPacketsInProgress) ||
@@ -101,7 +108,7 @@ export default function SowingInProgressCard({ card, onClick, showEnterSow, onEn
           {excess
             ? "Excess sowing — no farmer orders yet"
             : excessWithCover
-              ? `Covered ${linkedCount} orders (±4d ready window)`
+              ? `Linked ${linkedCount} orders on this request`
               : "Stock issued — primary team sowing"}
         </Typography>
         <Typography fontSize="0.7rem" fontWeight={600} color="text.secondary">
@@ -109,6 +116,11 @@ export default function SowingInProgressCard({ card, onClick, showEnterSow, onEn
           {plants > 0 ? ` · ~${fmt(plants)} plants` : ""}
           {!excess && linkedCount > 0 ? ` · ${linkedCount} orders` : ""}
         </Typography>
+        {(card.openOrderNumbers || []).length > 0 && (
+          <Typography fontSize="0.72rem" fontWeight={800} color="#92400e" sx={{ mt: 0.5 }}>
+            Not sown: {(card.openOrderNumbers || []).map((n) => `#${n}`).join(" ")}
+          </Typography>
+        )}
       </Box>
 
       <Chip
@@ -141,6 +153,23 @@ export default function SowingInProgressCard({ card, onClick, showEnterSow, onEn
           sx={{ mt: 0.75, textTransform: "none", fontWeight: 800 }}
         >
           Enter sow
+        </Button>
+      )}
+
+      {onCancel && (
+        <Button
+          size="small"
+          variant="outlined"
+          color="error"
+          fullWidth
+          disabled={cancelling}
+          onClick={(e) => {
+            e.stopPropagation()
+            onCancel(card)
+          }}
+          sx={{ textTransform: "none", fontWeight: 800 }}
+        >
+          {cancelling ? <CircularProgress size={16} color="inherit" /> : "Cancel and reverse"}
         </Button>
       )}
     </Box>

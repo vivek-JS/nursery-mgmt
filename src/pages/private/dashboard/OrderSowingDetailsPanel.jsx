@@ -9,6 +9,7 @@ import {
 } from "@mui/material"
 import OrderSowForm from "./OrderSowForm"
 import OrderCoverExcessSection from "./OrderCoverExcessSection"
+import OrderCollectionEntries from "./OrderCollectionEntries"
 import { summarizePicks } from "../order/ExcessBatchCoverDialog"
 import { NetworkManager, API } from "network/core"
 import { resolveOrderSowStatus } from "./orderSowStatus"
@@ -72,6 +73,7 @@ export default function OrderSowingDetailsPanel({
   sowingPartialCover = [],
   leftoverFromIncomplete = false,
   sowBatchLinks = [],
+  sowingDispatchFrom = [],
   sowingPlan = null,
   plantId = null,
   subtypeId = null,
@@ -121,7 +123,10 @@ export default function OrderSowingDetailsPanel({
           completedAt: data.sowingCompletedDate || sowingDoneAt,
           readyDate: meta.readyDate || meta.plantReadyDate || null,
           sowDate: meta.sowDate || meta.sowingDate || null,
-          excessPlants: Number(meta.excessPlants) || 0,
+          excessPlants:
+            data.reportedExcessPlants != null
+              ? Number(data.reportedExcessPlants) || 0
+              : Number(meta.excessPlants) || 0,
           orderCoveredPlants:
             Number(meta.orderCoveredPlants) ||
             Math.max(0, (Number(data.sowedQuantity) || 0) - (Number(meta.excessPlants) || 0)),
@@ -138,6 +143,32 @@ export default function OrderSowingDetailsPanel({
     }
   }, [sowingDone, reqId, sowingDoneAt])
 
+  const dispatchedFrom = (Array.isArray(sowingDispatchFrom) ? sowingDispatchFrom : []).filter(
+    (row) => Number(row?.plants) > 0
+  )
+  const dispatchedBlock = dispatchedFrom.length > 0 && (
+    <Box
+      sx={{
+        p: 1.25,
+        borderRadius: 1.5,
+        border: "1px solid #0f766e",
+        bgcolor: "#f0fdfa",
+      }}
+    >
+      <Typography variant="body2" fontWeight={800} mb={0.5}>
+        Dispatched from
+      </Typography>
+      {dispatchedFrom.map((row, i) => (
+        <Typography key={`${row.batchId || i}-${row.at || i}`} variant="caption" sx={{ display: "block" }}>
+          {row.requestNumber || "Sowing"}
+          {row.sowingDate ? ` · sowed ${row.sowingDate}` : ""}
+          {row.plantReadyDate ? ` · ready ${readyDayLabel(row.plantReadyDate)}` : ""}
+          {row.shedName ? ` · ${row.shedName}` : ""} ·{" "}
+          <strong>{fmtNum(row.plants)} plants</strong>
+        </Typography>
+      ))}
+    </Box>
+  )
   const movedLinks = (Array.isArray(sowBatchLinks) ? sowBatchLinks : []).filter(
     (l) => l?.reason === "DISPATCH_RELINK" && Number(l.plants) > 0
   )
@@ -271,6 +302,8 @@ export default function OrderSowingDetailsPanel({
           )}
         </Stack>
         {sowEntryBlock}
+        {dispatchedBlock}
+        <OrderCollectionEntries orderMongoId={orderMongoId} />
         {coverSourcesBlock}
         {movedBlock}
         <Alert severity="success" sx={{ py: 0.75 }}>
@@ -309,6 +342,8 @@ export default function OrderSowingDetailsPanel({
         )}
       </Stack>
       {coverSourcesBlock}
+      {dispatchedBlock}
+      <OrderCollectionEntries orderMongoId={orderMongoId} />
       {movedBlock}
       <OrderSowForm
         orderMongoId={orderMongoId}

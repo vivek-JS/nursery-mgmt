@@ -19,6 +19,7 @@ import SearchableSelect from "components/FormField/SearchableSelect"
 import { sanitizeRateInput } from "utils/resolveEffectiveRate"
 import { API, NetworkManager } from "network/core"
 import { Toast } from "helpers/toasts/toastHelper"
+import { isExpiredDeliverySlot, resolveInstantBookingSlot, slotCoversDay } from "./instantBookingSlot"
 
 const DATE_PICKER_FORMAT = "dd-MMMM-yyyy"
 
@@ -37,35 +38,9 @@ function emptyLine(id) {
   }
 }
 
-function slotIdForDate(selectedDate, slots) {
-  if (!selectedDate || !slots?.length) return null
-  const selectedMoment = moment(selectedDate)
-  for (const slot of slots) {
-    if (!slot.startDay || !slot.endDay) continue
-    const slotStart = moment(slot.startDay, "DD-MM-YYYY")
-    const slotEnd = moment(slot.endDay, "DD-MM-YYYY")
-    if (
-      selectedMoment.isSameOrAfter(slotStart, "day") &&
-      selectedMoment.isSameOrBefore(slotEnd, "day")
-    ) {
-      return slot.value
-    }
-  }
-  return null
-}
-
 function isDateDisabled(date, slots) {
   if (!date || !slots?.length) return true
-  const dateMoment = moment(date)
-  for (const slot of slots) {
-    if (!slot.startDay || !slot.endDay) continue
-    const slotStart = moment(slot.startDay, "DD-MM-YYYY")
-    const slotEnd = moment(slot.endDay, "DD-MM-YYYY")
-    if (dateMoment.isSameOrAfter(slotStart, "day") && dateMoment.isSameOrBefore(slotEnd, "day")) {
-      return false
-    }
-  }
-  return true
+  return !slots.some((slot) => !isExpiredDeliverySlot(slot) && slotCoversDay(slot, date))
 }
 
 /**
@@ -90,7 +65,8 @@ export default function InstantPlantLineItems({
         plantSubtype: line.subtype,
         plantNameSnapshot: line.plantLabel || "",
         plantSubtypeSnapshot: line.subtypeLabel || "",
-        bookingSlot: line.bookingSlot,
+        bookingSlot: line.sowingAllowed ? "" : line.bookingSlot,
+        sowingAllowed: Boolean(line.sowingAllowed),
         numberOfPlants: parseInt(line.noOfPlants, 10) || 0,
         rate: parseFloat(line.rate) || 0,
         deliveryDate:
@@ -118,6 +94,28 @@ export default function InstantPlantLineItems({
     if (typeof onChange === "function") onChange(toApiLines(lines))
   }, [])
 
+  useEffect(() => {
+    if (!plants.length) return
+    setLines((prev) => {
+      let changed = false
+      const next = prev.map((line) => {
+        if (!line.plant) return line
+        const plantRow = plants.find((p) => String(p.value) === String(line.plant))
+        const sowingAllowed = Boolean(plantRow?.sowingAllowed)
+        if (line.sowingAllowed === sowingAllowed && (!sowingAllowed || !line.bookingSlot)) return line
+        changed = true
+        return {
+          ...line,
+          sowingAllowed,
+          bookingSlot: sowingAllowed ? "" : line.bookingSlot,
+        }
+      })
+      if (!changed) return prev
+      if (typeof onChange === "function") onChange(toApiLines(next))
+      return next
+    })
+  }, [plants])
+
   const loadPlants = async () => {
     try {
       const instance = NetworkManager(API.slots.GET_PLANTS)
@@ -127,6 +125,7 @@ export default function InstantPlantLineItems({
           response.data.map((plant) => ({
             label: plant.name,
             value: plant.plantId,
+            sowingAllowed: Boolean(plant.sowingAllowed),
           }))
         )
       }
@@ -215,19 +214,26 @@ export default function InstantPlantLineItems({
             availableQuantity: available,
           }
         })
-        .filter((s) => s && (s.availableQuantity == null || s.availableQuantity > 0))
+        .filter((s) => s && !isExpiredDeliverySlot(s))
 
       setSlotsByKey((prev) => {
         const nextMap = { ...prev, [key]: processed }
-        // Re-resolve booking slots for lines waiting on this plant/subtype
+        // Closed windows stay out. A date inside one moves onto today's open slot.
         setLines((prevLines) => {
           const nextLines = prevLines.map((line) => {
             const lineKey =
               line.plant && line.subtype ? `${line.plant}:${line.subtype}` : ""
-            if (lineKey !== key || !line.orderDate) return line
+            if (lineKey !== key) return line
+            const plantRow = plants.find((p) => String(p.value) === String(line.plant))
+            if (plantRow?.sowingAllowed) {
+              return { ...line, sowingAllowed: true, bookingSlot: "" }
+            }
+            const resolved = resolveInstantBookingSlot(line.orderDate, processed)
             return {
               ...line,
-              bookingSlot: slotIdForDate(line.orderDate, processed) || "",
+              orderDate: resolved.orderDate,
+              bookingSlot: resolved.bookingSlot,
+              sowingAllowed: false,
             }
           })
           if (typeof onChange === "function") onChange(toApiLines(nextLines))
@@ -251,12 +257,21 @@ export default function InstantPlantLineItems({
         const merged = { ...line, ...patch }
         const key = merged.plant && merged.subtype ? `${merged.plant}:${merged.subtype}` : ""
         const slots = key ? slotsByKey[key] || [] : []
+        const plantRow = plants.find((p) => String(p.value) === String(merged.plant))
+        const sowingAllowed = Boolean(plantRow?.sowingAllowed)
+        merged.sowingAllowed = sowingAllowed
         if (
           Object.prototype.hasOwnProperty.call(patch, "orderDate") ||
           patch.plant ||
           patch.subtype
         ) {
-          merged.bookingSlot = slotIdForDate(merged.orderDate, slots) || ""
+          if (sowingAllowed) {
+            merged.bookingSlot = ""
+          } else {
+            const resolved = resolveInstantBookingSlot(merged.orderDate, slots)
+            merged.orderDate = resolved.orderDate
+            merged.bookingSlot = resolved.bookingSlot
+          }
         }
         return merged
       })
@@ -423,27 +438,36 @@ export default function InstantPlantLineItems({
                       if (line.plant && line.subtype) void loadSlots(line.plant, line.subtype)
                     }}
                     onChange={(date) => {
-                      const bookingSlot = slotIdForDate(date, slots) || ""
-                      updateLine(line.localId, { orderDate: date, bookingSlot })
+                      updateLine(line.localId, { orderDate: date })
                     }}
-                    shouldDisableDate={(date) => isDateDisabled(date, slots)}
+                    shouldDisableDate={(date) => {
+                      const plantRow = plants.find((p) => String(p.value) === String(line.plant))
+                      if (plantRow?.sowingAllowed) return false
+                      return isDateDisabled(date, slots)
+                    }}
                     disabled={!line.plant || !line.subtype}
-                    renderInput={(params) => (
+                    renderInput={(params) => {
+                      const plantRow = plants.find((p) => String(p.value) === String(line.plant))
+                      const sowingAllowed = Boolean(plantRow?.sowingAllowed)
+                      return (
                       <TextField
                         {...params}
                         fullWidth
                         size="small"
                         helperText={
-                          slotsBusy
+                          sowingAllowed
+                            ? "Delivery date only. Cover is chosen from sowing, not a slot."
+                            : slotsBusy
                             ? "Loading slots…"
                             : line.bookingSlot
-                              ? "Slot matched"
+                              ? "Open slot matched"
                               : line.orderDate
-                                ? "No slot for this date"
-                                : "Pick a date in an open slot"
+                                ? "No open slot for this date. Roll lagwad onto today's window first."
+                                : "Pick a date in today's open slot"
                         }
                       />
-                    )}
+                      )
+                    }}
                   />
                 </LocalizationProvider>
                 {slotsBusy && (
@@ -496,7 +520,7 @@ export function validateInstantPlantLines(lines) {
     if (!line.plantName || !line.plantSubtype) {
       return `Line ${i + 1}: select plant and subtype`
     }
-    if (!line.bookingSlot) {
+    if (!line.sowingAllowed && !line.bookingSlot) {
       return `Line ${i + 1}: pick a delivery date that matches a booking slot`
     }
     if (!line.numberOfPlants || line.numberOfPlants < 1) {

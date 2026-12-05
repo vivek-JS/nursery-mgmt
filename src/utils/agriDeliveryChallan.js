@@ -33,7 +33,7 @@ export async function openOrGenerateAgriDeliveryChallan(orderId, options = {}) {
   const { force = false, open = true, existingUrl = "" } = options;
   const known = String(existingUrl || "").trim();
   const knownOk = isUsableAgriDeliveryChallanUrl(known);
-  if (knownOk && !force) {
+  if (knownOk) {
     if (open) window.open(known, "_blank", "noopener,noreferrer");
     return known;
   }
@@ -44,8 +44,7 @@ export async function openOrGenerateAgriDeliveryChallan(orderId, options = {}) {
 
   try {
     const instance = NetworkManager(API.INVENTORY.GENERATE_AGRI_DELIVERY_CHALLAN_PDF);
-    // Always force when stored URL was unusable (back-dated mock example.com)
-    const body = force || !knownOk ? { force: true } : {};
+    const body = force ? { force: true } : {};
     const res = await instance.request(body, [orderId]);
     const data = res?.data?.data || res?.data || {};
     const url = String(data.deliveryChallanPdfUrl || "").trim();

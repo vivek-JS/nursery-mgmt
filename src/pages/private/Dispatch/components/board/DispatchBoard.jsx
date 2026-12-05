@@ -1,11 +1,14 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { Box, IconButton, Typography } from "@mui/material";
+import { Box, Button, IconButton, Typography } from "@mui/material";
 import { Refresh } from "@mui/icons-material";
 import DispatchForm from "../../../dashboard/DispatchedForm";
 import QuickOrderDialog from "../QuickOrderDialog";
+import EditOrderModal from "../EditOrderModal";
+import SplitOrderDialog from "../SplitOrderDialog";
 import CallingListColumn from "./CallingListColumn";
 import ReadyColumn from "./ReadyColumn";
 import VehiclesColumn from "./VehiclesColumn";
+import DispatchedBoardDrawer from "./DispatchedBoardDrawer";
 import useDispatchBoardData from "./useDispatchBoardData";
 import {
   dispatchMatchesVehicle,
@@ -38,11 +41,15 @@ export default function DispatchBoard() {
     openDispatches,
     callingLoading,
     readyLoading,
+    callingHasMore,
+    readyHasMore,
+    callingLoadingMore,
+    readyLoadingMore,
+    loadMoreCalling,
+    loadMoreReady,
     markingIds,
-    savingQtyId,
     refresh,
     markReady,
-    updatePlantCount,
   } = useDispatchBoardData();
 
   const [dayKey, setDayKey] = useState("TODAY");
@@ -52,6 +59,9 @@ export default function DispatchBoard() {
   const [stagedByVehicle, setStagedByVehicle] = useState({});
   const [dispatchTarget, setDispatchTarget] = useState(null);
   const [quickTarget, setQuickTarget] = useState(null);
+  const [editTarget, setEditTarget] = useState(null);
+  const [splitOrder, setSplitOrder] = useState(null);
+  const [dispatchedOpen, setDispatchedOpen] = useState(false);
 
   const readyById = useMemo(() => {
     const map = new Map();
@@ -130,15 +140,19 @@ export default function DispatchBoard() {
   selectedIdsRef.current = selectedIds;
 
   const assignToVehicle = (ids) => {
-    const vehicleId = fleetAssignment.vehicleId;
-    if (!vehicleId) {
-      Toast.error("Select a vehicle first");
-      return false;
-    }
     const nextIds = [...new Set(ids.map(String).filter((id) => readyById.has(id)))];
     if (!nextIds.length) {
       Toast.error("Select a ready order, or drop one onto the vehicle");
       return false;
+    }
+    const vehicleId = fleetAssignment.vehicleId;
+    if (!vehicleId) {
+      setSelectedIds((prev) => {
+        const next = new Set(prev);
+        nextIds.forEach((id) => next.add(id));
+        return next;
+      });
+      return true;
     }
     const moving = new Set(nextIds);
     setStagedByVehicle((prev) => {
@@ -246,6 +260,14 @@ export default function DispatchBoard() {
         <Typography sx={{ flex: 1, color: "#475569", fontSize: "0.78rem", fontWeight: 700 }}>
           Tick ready orders first, then pick a vehicle. They move onto it.
         </Typography>
+        <Button
+          size="small"
+          variant="outlined"
+          onClick={() => setDispatchedOpen(true)}
+          sx={{ textTransform: "none", fontWeight: 800, borderRadius: 2, mr: 0.5 }}
+        >
+          Dispatched
+        </Button>
         <IconButton size="small" title="Refresh" onClick={refresh}>
           <Refresh sx={{ fontSize: 18 }} />
         </IconButton>
@@ -273,16 +295,24 @@ export default function DispatchBoard() {
           markingIds={markingIds}
           onReady={(order) => markReady([order], dayKey)}
           onReadyAll={() => markReady(callingOrders, dayKey)}
+          onEdit={(order, openDate) => setEditTarget({ order, openDate: Boolean(openDate) })}
+          onSplit={setSplitOrder}
+          hasMore={callingHasMore}
+          loadingMore={callingLoadingMore}
+          onLoadMore={loadMoreCalling}
         />
         <ReadyColumn
           orders={readyOrders}
           loading={readyLoading}
           stagedIds={stagedIds}
           selectedIds={selectedIds}
-          savingQtyId={savingQtyId}
-          onEditQty={updatePlantCount}
           onToggle={toggleReady}
           onToggleGroup={toggleReadyGroup}
+          onEdit={(order, openDate) => setEditTarget({ order, openDate: Boolean(openDate) })}
+          onSplit={setSplitOrder}
+          hasMore={readyHasMore}
+          loadingMore={readyLoadingMore}
+          onLoadMore={loadMoreReady}
         />
         <VehiclesColumn
           assignment={fleetAssignment}
@@ -308,6 +338,15 @@ export default function DispatchBoard() {
             }));
           }}
           onDispatch={openDispatchForm}
+          onInstant={() => {
+            if (!openDispatch) return;
+            const title = selectedVehicle?.number || selectedVehicle?.name || "Vehicle";
+            setQuickTarget({
+              dispatchId: String(openDispatch._id || openDispatch.id || ""),
+              label: `${title}${openDispatch.transportId ? ` · #${openDispatch.transportId}` : ""}`,
+              snapshot: openDispatch,
+            });
+          }}
           onQuickOrder={() => {
             if (!openDispatch) return;
             const title = selectedVehicle?.number || selectedVehicle?.name || "Vehicle";
@@ -330,6 +369,28 @@ export default function DispatchBoard() {
           onDispatchSuccess={() => closeDispatchForm(true)}
         />
       )}
+
+      <EditOrderModal
+        open={Boolean(editTarget)}
+        order={editTarget?.order || null}
+        openDatePicker={Boolean(editTarget?.openDate)}
+        dispatchManager
+        onClose={() => setEditTarget(null)}
+        onSuccess={() => {
+          setEditTarget(null);
+          refresh();
+        }}
+      />
+      <SplitOrderDialog
+        open={Boolean(splitOrder)}
+        order={splitOrder}
+        onClose={() => setSplitOrder(null)}
+        onSplitSuccess={() => {
+          setSplitOrder(null);
+          refresh();
+        }}
+      />
+      <DispatchedBoardDrawer open={dispatchedOpen} onClose={() => setDispatchedOpen(false)} />
 
       <QuickOrderDialog
         open={Boolean(quickTarget)}

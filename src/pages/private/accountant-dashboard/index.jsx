@@ -10,6 +10,7 @@ import {
   useHasPaymentAccess,
   useHasAgriPaymentCollectAccess,
   useIsAccountant,
+  useIsAccountantAssistant,
   useIsSuperAdmin,
   useUserData,
 } from "utils/roleUtils"
@@ -27,6 +28,8 @@ import {
 } from "features/accountant-dashboard/normalize"
 import { CentralLedgerTab } from "features/accountant-dashboard/CentralLedgerTab"
 import { MoneyLedgerAccountantTab } from "features/accountant-dashboard/MoneyLedgerAccountantTab"
+import { DriverPaymentsTab } from "features/accountant-dashboard/DriverPaymentsTab"
+import { OutstandingBalancesTab } from "features/accountant-dashboard/OutstandingBalancesTab"
 import {
   fetchCentralPartyStatement,
   fetchCentralLedgerSyncStatus,
@@ -74,6 +77,7 @@ const AccountantDashboard = () => {
   const hasAgriPaymentCollectAccess = useHasAgriPaymentCollectAccess()
   const userData = useUserData()
   const isAccountant = useIsAccountant()
+  const isAccountantAssistant = useIsAccountantAssistant()
   const isSuperAdmin = useIsSuperAdmin()
   /** Org-wide outstanding / collected totals are for super admin, not accountants. */
   const hideKpis = isAccountant && !isSuperAdmin
@@ -84,6 +88,11 @@ const AccountantDashboard = () => {
     agriOnly ? "ram-agri" : "ram-biotech"
   ))
   const [activeTab, setActiveTab] = useState("payments")
+
+  useEffect(() => {
+    if (!isAccountantAssistant) return
+    if (activeTab !== "payments" && activeTab !== "advances") setActiveTab("payments")
+  }, [isAccountantAssistant, activeTab])
 
   /** Collect: plant = accountant/super; agri = Master + accountant/super */
   const hasPaymentAccess =
@@ -879,9 +888,20 @@ const AccountantDashboard = () => {
         userInitials={initials}
         agriOnly={agriOnly}
         showPayouts={hasPaymentAccessPlant}
+        viewOnly={isAccountantAssistant}
       />
 
       <main className="px-5 py-4 space-y-4 max-w-[1600px] mx-auto w-full min-w-0 box-border">
+        {activeTab === "drivers" && <DriverPaymentsTab />}
+
+        {activeTab === "balances" && (
+          <OutstandingBalancesTab
+            selectedOrg={selectedOrg}
+            search={debouncedSearchTerm}
+            onViewLedger={(mobile, name, farmerId) => fetchLedgerForCustomer(mobile, name, farmerId)}
+          />
+        )}
+
         {activeTab === "payments" && (
           <>
             <div className="flex flex-wrap gap-3 items-end mb-2">

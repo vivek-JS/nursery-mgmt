@@ -23,12 +23,15 @@ export default function CompactPaymentRow({
   onRescanOcr,
   receiptBusy,
   ocrBusy,
+  amountLocked = false,
+  allowedModes,
 }) {
   const inputCls =
     "w-full min-w-0 rounded border border-gray-300 bg-white px-2 py-1.5 text-sm focus:border-brand-500 focus:ring-1 focus:ring-brand-500"
   const mode = draft.isWalletPayment ? "Wallet" : draft.modeOfPayment
   const isDiscount = isDiscountDraft(draft)
   const bankEnabled = !isDiscount && (mode === "Cheque" || mode === "NEFT/RTGS")
+  const modes = Array.isArray(allowedModes) && allowedModes.length ? allowedModes : PAYMENT_MODES
 
   return (
     <div className="rounded-lg border border-gray-200 bg-white p-2 shadow-sm">
@@ -115,18 +118,21 @@ export default function CompactPaymentRow({
           <input
             type="number"
             value={draft.paidAmount}
+            disabled={amountLocked}
             onChange={(e) => onChange({ paidAmount: e.target.value })}
-            className={inputCls}
+            className={`${inputCls}${amountLocked ? " bg-gray-50 text-gray-700" : ""}`}
             placeholder="0"
           />
-          {balanceDue > 0 && index === 0 && (
+          {amountLocked ? (
+            <p className="mt-0.5 text-[10px] text-gray-500">Fixed to remaining due</p>
+          ) : balanceDue > 0 && index === 0 ? (
             <button
               type="button"
               onClick={() => onChange({ paidAmount: String(balanceDue) })}
               className="mt-0.5 text-[10px] font-semibold text-amber-800 hover:underline">
               Fill due ₹{balanceDue.toLocaleString()}
             </button>
-          )}
+          ) : null}
         </Field>
         <Field label="Date" className="md:col-span-2">
           <input
@@ -148,7 +154,7 @@ export default function CompactPaymentRow({
             }
             className={inputCls}>
             <option value="">{draft.isWalletPayment ? "Wallet" : "Mode"}</option>
-            {PAYMENT_MODES.map((m) => (
+            {modes.map((m) => (
               <option key={m} value={m}>
                 {m}
               </option>

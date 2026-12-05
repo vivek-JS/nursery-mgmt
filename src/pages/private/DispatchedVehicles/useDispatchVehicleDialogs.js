@@ -101,41 +101,37 @@ export function useDispatchVehicleDialogs({ onRefresh }) {
     async (dispatch) => {
       if (dialogBusy) return;
       const merged = await fetchFresh(dispatch);
-      const incomplete = (merged.orderIds || []).filter((order) => {
-        const dispatchDetail = merged.orderDispatchDetails?.find(
-          (detail) => detail.orderId?.toString() === order._id?.toString()
-        );
-        const dispatchedQty =
-          dispatchDetail?.dispatchQuantity ||
-          (merged.plantsDetails?.reduce((sum, plant) => sum + (plant.quantity || 0), 0) /
-            Math.max(1, merged.orderIds?.length || 1)) ||
-          0;
-        const dispatchedAmount = dispatchedQty * (order.rate || 0);
-        const totalPaid = order["Paid Amt"] || 0;
-        return totalPaid < dispatchedAmount;
+      // Payments, returns, and delivery are entered inside the complete-order form.
+      const isInstant = Boolean(merged?.isInstantPickup || dispatch?.isInstantPickup);
+      setSelectedDispatch({
+        ...merged,
+        isInstantPickup: isInstant || Boolean(merged?.isInstantPickup),
       });
-      if (incomplete.length > 0) {
-        const errorMessage = incomplete
-          .map((order) => {
-            const dispatchDetail = merged.orderDispatchDetails?.find(
-              (detail) => detail.orderId?.toString() === order._id?.toString()
-            );
-            const dispatchedQty =
-              dispatchDetail?.dispatchQuantity ||
-              (merged.plantsDetails?.reduce((sum, plant) => sum + (plant.quantity || 0), 0) /
-                Math.max(1, merged.orderIds?.length || 1)) ||
-              0;
-            const dispatchedAmount = dispatchedQty * (order.rate || 0);
-            return `Order #${order.order} - ${order.farmerName}: ₹${order["Paid Amt"] || 0} paid, ₹${dispatchedAmount} required`;
-          })
-          .join("\n");
-        Toast.error(`Cannot complete — pending payments:\n${errorMessage}`);
-        return;
-      }
-      setSelectedDispatch(merged);
       setIsOrderCompleteOpen(true);
     },
     [dialogBusy, fetchFresh]
+  );
+
+  const cancelDispatch = useCallback(
+    async (dispatch) => {
+      const token = dispatch?.transportId || "this vehicle";
+      if (
+        !window.confirm(
+          `Cancel dispatch ${token}? The delivery challan will be regenerated as cancelled.`
+        )
+      ) {
+        return;
+      }
+      try {
+        const inst = NetworkManager(API.DISPATCHED.CANCEL);
+        await inst.request({}, [String(dispatch._id)]);
+        Toast.success("Dispatch cancelled. Delivery challan regenerated.");
+        void onRefresh?.();
+      } catch (err) {
+        Toast.error(err?.response?.data?.message || err?.message || "Failed to cancel dispatch");
+      }
+    },
+    [onRefresh]
   );
 
   const deleteDispatch = useCallback(
@@ -183,6 +179,7 @@ export function useDispatchVehicleDialogs({ onRefresh }) {
     openDc,
     openInvoice,
     openCompleteOrder,
+    cancelDispatch,
     deleteDispatch,
     fetchFresh,
   };

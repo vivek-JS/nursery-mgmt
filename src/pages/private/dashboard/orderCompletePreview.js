@@ -19,6 +19,7 @@ export function buildCompletePreviewDispatch(
     getExistingDamagedPlants,
     getOrderPayments,
     getPaymentDraftsForOrder,
+    returnReasons = {},
     previewFlag = true,
   }
 ) {
@@ -63,6 +64,9 @@ export function buildCompletePreviewDispatch(
 
     const bn = batchNumbers[k] != null ? String(batchNumbers[k]).trim() : ""
     const shed = batchShedByOrder[k] != null ? String(batchShedByOrder[k]).trim() : ""
+    const note = String(
+      returnReasons?.[k] ?? order?.returnReason ?? order?.details?.returnReason ?? ""
+    ).trim()
 
     return {
       ...order,
@@ -70,6 +74,7 @@ export function buildCompletePreviewDispatch(
       totalPlants,
       returnedPlants: prevRet + retAdd,
       damagedPlants: prevDmg + dmgAdd,
+      returnReason: note,
       freightCharges: farmerFreight,
       freight: freightObj,
       batchNumber: bn,

@@ -36,6 +36,7 @@ function buildDrafts(dayCards, group, defaultSowDate) {
       quantity: qty,
       packetsUsed: calcDefaultPacketsUsed(qty, cf),
       batchNumber: "",
+      sowingName: "",
     }
   }
   return drafts
@@ -136,6 +137,9 @@ export default function SubtypeDirectSowPanel({ group, sowDate: defaultSowDate, 
         packetsUsed: pktNum,
         plantReadyDays: days,
         batchNumber: String(draft.batchNumber || "").trim(),
+        ...(String(draft.sowingName || "").trim()
+          ? { sowingName: String(draft.sowingName).trim() }
+          : {}),
         shedName: "Office",
         notes: orderIds.length
           ? `Direct sow · delivery ${dayGroup.label}`

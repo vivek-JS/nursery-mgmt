@@ -2,7 +2,14 @@ import React from "react";
 import { CalendarDays } from "lucide-react";
 import { DATE_PRESETS, toYmd } from "./dispatchVehiclesUtils";
 
-export default function DispatchDateFilter({ startDate, endDate, activePreset, onPreset, onRangeChange }) {
+export default function DispatchDateFilter({
+  startDate,
+  endDate,
+  activePreset,
+  onPreset,
+  onRangeChange,
+  showAll = false,
+}) {
   return (
     <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-2 rounded-xl border border-gray-200 bg-white px-3 py-2.5 shadow-sm">
       <div className="flex items-center gap-1.5 text-xs font-bold uppercase text-gray-500 shrink-0">
@@ -10,6 +17,19 @@ export default function DispatchDateFilter({ startDate, endDate, activePreset, o
         Dispatch date
       </div>
       <div className="flex flex-wrap gap-1.5">
+        {showAll ? (
+          <button
+            type="button"
+            onClick={() => onRangeChange("", "", "all")}
+            className={`px-2.5 py-1 rounded-full text-xs font-semibold border transition ${
+              activePreset === "all"
+                ? "bg-green-600 text-white border-green-600"
+                : "bg-gray-50 text-gray-600 border-gray-200 hover:border-green-300 hover:text-green-700"
+            }`}
+          >
+            All history
+          </button>
+        ) : null}
         {DATE_PRESETS.map((preset) => (
           <button
             key={preset.id}

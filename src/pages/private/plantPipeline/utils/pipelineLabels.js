@@ -3,7 +3,7 @@ import { batchPlantSubtypeLabel } from "utils/batchPlantDisplay";
 
 export const SIZES = ["R1", "R2", "R3"];
 
-export const PLANTS_PER_BOTTLE = { R1: 10, R2: 10, R3: 9 };
+export const PLANTS_PER_BOTTLE = { R1: 10, R2: 10, R3: 10 };
 
 export function resolveBatchId(doc) {
   if (!doc) return "";

@@ -9,6 +9,7 @@ import {
   AlertCircle,
   Eye,
   FileText,
+  Ban,
   Trash2,
   Download
 } from "lucide-react"
@@ -23,8 +24,13 @@ import {
 } from "utils/dispatchPdfHelpers"
 import moment from "moment"
 import OrderCompleteDialog from "./OrderCompleteDialog"
+import InstantOrderCompleteDialog from "../DispatchedVehicles/InstantOrderCompleteDialog"
 import CompletedDeliveryViewDialog from "./CompletedDeliveryViewDialog"
-import { ensureDispatchDcNumbers } from "../DispatchedVehicles/dispatchDocumentActions"
+import {
+  ensureDispatchDcNumbers,
+  scheduleMissingOrderDcPdfs,
+  withFreshOrderPricing,
+} from "../DispatchedVehicles/dispatchDocumentActions"
 import { canShowInvoice } from "../DispatchedVehicles/dispatchVehiclesUtils"
 import { useInvoiceAadharPrompt } from "../DispatchedVehicles/useInvoiceAadharPrompt"
 import { useDuplicateInvoicePrompt } from "../DispatchedVehicles/useDuplicateInvoicePrompt"
@@ -40,7 +46,9 @@ const DispatchAccordion = ({
   onDeliveryChallan, 
   onCompleteInvoice,
   onCompleteOrder, 
+  onCancelDispatch,
   onDeleteDispatch,
+  onChangeFleet,
   expandOnMount = false,
   highlightOrderId = null,
 }) => {
@@ -53,6 +61,7 @@ const DispatchAccordion = ({
   const [completeViewOpen, setCompleteViewOpen] = useState(false)
   const [pdfBusy, setPdfBusy] = useState(false)
   const [orderDcPdfBusy, setOrderDcPdfBusy] = useState({})
+  const [dcRegenWarnId, setDcRegenWarnId] = useState("")
   const { prompt: promptInvoiceAadhar, dialog: invoiceAadharDialog } = useInvoiceAadharPrompt()
   const { prompt: promptDuplicateInvoice, dialog: duplicateInvoiceDialog } =
     useDuplicateInvoicePrompt()
@@ -307,27 +316,12 @@ const DispatchAccordion = ({
     return lines
   }
 
-  const orderHasDcNumber = (order) =>
-    Boolean(
-      String(
-        order?.officialDeliveryChallanNumber ??
-          order?.details?.officialDeliveryChallanNumber ??
-          order?.deliveryChallanInvoiceNumber ??
-          order?.details?.deliveryChallanInvoiceNumber ??
-          dcInvoiceByOrder[String(order?._id || "")] ??
-          ""
-      ).trim()
-    )
-
   const getOrderDcPdfUrl = (order) =>
     String(order?.deliveryChallanPdfUrl || order?.details?.deliveryChallanPdfUrl || "").trim()
 
-  /** Any stored URL counts as already generated — do not call generate again. */
-  const orderHasExistingDcPdf = (order) => Boolean(getOrderDcPdfUrl(order))
-
   /**
-   * Delivery Challan action: reuse existing PDF links; generate only for orders that never got a PDF.
-   * Never regenerates — use per-order Regenerate for that.
+   * Delivery Challan: ensure DC numbers → open HTML preview immediately.
+   * Per-order PDF files generate in the background (preview does not need them).
    */
   const handleDeliveryChallanClick = async () => {
     if (agriLoadBlocked || pdfBusy) return
@@ -336,89 +330,19 @@ const DispatchAccordion = ({
       await persistUnsavedManualDcNumbers()
 
       let list = relatedOrders?.length > 0 ? relatedOrders : dispatch.orderIds || []
-      const orderIds = (dispatch.orderIds || []).map((o) => o._id).filter(Boolean)
-      if (orderIds.length) {
-        try {
-          const instance = NetworkManager(API.ORDER.GET_ORDERS)
-          const response = await instance.request(
-            {},
-            { orderIds: orderIds.join(","), limit: 1000 }
-          )
-          const raw = response?.data
-          let fetched = null
-          if (raw?.data?.data && Array.isArray(raw.data.data)) fetched = raw.data.data
-          else if (raw?.data && Array.isArray(raw.data)) fetched = raw.data
-          else if (Array.isArray(raw)) fetched = raw
-          if (fetched?.length) {
-            list = fetched
-            setRelatedOrders(fetched)
-          }
-        } catch {
-          /* keep existing list */
-        }
-      }
-
-      const missing = (list || []).filter(
-        (o) => orderHasDcNumber(o) && !orderHasExistingDcPdf(o)
-      )
-
-      let generated = 0
-      let failed = 0
-      const pdfUpdates = new Map()
-      for (const order of missing) {
-        const orderId = String(order?._id || "")
-        if (!orderId) continue
-        try {
-          // force omitted → server returns existing URL if present; only creates when absent
-          const inst = NetworkManager(API.ORDER.GENERATE_DELIVERY_CHALLAN_PDF)
-          const res = await inst.request({}, [orderId])
-          const data = res?.data?.data || res?.data
-          const url = String(data?.deliveryChallanPdfUrl || "").trim()
-          if (url) {
-            generated += 1
-            pdfUpdates.set(orderId, data)
-          }
-        } catch {
-          failed += 1
-        }
-      }
-
-      if (pdfUpdates.size) {
-        list = (list || []).map((item) => {
-          const oid = String(item?._id || "")
-          const data = pdfUpdates.get(oid)
-          if (!data) return item
-          return {
-            ...item,
-            deliveryChallanPdfUrl: data.deliveryChallanPdfUrl,
-            deliveryChallanPdfGeneratedAt: data.deliveryChallanPdfGeneratedAt,
-            deliveryChallanPdfHistory: data.deliveryChallanPdfHistory,
-          }
+      const dispatchForPreview = await ensureDispatchDcNumbers(
+        await withFreshOrderPricing({
+          ...dispatch,
+          orderIds: list.length > 0 ? list : dispatch.orderIds || [],
         })
-        setRelatedOrders(list)
-      }
-
-      if (generated > 0) {
-        Toast.success(
-          failed > 0
-            ? `Generated DC PDF for ${generated} order(s); ${failed} failed`
-            : `Generated DC PDF for ${generated} order(s)`
-        )
-      } else if (missing.length === 0) {
-        // all already had PDFs — reuse links, open preview
-      } else if (failed > 0) {
-        Toast.error("Could not generate DC PDFs for orders on this dispatch")
-      }
-
-      const dispatchForPreview = await ensureDispatchDcNumbers({
-        ...dispatch,
-        orderIds: list.length > 0 ? list : dispatch.orderIds || [],
-      })
+      )
       list = Array.isArray(dispatchForPreview.orderIds)
         ? dispatchForPreview.orderIds
         : list
+      if (list.length) setRelatedOrders(list)
 
       onDeliveryChallan?.(dispatchForPreview)
+      scheduleMissingOrderDcPdfs(list)
     } catch (error) {
       Toast.error(
         error?.response?.data?.message || error?.message || "Failed to prepare delivery challan"
@@ -435,18 +359,6 @@ const DispatchAccordion = ({
   const handleOrderDcPdf = async (order, force = false) => {
     const orderId = String(order?._id || "")
     if (!orderId || orderDcPdfBusy[orderId]) return
-    const hasDc = String(
-      order?.officialDeliveryChallanNumber ??
-        order?.details?.officialDeliveryChallanNumber ??
-        order?.deliveryChallanInvoiceNumber ??
-        order?.details?.deliveryChallanInvoiceNumber ??
-        ""
-    ).trim()
-    if (!hasDc) {
-      Toast.error("Save or wait for a DC number before generating PDF")
-      return
-    }
-
     const existingUrl = getOrderDcPdfUrl(order)
     // Reuse existing link unless user explicitly regenerates
     if (existingUrl && !force) {
@@ -462,12 +374,7 @@ const DispatchAccordion = ({
       return
     }
 
-    if (force) {
-      const ok = window.confirm(
-        "Regenerate delivery challan PDF? Previous PDF will be kept in history."
-      )
-      if (!ok) return
-    }
+    if (force && existingUrl) setDcRegenWarnId("")
     const preparedTab = preparePdfTab()
     setOrderDcPdfBusy((prev) => ({ ...prev, [orderId]: true }))
     try {
@@ -480,6 +387,8 @@ const DispatchAccordion = ({
           String(item?._id || "") === orderId
             ? {
                 ...item,
+                officialDeliveryChallanNumber:
+                  data?.number || item.officialDeliveryChallanNumber,
                 deliveryChallanPdfUrl: data?.deliveryChallanPdfUrl || item.deliveryChallanPdfUrl,
                 deliveryChallanPdfGeneratedAt:
                   data?.deliveryChallanPdfGeneratedAt ?? item.deliveryChallanPdfGeneratedAt,
@@ -498,10 +407,10 @@ const DispatchAccordion = ({
           onDeliveryChallan(dispatch)
         }
       } else if (url && openDispatchPdfUrl(url, preparedTab)) {
-        Toast.success(force ? "DC PDF regenerated" : "DC PDF opened")
+        Toast.success(res?.data?.message || (force ? "New delivery challan generated." : "DC PDF opened"))
       } else {
         closePdfTab(preparedTab)
-        Toast.success(force ? "DC PDF regenerated" : "DC PDF generated")
+        Toast.success(res?.data?.message || (force ? "New delivery challan generated." : "DC PDF generated"))
       }
     } catch (error) {
       closePdfTab(preparedTab)
@@ -564,6 +473,7 @@ const DispatchAccordion = ({
   }
 
   const isDelivered = dispatch?.transportStatus === "DELIVERED"
+  const isCancelled = String(dispatch?.transportStatus || "").toUpperCase() === "CANCELLED"
   const showInvoice = canShowInvoice(dispatch)
   const dispatchName = (dispatch?.name || "").trim()
   const farmerSummaryLines = getFarmerSummaryLines()
@@ -820,7 +730,11 @@ const DispatchAccordion = ({
           <div>
             <div className="flex items-center gap-2 flex-wrap">
               <h3 className="font-semibold text-gray-900">Dispatch #{dispatch.transportId}</h3>
-              {dispatchName ? (
+              {dispatch.isInstantPickup ? (
+                <span className="px-2 py-1 rounded-full text-xs font-bold uppercase tracking-wide bg-amber-100 text-amber-800 border border-amber-200">
+                  Instant
+                </span>
+              ) : dispatchName ? (
                 <span className="px-2 py-1 rounded-full text-xs font-medium bg-green-50 text-green-700 border border-green-200">
                   {dispatchName}
                 </span>
@@ -947,7 +861,20 @@ const DispatchAccordion = ({
                     <Eye size={16} className="mr-2" />
                     View
                   </button>
+                  {typeof onChangeFleet === "function" ? (
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation()
+                        onChangeFleet(dispatch)
+                      }}
+                      className="inline-flex items-center justify-center px-4 py-2 bg-teal-50 text-teal-800 rounded-lg hover:bg-teal-100 transition-colors">
+                      <Truck size={16} className="mr-2" />
+                      Change fleet
+                    </button>
+                  ) : null}
                   
+                  {!dispatch.isInstantPickup ? (
                   <button
                     onClick={(e) => {
                       e.stopPropagation()
@@ -957,6 +884,7 @@ const DispatchAccordion = ({
                     <Download size={16} className="mr-2" />
                     Collect Slip
                   </button>
+                  ) : null}
                   
                   <button
                     onClick={(e) => {
@@ -1018,7 +946,7 @@ const DispatchAccordion = ({
                     </button>
                   ) : null}
                   
-                  {!isDelivered && (
+                  {!isDelivered && !isCancelled && (
                     <>
                       <button
                         onClick={(e) => {
@@ -1030,6 +958,15 @@ const DispatchAccordion = ({
                         Complete Order
                       </button>
                       
+                      <button
+                        onClick={(e) => {
+                          e.stopPropagation()
+                          onCancelDispatch?.(dispatch)
+                        }}
+                        className="inline-flex items-center justify-center px-4 py-2 bg-red-50 text-red-800 rounded-lg hover:bg-red-100 transition-colors">
+                        <Ban size={16} className="mr-2" />
+                        Cancel
+                      </button>
                       <button
                         onClick={(e) => {
                           e.stopPropagation()
@@ -1317,17 +1254,16 @@ const DispatchAccordion = ({
                                 : Array.isArray(order?.details?.deliveryChallanPdfHistory)
                                   ? order.details.deliveryChallanPdfHistory
                                   : []
-                              const hasDcNum = Boolean(
-                                String(
-                                  order?.officialDeliveryChallanNumber ??
-                                    order?.details?.officialDeliveryChallanNumber ??
-                                    order?.deliveryChallanInvoiceNumber ??
-                                    order?.details?.deliveryChallanInvoiceNumber ??
-                                    dcInvoiceByOrder[oid] ??
-                                    ""
-                                ).trim()
-                              )
-                              if (!hasDcNum) return null
+                              const dcLabel = String(
+                                order?.officialDeliveryChallanNumber ??
+                                  order?.details?.officialDeliveryChallanNumber ??
+                                  order?.officialNonBillableDeliveryChallanNumber ??
+                                  order?.details?.officialNonBillableDeliveryChallanNumber ??
+                                  order?.deliveryChallanInvoiceNumber ??
+                                  order?.details?.deliveryChallanInvoiceNumber ??
+                                  dcInvoiceByOrder[oid] ??
+                                  ""
+                              ).trim()
                               return (
                                 <div className="mt-2 flex flex-wrap items-center gap-1.5">
                                   {!orderDcUrl ? (
@@ -1365,14 +1301,37 @@ const DispatchAccordion = ({
                                       >
                                         Open DC
                                       </button>
-                                      <button
-                                        type="button"
-                                        disabled={Boolean(orderDcPdfBusy[oid])}
-                                        onClick={() => void handleOrderDcPdf(order, true)}
-                                        className="rounded border border-amber-300 bg-amber-50 px-2 py-1 text-[10px] font-semibold text-amber-900 hover:bg-amber-100 disabled:opacity-50"
-                                      >
-                                        {orderDcPdfBusy[oid] ? "…" : "Regenerate"}
-                                      </button>
+                                      {dcRegenWarnId === oid ? (
+                                        <span className="basis-full rounded border border-amber-300 bg-amber-50 px-2 py-1.5 text-[11px] text-amber-950">
+                                          Warning: {dcLabel || "this challan"} will be cancelled. A new number will be generated. {dcLabel || "It"} cannot be used again.
+                                          <span className="mt-1 flex gap-2">
+                                            <button
+                                              type="button"
+                                              disabled={Boolean(orderDcPdfBusy[oid])}
+                                              onClick={() => void handleOrderDcPdf(order, true)}
+                                              className="rounded bg-amber-700 px-2 py-1 text-[10px] font-semibold text-white"
+                                            >
+                                              {orderDcPdfBusy[oid] ? "…" : "Generate new DC"}
+                                            </button>
+                                            <button
+                                              type="button"
+                                              onClick={() => setDcRegenWarnId("")}
+                                              className="rounded border border-amber-300 bg-white px-2 py-1 text-[10px] font-semibold text-amber-950"
+                                            >
+                                              Keep it
+                                            </button>
+                                          </span>
+                                        </span>
+                                      ) : (
+                                        <button
+                                          type="button"
+                                          disabled={Boolean(orderDcPdfBusy[oid])}
+                                          onClick={() => setDcRegenWarnId(oid)}
+                                          className="rounded border border-amber-300 bg-amber-50 px-2 py-1 text-[10px] font-semibold text-amber-900 hover:bg-amber-100 disabled:opacity-50"
+                                        >
+                                          Regenerate
+                                        </button>
+                                      )}
                                     </>
                                   )}
                                   {hist.length > 0 ? (
@@ -1516,6 +1475,19 @@ const DispatchAccordion = ({
       )}
     </div>
 
+    {dispatch.isInstantPickup ? (
+      <InstantOrderCompleteDialog
+        open={orderCompleteOpen}
+        onClose={() => setOrderCompleteOpen(false)}
+        dispatchData={{
+          ...dispatch,
+          orderIds: orderIdsForComplete
+        }}
+        onSuccess={() => {
+          onRefresh?.()
+        }}
+      />
+    ) : (
     <OrderCompleteDialog
       open={orderCompleteOpen}
       onClose={() => setOrderCompleteOpen(false)}
@@ -1527,6 +1499,7 @@ const DispatchAccordion = ({
         onRefresh?.()
       }}
     />
+    )}
     <CompletedDeliveryViewDialog
       open={completeViewOpen}
       onClose={() => setCompleteViewOpen(false)}

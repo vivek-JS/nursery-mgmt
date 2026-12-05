@@ -97,6 +97,7 @@ export function ordersListToTable(rows) {
     "Dispatched date",
     "Manual DC number",
     "Order status",
+    "Sown",
     "Sales person",
     "Reference"
   ]
@@ -163,6 +164,7 @@ export function ordersListToTable(rows) {
       formatInDate(dispatchInfo.date),
       resolveManualDcNumber(obj),
       obj.orderStatus ?? "",
+      obj.sowingDone === true || obj.details?.sowingDone === true ? "Y" : "N",
       obj.salesPerson?.name || "",
       reference
     ]

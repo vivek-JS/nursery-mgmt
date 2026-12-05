@@ -89,10 +89,6 @@ function OrderRow({ order, onOrderUpdated }) {
   };
 
   const generatePdf = async (force = false) => {
-    if (!hasDc) {
-      Toast.error("Save a DC number first");
-      return;
-    }
     if (!hasOfficial && dcDraft.trim()) {
       try {
         await saveOrderDcNumber(oid, dcDraft);
@@ -101,15 +97,16 @@ function OrderRow({ order, onOrderUpdated }) {
         return;
       }
     }
-    if (pdfUrl && !force) {
+    if (pdfUrl) {
       window.open(pdfUrl, "_blank", "noopener,noreferrer");
       return;
     }
-    if (force && !window.confirm("Regenerate DC PDF? Previous PDF stays in history.")) return;
     setPdfBusy(true);
     try {
       const data = await generateOrderDeliveryChallanPdfClient(oid, { force });
       onOrderUpdated(oid, {
+        officialDeliveryChallanNumber:
+          data?.number || order.officialDeliveryChallanNumber,
         deliveryChallanPdfUrl: data?.deliveryChallanPdfUrl,
         deliveryChallanPdfGeneratedAt: data?.deliveryChallanPdfGeneratedAt,
         whatsappDispatchSentAt:
@@ -170,10 +167,10 @@ function OrderRow({ order, onOrderUpdated }) {
       <Button
         size="small"
         variant="contained"
-        disabled={pdfBusy || !hasDc}
-        onClick={() => void generatePdf(Boolean(pdfUrl))}
+        disabled={pdfBusy}
+        onClick={() => void generatePdf(false)}
       >
-        {pdfBusy ? "…" : pdfUrl ? "Open / regen PDF" : "Generate DC PDF"}
+        {pdfBusy ? "…" : pdfUrl ? "Open DC" : "Generate DC PDF"}
       </Button>
     </Box>
   );

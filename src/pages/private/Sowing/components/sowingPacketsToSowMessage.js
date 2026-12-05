@@ -1,7 +1,9 @@
 import { cropName, varietyName } from "../readyPlantsMessage"
-import { remainingPlantsOf, plantsPerPacket, sumRawGapFromCard } from "./sowingPackingUtils"
-
-const RANK = { late: 3, today: 2, urgent: 1, ok: 0 }
+import {
+  applyBufferToPlants,
+  remainingPlantsOf,
+  plantsPerPacket,
+} from "./sowingPackingUtils"
 
 export function urgencyOf(daysUntilSow) {
   const n = Number(daysUntilSow)
@@ -19,54 +21,45 @@ export function urgencyOf(daysUntilSow) {
   return { key: "ok", mr: `+${n} दिवस`, en: `+${n} days` }
 }
 
-export function worstUrgency(rows = []) {
-  let best = { key: "ok", mr: "", en: "" }
-  for (const row of rows) {
-    const u = urgencyOf(row?.daysUntilSow)
-    if ((RANK[u.key] || 0) > (RANK[best.key] || 0)) best = u
-  }
-  return best
+function norm(value) {
+  return String(value || "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .toLowerCase()
 }
 
-function fmt(n) {
-  return (Number(n) || 0).toLocaleString("en-IN")
+/** Extra plants to sow. Watermelon + muskmelon 12%, Papaya 15 no 40%, every other plant 15%. */
+export function sowingBufferPctOf(card) {
+  const plant = norm(card?.plantName)
+  const subtype = norm(card?.subtypeName)
+  if ((plant === "papaya" || plant === "पपई") && /^15\s*no\.?$/.test(subtype)) return 40
+  if (plant === "watermelon" || plant === "टरबूज") return 12
+  if (plant === "muskmelon" || plant === "खरबूज") return 12
+  return 15
 }
 
-function asDate(value) {
-  if (value == null || value === "") return null
-  if (typeof value === "number" && Number.isFinite(value)) {
-    const d = new Date(value)
-    return Number.isNaN(d.getTime()) ? null : d
-  }
-  const dmy = String(value).match(/^(\d{2})-(\d{2})-(\d{4})$/)
-  if (dmy) {
-    return new Date(Number(dmy[3]), Number(dmy[2]) - 1, Number(dmy[1]), 12)
-  }
-  const d = new Date(value)
-  return Number.isNaN(d.getTime()) ? null : d
+/** Overdue and today through +horizonDays. Undated orders stay in the message. */
+export function withinSowDays(row, horizonDays = 0) {
+  const n = Number(row?.daysUntilSow)
+  if (!Number.isFinite(n)) return true
+  const cap = Math.max(0, Math.min(7, Number(horizonDays) || 0))
+  return n <= cap
 }
 
-function shortDay(value) {
-  const d = asDate(value)
-  if (!d) return null
-  return d.toLocaleDateString("en-IN", { day: "2-digit", month: "short" })
+export function filterBundlesBySowDays(bundles = [], horizonDays = 0) {
+  return (bundles || []).map((bundle) => ({
+    ...bundle,
+    orders: (bundle.orders || bundle.rows || []).filter((row) =>
+      withinSowDays(row, horizonDays)
+    ),
+  }))
 }
 
-export function deliveryWindowOf(rows = []) {
-  const starts = []
-  const ends = []
-  for (const row of rows) {
-    const start = shortDay(row.slotStartDay || row.deliveryDate)
-    const end = shortDay(row.slotEndDay || row.deliveryDate || row.slotStartDay)
-    if (start) starts.push({ label: start, t: asDate(row.slotStartDay || row.deliveryDate)?.getTime() })
-    if (end) ends.push({ label: end, t: asDate(row.slotEndDay || row.deliveryDate || row.slotStartDay)?.getTime() })
-  }
-  if (!starts.length) return ""
-  starts.sort((a, b) => a.t - b.t)
-  ends.sort((a, b) => a.t - b.t)
-  const from = starts[0].label
-  const to = ends[ends.length - 1].label
-  return from === to ? from : `${from} → ${to}`
+/** Late only: "7 दिवस उशीर झाला आहे" / "7 days late". */
+export function delayTag(daysUntilSow, lang = "mr") {
+  const u = urgencyOf(daysUntilSow)
+  if (u.key !== "late") return ""
+  return lang === "en" ? u.en : u.mr
 }
 
 export function packetsToSowOf(card, rows = []) {
@@ -87,94 +80,20 @@ export function varietyKeyOf(card) {
   return `${plantKeyOf(card)}::${card?.subtypeId || card?.subtypeName || "var"}`
 }
 
-function excessPlantsOf(card, rows = []) {
-  if (Number(card?.excessPlants) > 0) return Number(card.excessPlants)
-  if (card?.isExcessiveSowing) {
-    return Math.max(0, sumRawGapFromCard(card) - rows.reduce((s, r) => s + remainingPlantsOf(r), 0))
-  }
-  const cardGap = Number(card?.totalPlantsToSowRaw) || sumRawGapFromCard(card) || 0
-  const linked = rows.reduce((s, r) => s + remainingPlantsOf(r), 0)
-  return Math.max(0, Math.round(cardGap - linked))
-}
-
 function varietyItems(card, rows, lang) {
   const variety = varietyName(card?.subtypeName, lang)
+  const pct = sowingBufferPctOf(card)
   const items = []
   for (const row of rows) {
-    const qty = remainingPlantsOf(row)
-    if (qty <= 0) continue
-    const delay = Number(row.daysUntilSow) < 0 ? urgencyOf(row.daysUntilSow) : null
+    const raw = remainingPlantsOf(row)
+    const orderLabel = row.orderNumber || ""
+    if (raw <= 0 || !orderLabel) continue
     items.push({
-      qty,
-      orderLabel: row.orderNumber || "",
-      delay: delay ? (lang === "mr" ? delay.mr : delay.en) : "",
+      qty: applyBufferToPlants(raw, pct),
+      orderLabel,
     })
   }
-  const excess = excessPlantsOf(card, rows)
-  if (excess > 0.5 && !items.some((i) => !i.orderLabel)) {
-    items.push({ qty: excess, orderLabel: "", delay: "" })
-  }
-  return { variety, items, total: items.reduce((s, i) => s + i.qty, 0) }
-}
-
-function varietyBlock(card, rows, lang) {
-  const { variety, items, total } = varietyItems(card, rows, lang)
-  if (!items.length) return ""
-  const window = deliveryWindowOf(rows)
-  const lines = [
-    `*${variety}* — *${fmt(total)}*`,
-    window ? (lang === "mr" ? `Delivery window: ${window}` : `Delivery window: ${window}`) : "",
-  ]
-  items.forEach((item, i) => {
-    const who = item.orderLabel
-      ? lang === "mr"
-        ? `ऑर्डर #${item.orderLabel}`
-        : `Order #${item.orderLabel}`
-      : lang === "mr"
-        ? "एक्सेस (ऑर्डर लिंक नाही)"
-        : "Excess (no order linked)"
-    lines.push(`${i + 1}. ${who} · ${fmt(item.qty)}`)
-    if (item.delay) lines.push(`   ${item.delay}`)
-  })
-  return lines.filter(Boolean).join("\n")
-}
-
-function cropBlock(plantName, bundles, lang) {
-  const plant = cropName(plantName, lang)
-  const sections = bundles
-    .map(({ card, rows }) => varietyBlock(card, rows || [], lang))
-    .filter(Boolean)
-  if (!sections.length) return ""
-  const allRows = bundles.flatMap((b) => b.rows || [])
-  const total = bundles.reduce((s, b) => s + varietyItems(b.card, b.rows || [], lang).total, 0)
-  const window = deliveryWindowOf(allRows)
-  const sheds = [
-    ...new Set(
-      bundles
-        .map((b) => b.card?.shedName || (b.rows || []).find((r) => r.shedName)?.shedName)
-        .filter(Boolean)
-    ),
-  ]
-  const nVar = sections.length
-  const summary =
-    lang === "mr"
-      ? `एकूण *${fmt(total)}* रोपे · ${nVar} वाण`
-      : `Total *${fmt(total)}* plants · ${nVar} ${nVar === 1 ? "variety" : "varieties"}`
-  return [
-    `*${plant}*`,
-    summary,
-    window ? `Delivery window: ${window}` : "",
-    sheds.length
-      ? lang === "mr"
-        ? `शेड: ${sheds.join(", ")}`
-        : `Shed: ${sheds.join(", ")}`
-      : "",
-    "",
-    sections.join("\n\n"),
-  ]
-    .filter((line, i, arr) => line !== "" || arr[i - 1] !== "")
-    .join("\n")
-    .trim()
+  return { variety, items, pct, total: items.reduce((s, i) => s + i.qty, 0) }
 }
 
 function groupBundles(bundles = []) {
@@ -191,14 +110,171 @@ function groupBundles(bundles = []) {
   )
 }
 
-/** Crop-wise (then variety / order) sowing-needed WhatsApp text. */
-export function buildSowNeededMessage({ bundles = [], lang = "mr" } = {}) {
-  const crops = groupBundles(bundles)
-    .map((g) => cropBlock(g.plantName, g.bundles, lang))
+/** Packets on the slip. Missing packet size counts as 1,000 plants. */
+export function sowSlipPackets(card, plants) {
+  const cf = plantsPerPacket(card)
+  const per = cf > 1 ? cf : 1000
+  const n = Math.max(0, Number(plants) || 0)
+  if (n < 1) return 1
+  return Math.max(1, Math.ceil(n / per))
+}
+
+function todaySlipDate() {
+  const parts = new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Asia/Kolkata",
+    day: "2-digit",
+    month: "2-digit",
+    year: "2-digit",
+  }).formatToParts(new Date())
+  const get = (type) => parts.find((p) => p.type === type)?.value || ""
+  return `${get("day")}/${get("month")}/${get("year")}`
+}
+
+function slipItem(index, plant, variety, plants, packets) {
+  const pkt = Number.isInteger(packets) ? String(packets) : String(packets)
+  return `${index}) ${plant} - ${Math.round(plants)} ${variety}(${pkt} pkt`
+}
+
+const MONTH_EN = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+const PLANT_SEPARATOR = "────────"
+
+function fmtNum(n) {
+  return (Number(n) || 0).toLocaleString("en-IN")
+}
+
+/** "DD-MM-YYYY" or "YYYY-MM-DD" → { d, m, t } (t = sortable timestamp). */
+function parseSlotDay(day) {
+  const text = String(day || "").trim()
+  let y
+  let m
+  let d
+  if (/^\d{4}-\d{2}-\d{2}/.test(text)) {
+    const parts = text.slice(0, 10).split("-").map(Number)
+    y = parts[0]
+    m = parts[1]
+    d = parts[2]
+  } else {
+    const parts = text.split("-").map(Number)
+    if (parts.length !== 3 || parts.some((p) => !Number.isFinite(p))) return null
+    ;[d, m, y] = parts
+  }
+  if (!(m >= 1 && m <= 12 && d >= 1 && d <= 31)) return null
+  return { d, m, t: Date.UTC(y, m - 1, d) }
+}
+
+function shortDay(p) {
+  return p ? `${String(p.d).padStart(2, "0")} ${MONTH_EN[p.m - 1]}` : ""
+}
+
+/** Stored delivery timestamps are UTC. The farmer's day is Asia/Kolkata. */
+function istDayFromValue(value) {
+  if (value == null || value === "") return null
+  const text = String(value).trim()
+  if (/^\d{2}-\d{2}-\d{4}$/.test(text)) return parseSlotDay(text)
+  const d = new Date(text)
+  if (Number.isNaN(d.getTime())) return parseSlotDay(text)
+  const parts = new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Asia/Kolkata",
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+  }).formatToParts(d)
+  const get = (type) => Number(parts.find((p) => p.type === type)?.value)
+  const day = get("day")
+  const month = get("month")
+  const year = get("year")
+  if (!(month >= 1 && month <= 12 && day >= 1 && day <= 31)) return null
+  return { d: day, m: month, t: Date.UTC(year, month - 1, day) }
+}
+
+/** One order's delivery day. Slot dates are only a fallback, never a group span. */
+export function orderDeliveryLabel(row) {
+  const delivery = istDayFromValue(row?.deliveryDate)
+  if (delivery) return shortDay(delivery)
+  const start = parseSlotDay(row?.slotStartDay)
+  const end = parseSlotDay(row?.slotEndDay) || start
+  if (!start && !end) return ""
+  const a = shortDay(start || end)
+  const b = shortDay(end || start)
+  return a === b ? a : `${a} → ${b}`
+}
+
+/** One variety: buffered qty, delivery window, and one line per order. */
+function todoVariety(bundle, lang = "mr") {
+  const card = bundle.card
+  const pct = sowingBufferPctOf(card)
+  const orders = (bundle.rows || [])
+    .map((row) => {
+      const raw = remainingPlantsOf(row)
+      if (raw <= 0 || !row.orderNumber) return null
+      return { row, qty: applyBufferToPlants(raw, pct) }
+    })
     .filter(Boolean)
-  if (!crops.length) return ""
-  const title = lang === "mr" ? "*लागवड झाली पाहिजे*" : "*Sowing needed*"
-  return [title, "", crops.join("\n\n────────\n\n")].join("\n").trim()
+  if (!orders.length) return null
+  const total = orders.reduce((s, o) => s + o.qty, 0)
+  const lines = [`*${varietyName(card.subtypeName, lang)}* — *${fmtNum(total)}* (+${pct}%)`]
+  for (const o of orders) {
+    const delay = delayTag(o.row.daysUntilSow, lang)
+    const when = orderDeliveryLabel(o.row)
+    const parts = [`#${o.row.orderNumber}`, fmtNum(o.qty)]
+    if (when) parts.push(when)
+    if (delay) parts.push(delay)
+    lines.push(parts.join(" · "))
+  }
+  return { total, rows: orders.map((o) => o.row), lines }
+}
+
+/** "*लागवड झाली पाहिजे*" — crop-wise to-do sowing plan with delivery windows. */
+export function buildTodoSection(bundles = [], lang = "mr") {
+  const plantBlocks = []
+  for (const group of groupBundles(bundles)) {
+    const varieties = group.bundles
+      .map((b) => ({ card: b.card, block: todoVariety(b, lang) }))
+      .filter((v) => v.block)
+      .sort((a, b) => String(a.card.subtypeName).localeCompare(String(b.card.subtypeName)))
+    if (!varieties.length) continue
+
+    const total = varieties.reduce((s, v) => s + v.block.total, 0)
+    const countLabel =
+      lang === "en"
+        ? `Total *${fmtNum(total)}* plants · ${varieties.length} variet${varieties.length === 1 ? "y" : "ies"}`
+        : `एकूण *${fmtNum(total)}* रोपे · ${varieties.length} वाण`
+    const header = [`*${cropName(group.plantName, lang)}*`, countLabel]
+    const varietyText = varieties.map((v) => v.block.lines.join("\n")).join("\n\n")
+    plantBlocks.push(`${header.join("\n")}\n\n${varietyText}`)
+  }
+  if (!plantBlocks.length) return ""
+  const title = lang === "en" ? "*Sowing Needed*" : "*लागवड झाली पाहिजे*"
+  return [title, "", plantBlocks.join(`\n\n${PLANT_SEPARATOR}\n\n`)].join("\n")
+}
+
+function buildExcessSection(excessItems = [], lang = "mr") {
+  const valid = (excessItems || []).filter((it) => Number(it?.packets) > 0)
+  if (!valid.length) return ""
+  const title =
+    lang === "en" ? "*Excess Sowing*" : "*अतिरिक्त लागवड (Excess Sowing)*"
+  const lines = valid.map((it) => {
+    const crop = cropName(it.plantName || "Plant", lang)
+    const variety = varietyName(it.subtypeName || "", lang)
+    const pkt = Number(it.packets)
+    return `• ${crop}${variety ? ` — ${variety}` : ""}: *${pkt} pkt*`
+  })
+  return [title, ...lines].join("\n")
+}
+
+/**
+ * To-do sowing plan sent to the sowing team ("*लागवड झाली पाहिजे*").
+ * Does NOT include post-sowing slip lines ("सोईंग झाली").
+ */
+export function buildSowNeededMessage({
+  bundles = [],
+  excessItems = [],
+  lang = "mr",
+} = {}) {
+  const todo = buildTodoSection(bundles, lang)
+  const excess = buildExcessSection(excessItems, lang)
+  const parts = [todo, excess].filter(Boolean)
+  return parts.join(`\n\n${PLANT_SEPARATOR}\n\n`).trim()
 }
 
 export function buildPacketsToSowMessage({ card, rows = [], lang = "mr" } = {}) {

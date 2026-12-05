@@ -1,32 +1,49 @@
-import React from "react"
+import React, { useEffect, useState } from "react"
 import {
   Box,
   Button,
   Checkbox,
-  Chip,
+  Collapse,
   FormControlLabel,
+  IconButton,
   Stack,
   Typography,
 } from "@mui/material"
-import { remainingPlantsOf } from "./sowingPackingUtils"
+import ExpandMoreIcon from "@mui/icons-material/ExpandMore"
+import ExpandLessIcon from "@mui/icons-material/ExpandLess"
+import { applyBufferToPlants, remainingPlantsOf } from "./sowingPackingUtils"
 import { cropName, varietyName } from "../readyPlantsMessage"
-import { plantKeyOf, urgencyOf, varietyKeyOf } from "./sowingPacketsToSowMessage"
+import {
+  delayTag,
+  orderDeliveryLabel,
+  plantKeyOf,
+  sowingBufferPctOf,
+  varietyKeyOf,
+} from "./sowingPacketsToSowMessage"
+
+function orderIdOf(row) {
+  return String(row?.orderId || row?.orderNumber || "")
+}
 
 function plantGroupsOf(bundles) {
   const map = new Map()
-  for (const b of bundles || []) {
-    if (!b?.card) continue
-    const key = plantKeyOf(b.card)
+  for (const bundle of bundles || []) {
+    if (!bundle?.card) continue
+    const key = plantKeyOf(bundle.card)
     if (!map.has(key)) {
       map.set(key, {
         key,
-        plantName: b.card.plantName || "Plant",
+        plantName: bundle.card.plantName || "Plant",
         bundles: [],
       })
     }
-    map.get(key).bundles.push(b)
+    map.get(key).bundles.push(bundle)
   }
   return [...map.values()]
+}
+
+function idsOf(rows) {
+  return (rows || []).map(orderIdOf).filter(Boolean)
 }
 
 export default function SowingPacketsWhatsAppSelect({
@@ -40,164 +57,226 @@ export default function SowingPacketsWhatsAppSelect({
   onOrders,
 }) {
   const groups = plantGroupsOf(bundles)
+  const mr = lang === "mr"
+  const [openVarieties, setOpenVarieties] = useState(() => new Set())
 
-  const setPlant = (key, on) => {
+  useEffect(() => {
+    setOpenVarieties(new Set((bundles || []).map((bundle) => varietyKeyOf(bundle.card))))
+  }, [bundles])
+
+  const toggleVarietyOpen = (varietyKey) => {
+    setOpenVarieties((prev) => {
+      const next = new Set(prev)
+      if (next.has(varietyKey)) next.delete(varietyKey)
+      else next.add(varietyKey)
+      return next
+    })
+  }
+
+  const publish = (nextP, nextV, nextO) => {
+    onPlants(nextP)
+    onVarieties(nextV)
+    onOrders(nextO)
+  }
+
+  const setPlant = (group, on) => {
     const nextP = new Set(plants)
     const nextV = new Set(varieties)
     const nextO = new Set(orders)
-    const group = groups.find((g) => g.key === key)
-    if (on) nextP.add(key)
-    else nextP.delete(key)
-    for (const b of group?.bundles || []) {
-      const vk = varietyKeyOf(b.card)
-      if (on) nextV.add(vk)
-      else nextV.delete(vk)
-      for (const row of b.orders || []) {
-        const id = String(row.orderId || row.orderNumber)
+    if (on) nextP.add(group.key)
+    else nextP.delete(group.key)
+    for (const bundle of group.bundles) {
+      const varietyKey = varietyKeyOf(bundle.card)
+      if (on) nextV.add(varietyKey)
+      else nextV.delete(varietyKey)
+      for (const id of idsOf(bundle.orders)) {
         if (on) nextO.add(id)
         else nextO.delete(id)
       }
     }
-    onPlants(nextP)
-    onVarieties(nextV)
-    onOrders(nextO)
+    publish(nextP, nextV, nextO)
   }
 
   const setVariety = (bundle, on) => {
-    const vk = varietyKeyOf(bundle.card)
-    const pk = plantKeyOf(bundle.card)
+    const varietyKey = varietyKeyOf(bundle.card)
+    const plantKey = plantKeyOf(bundle.card)
     const nextV = new Set(varieties)
     const nextO = new Set(orders)
     const nextP = new Set(plants)
-    if (on) nextV.add(vk)
-    else nextV.delete(vk)
-    for (const row of bundle.orders || []) {
-      const id = String(row.orderId || row.orderNumber)
+    if (on) nextV.add(varietyKey)
+    else nextV.delete(varietyKey)
+    for (const id of idsOf(bundle.orders)) {
       if (on) nextO.add(id)
       else nextO.delete(id)
     }
-    const siblings = groups.find((g) => g.key === pk)?.bundles || []
-    const anyOn = siblings.some((b) => nextV.has(varietyKeyOf(b.card)))
-    if (anyOn) nextP.add(pk)
-    else nextP.delete(pk)
-    onPlants(nextP)
-    onVarieties(nextV)
-    onOrders(nextO)
+    const siblings = groups.find((group) => group.key === plantKey)?.bundles || []
+    const anyOn = siblings.some((item) => nextV.has(varietyKeyOf(item.card)))
+    if (anyOn) nextP.add(plantKey)
+    else nextP.delete(plantKey)
+    publish(nextP, nextV, nextO)
   }
 
-  const toggleOrder = (id) => {
-    const next = new Set(orders)
-    if (next.has(id)) next.delete(id)
-    else next.add(id)
-    onOrders(next)
+  const toggleOrder = (bundle, id) => {
+    const nextO = new Set(orders)
+    if (nextO.has(id)) nextO.delete(id)
+    else nextO.add(id)
+    const varietyKey = varietyKeyOf(bundle.card)
+    const plantKey = plantKeyOf(bundle.card)
+    const nextV = new Set(varieties)
+    const nextP = new Set(plants)
+    const anyOrder = idsOf(bundle.orders).some((orderId) => nextO.has(orderId))
+    if (anyOrder) nextV.add(varietyKey)
+    else nextV.delete(varietyKey)
+    const siblings = groups.find((group) => group.key === plantKey)?.bundles || []
+    const anyVariety = siblings.some((item) => nextV.has(varietyKeyOf(item.card)))
+    if (anyVariety) nextP.add(plantKey)
+    else nextP.delete(plantKey)
+    publish(nextP, nextV, nextO)
   }
 
-  const allOn = groups.length > 0 && groups.every((g) => plants.has(g.key))
   const selectAll = (on) => {
     if (!on) {
-      onPlants(new Set())
-      onVarieties(new Set())
-      onOrders(new Set())
+      publish(new Set(), new Set(), new Set())
       return
     }
-    onPlants(new Set(groups.map((g) => g.key)))
-    onVarieties(
-      new Set(groups.flatMap((g) => g.bundles.map((b) => varietyKeyOf(b.card))))
-    )
-    onOrders(
-      new Set(
-        groups.flatMap((g) =>
-          g.bundles.flatMap((b) =>
-            (b.orders || []).map((o) => String(o.orderId || o.orderNumber))
-          )
-        )
-      )
+    publish(
+      new Set(groups.map((group) => group.key)),
+      new Set(groups.flatMap((group) => group.bundles.map((bundle) => varietyKeyOf(bundle.card)))),
+      new Set(groups.flatMap((group) => group.bundles.flatMap((bundle) => idsOf(bundle.orders))))
     )
   }
 
   return (
     <Box>
-      <Stack direction="row" justifyContent="space-between" alignItems="center" mb={1}>
+      <Stack direction="row" justifyContent="space-between" alignItems="center" gap={1} mb={1}>
         <Typography variant="caption" fontWeight={800} color="text.secondary">
-          {lang === "mr" ? "पीक निवडा" : "Select crops"}
+          {mr ? "निवडा" : "Select"}
         </Typography>
-        <Button
-          size="small"
-          onClick={() => selectAll(!allOn)}
-          sx={{ textTransform: "none", fontWeight: 700, minWidth: 0 }}
-        >
-          {allOn ? (lang === "mr" ? "सर्व काढा" : "Clear all") : lang === "mr" ? "सर्व निवडा" : "Select all"}
-        </Button>
+        <Stack direction="row" spacing={0.5}>
+          <Button
+            size="small"
+            variant="contained"
+            onClick={() => selectAll(true)}
+            sx={{ textTransform: "none", fontWeight: 800, bgcolor: "#15803d", "&:hover": { bgcolor: "#166534" } }}
+          >
+            {mr ? "सर्व निवडा" : "Select all"}
+          </Button>
+          <Button
+            size="small"
+            variant="outlined"
+            color="inherit"
+            onClick={() => selectAll(false)}
+            sx={{ textTransform: "none", fontWeight: 800 }}
+          >
+            {mr ? "सर्व काढा" : "Deselect all"}
+          </Button>
+        </Stack>
       </Stack>
-      <Stack direction="row" flexWrap="wrap" useFlexGap gap={0.75} mb={1.25}>
-        {groups.map((g) => (
-          <Chip
-            key={g.key}
-            clickable
-            color={plants.has(g.key) ? "success" : "default"}
-            variant={plants.has(g.key) ? "filled" : "outlined"}
-            label={`${cropName(g.plantName, lang)} · ${g.bundles.length}`}
-            onClick={() => setPlant(g.key, !plants.has(g.key))}
-            sx={{ fontWeight: 800 }}
-          />
-        ))}
-      </Stack>
-      <Box sx={{ maxHeight: 280, overflowY: "auto", pr: 0.5 }}>
-        {groups
-          .filter((g) => plants.has(g.key))
-          .map((g) => (
-            <Box key={g.key} sx={{ mb: 1.25 }}>
-              <Typography fontWeight={800} fontSize="0.9rem" color="#14532d" mb={0.25}>
-                {cropName(g.plantName, lang)}
-              </Typography>
-              {g.bundles.map((b) => {
-                const vk = varietyKeyOf(b.card)
-                const on = varieties.has(vk)
+      <Box sx={{ maxHeight: 480, overflowY: "auto", pr: 0.5 }}>
+        {groups.map((group) => {
+          const varietyStates = group.bundles.map((bundle) => {
+            const ids = idsOf(bundle.orders)
+            const picked = ids.filter((id) => orders.has(id)).length
+            return { picked, total: ids.length }
+          })
+          const pickedVarieties = varietyStates.filter((state) => state.picked > 0).length
+          const allPlant =
+            group.bundles.length > 0 &&
+            varietyStates.every((state) => state.total === 0 || state.picked === state.total)
+          const somePlant = pickedVarieties > 0 && !allPlant
+          return (
+            <Box key={group.key} sx={{ mb: 1.25 }}>
+              <FormControlLabel
+                control={
+                  <Checkbox
+                    size="small"
+                    checked={allPlant}
+                    indeterminate={somePlant}
+                    onChange={() => setPlant(group, !allPlant)}
+                  />
+                }
+                label={
+                  <Typography fontWeight={800} fontSize="0.9rem" color="#14532d">
+                    {cropName(group.plantName, lang)}
+                  </Typography>
+                }
+              />
+              {group.bundles.map((bundle) => {
+                const varietyKey = varietyKeyOf(bundle.card)
+                const ids = idsOf(bundle.orders)
+                const picked = ids.filter((id) => orders.has(id)).length
+                const allVariety = ids.length === 0 ? varieties.has(varietyKey) : picked === ids.length
+                const someVariety = picked > 0 && picked < ids.length
+                const open = openVarieties.has(varietyKey)
+                const pct = sowingBufferPctOf(bundle.card)
+                const varietyPlants = ids.reduce((sum, id) => {
+                  const row = (bundle.orders || []).find((item) => orderIdOf(item) === id)
+                  return sum + applyBufferToPlants(remainingPlantsOf(row), pct)
+                }, 0)
                 return (
-                  <Box key={vk} sx={{ pl: 0.5, mb: 0.5 }}>
-                    <FormControlLabel
-                      control={
-                        <Checkbox size="small" checked={on} onChange={() => setVariety(b, !on)} />
-                      }
-                      label={
-                        <Typography variant="body2" fontWeight={700}>
-                          {varietyName(b.card.subtypeName, lang)}
-                          <Typography component="span" variant="caption" color="text.secondary">
-                            {` · ${(b.orders || []).length} orders`}
+                  <Box key={varietyKey} sx={{ pl: 2 }}>
+                    <Stack direction="row" alignItems="center" spacing={0}>
+                      <FormControlLabel
+                        sx={{ mr: 0, flex: 1, minWidth: 0 }}
+                        control={
+                          <Checkbox
+                            size="small"
+                            checked={allVariety}
+                            indeterminate={someVariety}
+                            onChange={() => setVariety(bundle, !allVariety)}
+                          />
+                        }
+                        label={
+                          <Typography variant="body2" fontWeight={700} noWrap>
+                            {varietyName(bundle.card.subtypeName, lang)}
+                            <Typography component="span" variant="caption" color="text.secondary">
+                              {` · ${ids.length} · +${pct}% · ${varietyPlants.toLocaleString("en-IN")}`}
+                            </Typography>
                           </Typography>
-                        </Typography>
-                      }
-                    />
-                    {on
-                      ? (b.orders || []).map((o) => {
-                          const id = String(o.orderId || o.orderNumber)
-                          const u = urgencyOf(o.daysUntilSow)
-                          return (
-                            <FormControlLabel
-                              key={id}
-                              sx={{ ml: 2.5, display: "flex" }}
-                              control={
-                                <Checkbox
-                                  size="small"
-                                  checked={orders.has(id)}
-                                  onChange={() => toggleOrder(id)}
-                                />
-                              }
-                              label={
-                                <Typography variant="body2">
-                                  #{o.orderNumber} · {remainingPlantsOf(o).toLocaleString("en-IN")}
-                                  {u[lang] ? ` · ${u[lang]}` : ""}
-                                </Typography>
-                              }
-                            />
-                          )
-                        })
-                      : null}
+                        }
+                      />
+                      <IconButton
+                        size="small"
+                        aria-label={open ? "Collapse variety" : "Expand variety"}
+                        onClick={() => toggleVarietyOpen(varietyKey)}
+                      >
+                        {open ? <ExpandLessIcon fontSize="small" /> : <ExpandMoreIcon fontSize="small" />}
+                      </IconButton>
+                    </Stack>
+                    <Collapse in={open} unmountOnExit>
+                      {ids.map((id) => {
+                        const row = (bundle.orders || []).find((item) => orderIdOf(item) === id)
+                        const tag = delayTag(row?.daysUntilSow, lang)
+                        const when = orderDeliveryLabel(row)
+                        const qty = applyBufferToPlants(remainingPlantsOf(row), pct)
+                        return (
+                          <FormControlLabel
+                            key={id}
+                            sx={{ ml: 2.5, display: "flex" }}
+                            control={
+                              <Checkbox
+                                size="small"
+                                checked={orders.has(id)}
+                                onChange={() => toggleOrder(bundle, id)}
+                              />
+                            }
+                            label={
+                              <Typography variant="body2">
+                                #{row?.orderNumber} · {qty.toLocaleString("en-IN")}
+                                {when ? ` · ${when}` : ""}
+                                {tag ? ` · ${tag}` : ""}
+                              </Typography>
+                            }
+                          />
+                        )
+                      })}
+                    </Collapse>
                   </Box>
                 )
               })}
             </Box>
-          ))}
+          )
+        })}
       </Box>
     </Box>
   )

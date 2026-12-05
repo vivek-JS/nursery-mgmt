@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { Box, Button, Checkbox, CircularProgress, IconButton, Popover, TextField, ToggleButton, ToggleButtonGroup, Typography } from "@mui/material";
+import { Box, Button, Checkbox, CircularProgress, IconButton, TextField, ToggleButton, ToggleButtonGroup, Typography } from "@mui/material";
 import { Edit, Search } from "@mui/icons-material";
 import { DayChip, OrderMeta, orderRowSx } from "./boardOrderBits";
 import {
@@ -15,6 +15,7 @@ import {
   orderTaluka,
   orderVariety,
   orderVillage,
+  canSplitBoardOrder,
 } from "./orderBoardUtils";
 
 const DOTS = ["#ef4444", "#22c55e", "#8b5cf6", "#f59e0b", "#0ea5e9", "#ec4899"];
@@ -33,14 +34,11 @@ function pickCalendarDay(ymd) {
   return ymd;
 }
 
-export default function ReadyColumn({ orders, loading, stagedIds, selectedIds, onToggle, onToggleGroup, onEditQty, savingQtyId }) {
+export default function ReadyColumn({ orders, loading, stagedIds, selectedIds, onToggle, onToggleGroup, onEdit, onSplit, hasMore, loadingMore, onLoadMore }) {
   const [query, setQuery] = useState("");
   const [dayPick, setDayPick] = useState("");
   const [sortDir, setSortDir] = useState("asc");
   const [village, setVillage] = useState("all");
-  const [editAnchor, setEditAnchor] = useState(null);
-  const [editOrder, setEditOrder] = useState(null);
-  const [editQty, setEditQty] = useState("");
 
   const available = useMemo(
     () => orders.filter((order) => !stagedIds.has(orderMongoId(order))),
@@ -68,18 +66,29 @@ export default function ReadyColumn({ orders, loading, stagedIds, selectedIds, o
   }, [available, query, village, dayPick]);
 
   const groups = useMemo(() => {
+    const rank = { TODAY: 0, TOMORROW: 1, DAY_AFTER: 2 };
     const map = new Map();
     filtered.forEach((order) => {
-      const name = orderVillage(order);
-      if (!map.has(name)) map.set(name, []);
-      map.get(name).push(order);
+      const bucket = orderDayBucket(order) || "other";
+      const label = orderDayLabel(order) || "Date";
+      if (!map.has(bucket)) map.set(bucket, { key: bucket, name: label, orders: [] });
+      map.get(bucket).orders.push(order);
     });
     const dir = sortDir === "asc" ? 1 : -1;
-    return [...map.entries()]
-      .sort((a, b) => a[0].localeCompare(b[0]) * dir)
-      .map(([name, list]) => ({
-        name,
-        orders: [...list].sort((a, b) => orderFarmerName(a).localeCompare(orderFarmerName(b)) * dir),
+    return [...map.values()]
+      .sort((a, b) => {
+        const ar = rank[a.key] ?? 10;
+        const br = rank[b.key] ?? 10;
+        if (ar !== br) return ar - br;
+        return a.key.localeCompare(b.key);
+      })
+      .map((group) => ({
+        ...group,
+        orders: [...group.orders].sort(
+          (a, b) =>
+            orderVillage(a).localeCompare(orderVillage(b)) * dir ||
+            orderFarmerName(a).localeCompare(orderFarmerName(b)) * dir
+        ),
       }));
   }, [filtered, sortDir]);
 
@@ -89,22 +98,6 @@ export default function ReadyColumn({ orders, loading, stagedIds, selectedIds, o
 
   const namedDay = NAMED_DAYS.has(dayPick);
   const customDate = dayPick && !namedDay ? dayPick : "";
-
-  const openEdit = (event, order) => {
-    event.stopPropagation();
-    setEditAnchor(event.currentTarget);
-    setEditOrder(order);
-    setEditQty(String(orderPlantCount(order)));
-  };
-
-  const saveEdit = async () => {
-    if (!editOrder) return;
-    const ok = await onEditQty(editOrder, editQty);
-    if (ok) {
-      setEditAnchor(null);
-      setEditOrder(null);
-    }
-  };
 
   return (
     <Box
@@ -140,13 +133,27 @@ export default function ReadyColumn({ orders, loading, stagedIds, selectedIds, o
             {available.length}
           </Box>
         </Box>
-        <Box sx={{ display: "flex", gap: 0.45, flexWrap: "nowrap", overflowX: "auto", mb: 0.7, pb: 0.15 }}>
-          <VillageChip label={`All ${available.length}`} active={village === "all"} onClick={() => setVillage("all")} />
-          {villageCounts.map(([name, count], index) => (
+        <Box
+          sx={{
+            display: "flex",
+            flexWrap: "wrap",
+            alignContent: "flex-start",
+            gap: 0.6,
+            maxHeight: 132,
+            overflowY: "auto",
+            overflowX: "hidden",
+            mb: 0.75,
+            pr: 0.25,
+            "&::-webkit-scrollbar": { width: 6 },
+            "&::-webkit-scrollbar-thumb": { bgcolor: "#94a3b8", borderRadius: 99 },
+          }}
+        >
+          <VillageChip name="All" count={available.length} active={village === "all"} onClick={() => setVillage("all")} />
+          {villageCounts.map(([name, count]) => (
             <VillageChip
               key={name}
-              label={`${name} ${count}`}
-              dot={DOTS[index % DOTS.length]}
+              name={name}
+              count={count}
               active={village === name}
               onClick={() => setVillage(name)}
             />
@@ -195,7 +202,14 @@ export default function ReadyColumn({ orders, loading, stagedIds, selectedIds, o
           />
         </Box>
       </Box>
-      <Box sx={{ flex: { xs: "1 1 auto", lg: "1 1 0" }, minHeight: { xs: 220, lg: 0 }, overflowY: "auto", px: 1, pb: 1 }}>
+      <Box
+        onScroll={(event) => {
+          if (!hasMore || loadingMore) return;
+          const el = event.currentTarget;
+          if (el.scrollHeight - el.scrollTop - el.clientHeight < 96) onLoadMore?.();
+        }}
+        sx={{ flex: { xs: "1 1 auto", lg: "1 1 0" }, minHeight: { xs: 220, lg: 0 }, overflowY: "auto", px: 1, pb: 1 }}
+      >
         {loading && !orders.length ? (
           <Box sx={{ display: "flex", justifyContent: "center", py: 4 }}>
             <CircularProgress size={22} />
@@ -214,7 +228,7 @@ export default function ReadyColumn({ orders, loading, stagedIds, selectedIds, o
             const allSelected = ids.length > 0 && ids.every((id) => selectedIds.has(id));
             const plants = group.orders.reduce((sum, order) => sum + orderPlantCount(order), 0);
             return (
-              <Box key={group.name} sx={{ mb: 0.9 }}>
+              <Box key={group.key} sx={{ mb: 0.9 }}>
                 <Box sx={{ display: "flex", alignItems: "center", gap: 0.6, mb: 0.25, px: 0.15 }}>
                   <Box sx={{ width: 7, height: 7, borderRadius: "50%", bgcolor: DOTS[index % DOTS.length], flexShrink: 0 }} />
                   <Typography sx={{ fontWeight: 800, fontSize: "0.78rem", color: "#0f172a", flex: 1 }} noWrap>
@@ -267,10 +281,40 @@ export default function ReadyColumn({ orders, loading, stagedIds, selectedIds, o
                           phone={orderPhone(order)}
                         />
                       </Box>
-                      <DayChip label={orderDayLabel(order)} />
-                      <IconButton size="small" title="Edit plant count" onClick={(event) => openEdit(event, order)} sx={{ p: 0.35 }}>
+                      <DayChip
+                        label={orderDayLabel(order)}
+                        title="Change delivery date"
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          onEdit(order, true);
+                        }}
+                      />
+                      <IconButton
+                        size="small"
+                        title="Edit quantity and delivery date"
+                        onMouseDown={(event) => event.stopPropagation()}
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          onEdit(order, false);
+                        }}
+                        sx={{ p: 0.35 }}
+                      >
                         <Edit sx={{ fontSize: 14, color: "#64748b" }} />
                       </IconButton>
+                      {canSplitBoardOrder(order) ? (
+                        <Button
+                          size="small"
+                          variant="outlined"
+                          onMouseDown={(event) => event.stopPropagation()}
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            onSplit?.(order);
+                          }}
+                          sx={{ textTransform: "none", fontWeight: 800, fontSize: "0.68rem", minWidth: 44, px: 0.7, py: 0.15 }}
+                        >
+                          Split
+                        </Button>
+                      ) : null}
                     </Box>
                   );
                 })}
@@ -278,59 +322,59 @@ export default function ReadyColumn({ orders, loading, stagedIds, selectedIds, o
             );
           })
         )}
+        {loadingMore ? (
+          <Box sx={{ display: "flex", justifyContent: "center", py: 1 }}>
+            <CircularProgress size={16} />
+          </Box>
+        ) : null}
       </Box>
-      <Popover
-        open={Boolean(editAnchor)}
-        anchorEl={editAnchor}
-        onClose={() => setEditAnchor(null)}
-        anchorOrigin={{ vertical: "bottom", horizontal: "right" }}
-      >
-        <Box sx={{ p: 1.25, width: 200 }}>
-          <Typography sx={{ fontWeight: 800, fontSize: "0.8rem", mb: 1 }}>Plant count</Typography>
-          <TextField
-            size="small"
-            type="number"
-            fullWidth
-            value={editQty}
-            onChange={(event) => setEditQty(event.target.value)}
-            inputProps={{ min: 1 }}
-          />
-          <Button
-            fullWidth
-            variant="contained"
-            sx={{ mt: 1, textTransform: "none", fontWeight: 800 }}
-            disabled={savingQtyId === orderMongoId(editOrder)}
-            onClick={saveEdit}
-          >
-            {savingQtyId === orderMongoId(editOrder) ? "Saving…" : "Save"}
-          </Button>
-        </Box>
-      </Popover>
     </Box>
   );
 }
 
-function VillageChip({ label, active, onClick, dot }) {
+function VillageChip({ name, count, active, onClick }) {
   return (
     <Button
       size="small"
+      title={name}
       onClick={onClick}
       sx={{
+        flex: "0 0 auto",
         textTransform: "none",
-        fontWeight: 800,
-        fontSize: "0.68rem",
+        fontWeight: 700,
+        fontSize: "0.72rem",
+        lineHeight: 1.2,
         borderRadius: 99,
-        minWidth: 0,
-        px: 0.85,
-        py: 0.1,
-        color: active ? "#1d4ed8" : "#475569",
-        bgcolor: active ? "#dbeafe" : "#f8fafc",
+        whiteSpace: "nowrap",
+        minWidth: "auto",
+        px: 1,
+        py: 0.35,
+        gap: 0.55,
+        color: active ? "#1d4ed8" : "#334155",
+        bgcolor: active ? "#dbeafe" : "#fff",
         border: "1px solid",
         borderColor: active ? "#93c5fd" : "#e2e8f0",
+        "&:hover": { bgcolor: active ? "#dbeafe" : "#f8fafc", borderColor: "#93c5fd" },
       }}
     >
-      {dot ? <Box component="span" sx={{ width: 6, height: 6, borderRadius: "50%", bgcolor: dot, mr: 0.5 }} /> : null}
-      {label}
+      {name}
+      <Box
+        component="span"
+        sx={{
+          minWidth: 18,
+          height: 18,
+          px: 0.45,
+          borderRadius: 99,
+          bgcolor: active ? "#2563eb" : "#f1f5f9",
+          color: active ? "#fff" : "#475569",
+          fontSize: "0.62rem",
+          fontWeight: 800,
+          display: "inline-grid",
+          placeItems: "center",
+        }}
+      >
+        {count}
+      </Box>
     </Button>
   );
 }

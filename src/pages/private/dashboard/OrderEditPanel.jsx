@@ -579,7 +579,7 @@ const OrderEditPanel = ({
                 subtitle="Enter +500 or -300 — base quantity stays on the order until you save">
                 {!canEditOrderPlantQuantity(selectedOrder?.orderStatus) ? (
                   <Alert severity="info">
-                    Quantity is locked after Ready for dispatch or on completed/cancelled orders.
+                    Quantity is locked on completed or cancelled orders.
                   </Alert>
                 ) : (
                   <>

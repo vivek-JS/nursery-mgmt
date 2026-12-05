@@ -100,6 +100,14 @@ function isSelectionLocked(o) {
   return Boolean(o?.alreadyRequested || raisingRowStatus(o)?.key === "empty")
 }
 
+function sowingNow(o) {
+  return Boolean(
+    o?.existingRequestSowingInProgress ||
+      String(o?.existingRequestStatus || "").toLowerCase() === "issued" ||
+      o?.statusLabel === "In progress"
+  )
+}
+
 function bookingDateRaw(o) {
   return o?.bookingDate ?? o?.orderBookingDate ?? o?.createdAt ?? null
 }
@@ -234,7 +242,8 @@ export default function OrderWiseDrawer({
   }, [open, card, raisingOnly, sowHorizonDays, reloadKey])
 
   const openRows = rows.filter((o) => !isSelectionLocked(o))
-  const requestedRows = rows.filter((o) => o.alreadyRequested)
+  const inProgressRows = rows.filter((o) => o.alreadyRequested && sowingNow(o))
+  const requestedRows = rows.filter((o) => o.alreadyRequested && !sowingNow(o))
   const toRequestRows = rows.filter((o) => !o.alreadyRequested)
   const visibleRaisingInHand = rows.reduce(
     (sum, row) => sum + (Number(row.raisingInHandPackets) || 0),
@@ -362,6 +371,9 @@ export default function OrderWiseDrawer({
               {bufferedRemaining > selectedRemaining
                 ? ` · request with buffer ${fmtQty(bufferedRemaining)}`
                 : ""}
+              {inProgressRows.length
+                ? ` · ${inProgressRows.length} in progress`
+                : ""}
               {requestedRows.length
                 ? ` · ${requestedRows.length} already requested`
                 : ""}
@@ -382,19 +394,27 @@ export default function OrderWiseDrawer({
           </Typography>
         ) : (
           <Stack spacing={1.25} sx={{ flex: 1, overflow: "auto", pb: 2 }}>
-            {requestedRows.length > 0 && (
-              <Typography variant="caption" fontWeight={800} color="#0f766e" sx={{ letterSpacing: 0.4 }}>
-                REQUESTED · {requestedRows.length}
+            {inProgressRows.length > 0 && (
+              <Typography variant="caption" fontWeight={800} color="#1d4ed8" sx={{ letterSpacing: 0.4 }}>
+                IN PROGRESS · {inProgressRows.length}
               </Typography>
             )}
-            {[...requestedRows, ...toRequestRows].map((o, idx) => {
+            {[...inProgressRows, ...requestedRows, ...toRequestRows].map((o, idx) => {
               const id = String(o.orderId)
               const raisingStatus = raisingRowStatus(o)
               const locked = isSelectionLocked(o)
+              const inProgress = sowingNow(o)
+              const showRequestedHeader = requestedRows.length > 0 && idx === inProgressRows.length
               const showOpenHeader =
-                requestedRows.length > 0 && idx === requestedRows.length
+                (inProgressRows.length > 0 || requestedRows.length > 0) &&
+                idx === inProgressRows.length + requestedRows.length
               return (
                 <React.Fragment key={id}>
+                  {showRequestedHeader ? (
+                    <Typography variant="caption" fontWeight={800} color="#0f766e" sx={{ letterSpacing: 0.4, pt: 0.5 }}>
+                      REQUESTED · {requestedRows.length}
+                    </Typography>
+                  ) : null}
                   {showOpenHeader ? (
                     <Typography variant="caption" fontWeight={800} color="text.secondary" sx={{ letterSpacing: 0.4, pt: 0.5 }}>
                       TO REQUEST · {toRequestRows.length}
@@ -518,12 +538,16 @@ export default function OrderWiseDrawer({
                         {o.alreadyRequested && (
                           <Chip
                             size="small"
-                            label={`Requested · ${o.existingRequestNumber || "—"}`}
+                            label={
+                              inProgress
+                                ? `In progress · ${o.existingRequestNumber || "—"}`
+                                : `Requested · ${o.existingRequestNumber || "—"}`
+                            }
                             sx={{
                               height: 22,
                               fontWeight: 800,
-                              bgcolor: "#99f6e4",
-                              color: "#115e59",
+                              bgcolor: inProgress ? "#dbeafe" : "#99f6e4",
+                              color: inProgress ? "#1d4ed8" : "#115e59",
                             }}
                           />
                         )}

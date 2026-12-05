@@ -81,6 +81,14 @@ export const useIsAccountant = () => {
   return jobTitle === "ACCOUNTANT" || userRole === "ACCOUNTANT"
 }
 
+/** View orders, add pending payments, and a read-only accounting dashboard. */
+export const useIsAccountantAssistant = () => {
+  const userData = useUserData()
+  const jobTitle = userData?.jobTitle
+  const userRole = userData?.role
+  return jobTitle === "ACCOUNTANT_ASSISTANT" || userRole === "ACCOUNTANT_ASSISTANT"
+}
+
 /**
  * Check if user is office admin
  * Prioritizes jobTitle over role
@@ -224,10 +232,12 @@ export const useHasPaymentsAccess = () => {
   const userRole = userData?.role
   // Prioritize jobTitle for all checks
   const isAccountant = jobTitle === "ACCOUNTANT" || userRole === "ACCOUNTANT"
+  const isAccountantAssistant =
+    jobTitle === "ACCOUNTANT_ASSISTANT" || userRole === "ACCOUNTANT_ASSISTANT"
   const isSuperAdmin = jobTitle === "SUPER_ADMIN" || jobTitle === "SUPERADMIN" || userRole === "SUPER_ADMIN" || userRole === "SUPERADMIN"
   // Ram Agri Master: Accounting Dashboard (Ram Agri org only — enforced in page)
   const isRamAgriMaster = jobTitle === "RAM_AGRI_MASTER" || userRole === "RAM_AGRI_MASTER"
-  return isAccountant || isSuperAdmin || isRamAgriMaster
+  return isAccountant || isAccountantAssistant || isSuperAdmin || isRamAgriMaster
 }
 
 /**

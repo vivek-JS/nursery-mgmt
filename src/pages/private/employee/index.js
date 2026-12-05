@@ -50,6 +50,7 @@ const EmployeeManagement = () => {
     "DEALER",
     "OFFICE_ADMIN",
     "ACCOUNTANT",
+    "ACCOUNTANT_ASSISTANT",
     "CASHIER",
     "DISPATCH_MANAGER",
     "DISPATCH",

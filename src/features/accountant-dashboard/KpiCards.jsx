@@ -1,6 +1,7 @@
 import React from "react"
 import { IndianRupee, CheckCircle, Layers, Bell } from "lucide-react"
 import { cn } from "lib/cn"
+import { useIsSuperAdmin } from "utils/roleUtils"
 
 const fmt = (n) =>
   n >= 10000000
@@ -10,15 +11,16 @@ const fmt = (n) =>
       : `₹${n.toLocaleString("en-IN")}`
 
 export function KpiCards({ orderPayments, bulkPayments, totals }) {
+  const isSuperAdmin = useIsSuperAdmin()
   const pendingCount =
     totals?.pendingCount != null
       ? Number(totals.pendingCount) || 0
-      : orderPayments.filter((p) => p.orderPaymentStatus === "PENDING").length +
+      : orderPayments.filter((p) => p.orderPaymentStatus === "PENDING" || p.orderPaymentStatus === "BANK_VERIFIED").length +
         bulkPayments.filter((b) => b.paymentStatus === "PENDING").length
   const collectedCount =
     totals?.collectedCount != null
       ? Number(totals.collectedCount) || 0
-      : orderPayments.filter((p) => p.orderPaymentStatus === "COLLECTED" || p.orderPaymentStatus === "BANK_VERIFIED").length +
+      : orderPayments.filter((p) => p.orderPaymentStatus === "COLLECTED").length +
         bulkPayments.filter((b) => b.paymentStatus === "ACCEPTED").length
   const rejectedCount =
     totals?.rejectedCount != null
@@ -65,15 +67,17 @@ export function KpiCards({ orderPayments, bulkPayments, totals }) {
           delay="stagger-1"
         />
 
-        <StatCell
-          icon={<CheckCircle className="w-4 h-4" />}
-          iconBg="bg-status-collected-bg"
-          iconColor="text-status-collected"
-          label="Collected"
-          value={fmt(totalCollected)}
-          valueColor="text-status-collected"
-          delay="stagger-2"
-        />
+        {isSuperAdmin ? (
+          <StatCell
+            icon={<CheckCircle className="w-4 h-4" />}
+            iconBg="bg-status-collected-bg"
+            iconColor="text-status-collected"
+            label="Collected"
+            value={fmt(totalCollected)}
+            valueColor="text-status-collected"
+            delay="stagger-2"
+          />
+        ) : null}
 
         <StatCell
           icon={<Layers className="w-4 h-4" />}

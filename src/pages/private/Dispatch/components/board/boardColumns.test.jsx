@@ -70,8 +70,12 @@ test("calling rows show variety, count, highlighted place, and Aaj without the d
   expect(screen.getByText("Raver → Abit Khind")).toBeInTheDocument();
   expect(screen.getByRole("link", { name: /98765 43210/ })).toBeInTheDocument();
   expect(screen.queryByText(moment().format("DD/MM"))).not.toBeInTheDocument();
-  expect(screen.getByRole("button", { name: /Plant, variety, taluka, village/ })).toBeInTheDocument();
-  expect(screen.queryByPlaceholderText("Plant")).not.toBeInTheDocument();
+  expect(screen.getByPlaceholderText("Plant")).toBeInTheDocument();
+  expect(screen.getByPlaceholderText("Variety")).toBeInTheDocument();
+  expect(screen.getByPlaceholderText("District")).toBeInTheDocument();
+  expect(screen.getByPlaceholderText("Village")).toBeInTheDocument();
+  expect(screen.getByLabelText("From")).toBeInTheDocument();
+  expect(screen.getByLabelText("To")).toBeInTheDocument();
 
   fireEvent.click(screen.getByRole("button", { name: "Ready" }));
   expect(onReady).toHaveBeenCalledTimes(1);
@@ -94,14 +98,14 @@ test("selecting a ready order moves it, and Aaj stays a word while other dates s
 
   expect(screen.getByText("Grand Naine")).toBeInTheDocument();
   expect(screen.getByText("Raver → Abit Khind")).toBeInTheDocument();
-  expect(screen.getByText("05/01")).toBeInTheDocument();
+  expect(screen.getAllByText("05/01").length).toBeGreaterThan(0);
   expect(screen.queryByText(moment().format("DD/MM"))).not.toBeInTheDocument();
 
   fireEvent.click(screen.getAllByRole("checkbox")[0]);
   expect(onToggle).toHaveBeenCalledWith("a1");
 
-  fireEvent.click(screen.getByRole("button", { name: "Select all" }));
-  expect(onToggleGroup).toHaveBeenCalledWith(["a1", "b2"], true);
+  fireEvent.click(screen.getAllByRole("button", { name: "Select all" })[0]);
+  expect(onToggleGroup).toHaveBeenCalledWith(["a1"], true);
 
   rerender(<ReadyColumn {...columnProps} stagedIds={new Set(["a1"])} />);
   expect(screen.queryByText("Kiran chaudhari")).not.toBeInTheDocument();

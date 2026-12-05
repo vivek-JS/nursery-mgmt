@@ -38,7 +38,8 @@ import { NetworkManager, API } from "network/core";
 import moment from "moment";
 import { format } from "date-fns";
 import { Toast } from "helpers/toasts/toastHelper";
-import { Link as RouterLink, useNavigate } from "react-router-dom";
+import { useNavigate } from "react-router-dom";
+import SowingViewToggle from "./components/SowingViewToggle";
 
 const OldSowingGapAnalysis = () => {
   const navigate = useNavigate();
@@ -2106,16 +2107,8 @@ const OldSowingGapAnalysis = () => {
             Sowing Gap Analysis
           </Typography>
         </Box>
-        <Box display="flex" gap={1}>
-          <Button
-            variant="outlined"
-            size="small"
-            component={RouterLink}
-            to="/u/sowing-gap-analysis"
-            sx={{ textTransform: "none", fontWeight: 600 }}
-          >
-            New inventory requests
-          </Button>
+        <Box display="flex" gap={1} alignItems="center">
+          <SowingViewToggle value="old" />
           <Button
             variant="contained"
             color="success"

@@ -22,21 +22,36 @@ function mockWindows(freeByWindow) {
   return request
 }
 
-test("fallback stays at ±5 days when that covers the order", async () => {
-  const request = mockWindows({ 5: 12000, 15: 40000 })
-  const res = await fetchExcessWithFallback({ plantId: "p", subtypeId: "s", deliveryDate: "2026-11-10", need: 10000 })
-  expect(res).toMatchObject({ windowDays: 5, widened: false, nearFree: 12000 })
+test("papaya excess uses ±40 days in one request", async () => {
+  const request = mockWindows({ 40: 8000 })
+  const res = await fetchExcessWithFallback({
+    plantId: "p",
+    subtypeId: "s",
+    deliveryDate: "2026-11-10",
+    need: 10000,
+    plantName: "Papaya",
+  })
+  expect(res).toMatchObject({ windowDays: 40, widened: false, nearFree: 8000 })
   expect(request).toHaveBeenCalledTimes(1)
+  expect(request.mock.calls[0][1]).toMatchObject({ windowDays: 40 })
 })
 
-test("fallback widens to ±15 days when ±5 is not enough", async () => {
-  mockWindows({ 5: 3000, 15: 40000 })
+test("fallback stays at −12/+3 days when that covers the order", async () => {
+  const request = mockWindows({ 3: 12000, 15: 40000 })
   const res = await fetchExcessWithFallback({ plantId: "p", subtypeId: "s", deliveryDate: "2026-11-10", need: 10000 })
-  expect(res).toMatchObject({ windowDays: 15, widened: true, nearFree: 3000 })
+  expect(res).toMatchObject({ windowDays: 3, pastWindowDays: 12, widened: false, nearFree: 12000 })
+  expect(request).toHaveBeenCalledTimes(1)
+  expect(request.mock.calls[0][1]).toMatchObject({ windowDays: 3, pastWindowDays: 12 })
+})
+
+test("fallback widens future to +15 when −12/+3 is not enough", async () => {
+  mockWindows({ 3: 3000, 15: 40000 })
+  const res = await fetchExcessWithFallback({ plantId: "p", subtypeId: "s", deliveryDate: "2026-11-10", need: 10000 })
+  expect(res).toMatchObject({ windowDays: 15, pastWindowDays: 12, widened: true, nearFree: 3000 })
   expect(res.preview.totalFree).toBe(40000)
 })
 
-test("own sowing within tolerance skips the ±15 call and sends releaseOrderId", async () => {
+test("own sowing within tolerance skips the wide call and sends releaseOrderId", async () => {
   const request = jest.fn(async () => ({
     data: { success: true, data: { totalFree: 0, entries: [], ownSow: { withinTolerance: true } } },
   }))
@@ -49,7 +64,11 @@ test("own sowing within tolerance skips the ±15 call and sends releaseOrderId",
     releaseOrderId: "o1",
   })
   expect(request).toHaveBeenCalledTimes(1)
-  expect(request.mock.calls[0][1]).toMatchObject({ releaseOrderId: "o1", windowDays: 5 })
+  expect(request.mock.calls[0][1]).toMatchObject({
+    releaseOrderId: "o1",
+    windowDays: 3,
+    pastWindowDays: 12,
+  })
   expect(res.preview.ownSow.withinTolerance).toBe(true)
 })
 
@@ -106,7 +125,7 @@ test("sowed order: plants only — no skip button, blocked even when new sowing 
     />
   )
   expect(screen.getByText("Delivery date cannot be changed")).toBeInTheDocument()
-  expect(screen.getByText(/No plants available within ±15 days/)).toBeInTheDocument()
+  expect(screen.getByText(/No plants available within −12\/\+15 days/)).toBeInTheDocument()
   expect(screen.queryByText(/New sowing needs to be created/)).not.toBeInTheDocument()
   expect(screen.queryByRole("button", { name: /sowing करू/ })).not.toBeInTheDocument()
 })

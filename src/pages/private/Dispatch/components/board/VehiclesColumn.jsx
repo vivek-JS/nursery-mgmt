@@ -16,6 +16,7 @@ export default function VehiclesColumn({
   onRemoveStaged,
   onDispatch,
   onQuickOrder,
+  onInstant,
 }) {
   const [over, setOver] = useState(false);
   const vehicleId = assignment?.vehicleId || "";
@@ -67,9 +68,28 @@ export default function VehiclesColumn({
     >
       <Box sx={{ px: 1.15, pt: 1, pb: 0.4, flexShrink: 0 }}>
         <Typography sx={{ fontWeight: 800, fontSize: "0.92rem", color: "#0f172a" }}>3. Vehicles</Typography>
-        <Typography sx={{ fontSize: "0.68rem", fontWeight: 700, color: over ? "#2563eb" : "#94a3b8" }}>
-          {over ? "Release to add to this vehicle" : vehicleId ? "Drop anywhere in this column" : "Select orders first, then pick a vehicle"}
-        </Typography>
+        <Box sx={{ display: "flex", alignItems: "center", gap: 0.6 }}>
+          <Typography sx={{ flex: 1, fontSize: "0.68rem", fontWeight: 700, color: over ? "#2563eb" : "#94a3b8" }}>
+            {over
+              ? vehicleId
+                ? "Release to add to this vehicle"
+                : "Release to select. The vehicle can wait."
+              : vehicleId
+                ? "Drop anywhere in this column"
+                : "Select orders first. The vehicle can be chosen later."}
+          </Typography>
+          <Button
+            size="small"
+            variant="outlined"
+            startIcon={<FlashOn sx={{ fontSize: 14 }} />}
+            disabled={!openDispatch}
+            title={openDispatch ? "Add an instant order on this dispatch" : "Dispatch a load, then add an instant order"}
+            onClick={onInstant}
+            sx={{ textTransform: "none", fontWeight: 800, borderRadius: 2, fontSize: "0.68rem", px: 0.8, py: 0.1 }}
+          >
+            Instant
+          </Button>
+        </Box>
       </Box>
       <Box sx={{ flex: 1, minHeight: 0, overflow: "auto", px: 1.1, pb: 1.1 }}>
         <FleetAssignmentPanel

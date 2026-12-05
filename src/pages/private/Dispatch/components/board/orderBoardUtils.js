@@ -165,6 +165,13 @@ export function defaultCallingFilters() {
   };
 }
 
+const SPLIT_STATUSES = new Set(["ACCEPTED", "FARM_READY", "READY_FOR_DISPATCH"]);
+
+export function canSplitBoardOrder(order) {
+  if (!SPLIT_STATUSES.has(String(order?.orderStatus || "").toUpperCase())) return false;
+  return Number(order?.remainingPlants ?? order?.numberOfPlants ?? 0) > 1;
+}
+
 /** Queue params for GET /order/getOrders. Search ignores the date window, matching the mobile queue. */
 export function buildCallingParams(filters = {}, { includePastDue = false } = {}) {
   const search = String(filters.search || "").trim();

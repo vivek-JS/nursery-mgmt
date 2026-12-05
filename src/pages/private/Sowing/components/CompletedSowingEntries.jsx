@@ -17,7 +17,7 @@ import SearchIcon from "@mui/icons-material/Search"
 import RefreshIcon from "@mui/icons-material/Refresh"
 import { NetworkManager, API } from "network/core"
 import SowBatchDestroyDialog from "./SowBatchDestroyDialog"
-import SowEntryCoverOrders from "./SowEntryCoverOrders"
+import SowEntryCoverOrders, { SowEntryDispatchOrders } from "./SowEntryCoverOrders"
 import SowingEntryDetailDrawer from "./SowingEntryDetailDrawer"
 import SowingEntryChangeLogDrawer from "./SowingEntryChangeLogDrawer"
 import CompletedSowingEntriesGrid from "./CompletedSowingEntriesGrid"
@@ -52,6 +52,7 @@ function sortValue(row, key) {
   if (key === "readyDate") return sowDayKey(readyDateOf(row))
   if (key === "added") return new Date(row.createdAt || 0).getTime()
   if (key === "addedBy") return row.addedByName || row.completedBy?.name || ""
+  if (key === "sowingId") return row.requestNumber || ""
   if (key === "plant") return `${row.plantName || ""} ${row.subtypeName || ""}`
   return ""
 }
@@ -76,6 +77,8 @@ export default function CompletedSowingEntries({ refreshToken = 0 }) {
   const [error, setError] = useState("")
   const [detail, setDetail] = useState(null)
   const [coverPop, setCoverPop] = useState(null)
+  const [outPop, setOutPop] = useState(null)
+  const outToken = useRef(0)
   const [destroyBatch, setDestroyBatch] = useState(null)
   const [changeLogRow, setChangeLogRow] = useState(null)
   const [editRow, setEditRow] = useState(null)
@@ -220,6 +223,7 @@ export default function CompletedSowingEntries({ refreshToken = 0 }) {
       sortKey === "batch" ||
       sortKey === "status" ||
       sortKey === "addedBy" ||
+      sortKey === "sowingId" ||
       sortKey === "excess" ||
       sortKey === "expectedReady" ||
       sortKey === "cover" ||
@@ -239,7 +243,12 @@ export default function CompletedSowingEntries({ refreshToken = 0 }) {
     else {
       setSortKey(id)
       setSortDir(
-        id === "plant" || id === "slot" || id === "batch" || id === "status" || id === "addedBy"
+        id === "plant" ||
+        id === "slot" ||
+        id === "batch" ||
+        id === "status" ||
+        id === "addedBy" ||
+        id === "sowingId"
           ? "asc"
           : "desc"
       )
@@ -407,6 +416,44 @@ export default function CompletedSowingEntries({ refreshToken = 0 }) {
             sortDir={sortDir}
             onToggleSort={toggleSort}
             onOpenDetail={setDetail}
+            onOpenOut={async ({ row, title, sowingId, sowDate }) => {
+              const id = String(row?._id || "")
+              const token = ++outToken.current
+              setDetail(null)
+              setCoverPop(null)
+              setOutPop({
+                title: title || row?.requestNumber || row?.sowingName || "",
+                sowingId: sowingId || row?.requestNumber || "",
+                sowDate: sowDate || row?.sowingDate || null,
+                plantName: row?.plantName || "",
+                subtypeName: row?.subtypeName || "",
+                orders: [],
+                loading: true,
+              })
+              if (!id) {
+                setOutPop((prev) => (prev ? { ...prev, loading: false } : prev))
+                return
+              }
+              try {
+                const res = await NetworkManager(API.sowing.GET_SOWING_ENTRY).request({}, { pathParams: [id] })
+                const item = res?.data?.item
+                if (token !== outToken.current) return
+                if (!res?.data?.success || !item) throw new Error(res?.data?.message || "Failed to load entry")
+                setOutPop({
+                  title: item.requestNumber || item.sowingName || title || "",
+                  sowingId: item.requestNumber || sowingId || "",
+                  sowDate: item.sowingDate || sowDate || null,
+                  plantName: item.plantName || row?.plantName || "",
+                  subtypeName: item.subtypeName || row?.subtypeName || "",
+                  orders: item.dispatchedOrders || [],
+                  loading: false,
+                })
+              } catch (err) {
+                if (token !== outToken.current) return
+                setOutPop((prev) => (prev ? { ...prev, loading: false, orders: [] } : prev))
+                setError(err?.message || "Failed to load out orders")
+              }
+            }}
             onOpenCover={setCoverPop}
             onOpenLog={setChangeLogRow}
             onEdit={setEditRow}
@@ -517,9 +564,25 @@ export default function CompletedSowingEntries({ refreshToken = 0 }) {
         }}
       />
       <SowingEntryChangeLogDrawer row={changeLogRow} onClose={() => setChangeLogRow(null)} />
+      <SowEntryDispatchOrders
+        open={Boolean(outPop)}
+        loading={Boolean(outPop?.loading)}
+        title={outPop?.title}
+        sowingId={outPop?.sowingId || ""}
+        sowDate={outPop?.sowDate || null}
+        plantName={outPop?.plantName || ""}
+        subtypeName={outPop?.subtypeName || ""}
+        orders={outPop?.orders || []}
+        onClose={() => {
+          outToken.current += 1
+          setOutPop(null)
+        }}
+      />
       <SowEntryCoverOrders
-        anchor={coverPop?.anchor}
+        open={Boolean(coverPop)}
         title={coverPop?.title}
+        sowingId={coverPop?.sowingId || coverPop?.title || ""}
+        sowDate={coverPop?.sowDate || coverPop?.sowingDate || null}
         orders={coverPop?.orders || []}
         onClose={() => setCoverPop(null)}
       />

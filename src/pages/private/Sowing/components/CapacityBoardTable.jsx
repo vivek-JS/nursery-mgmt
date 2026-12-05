@@ -142,15 +142,25 @@ function DateCard({ cell, mode, dueBy, onOpen }) {
   const booked = Number(cell.booked) || 0
   const overdue = cell.overdue
   const slotIds = cell.slotIds || (cell.slotId ? [cell.slotId] : [])
-  const title = `${range || "Today"}${cell.isNow ? " + overdue" : ""}`
+  const title = cell.isNow ? `${range || "Today"} · Now + past free` : range || "Today"
   const showBoth = mode === "all" && free > 0 && unsown > 0
+  // Now free → age for this slot + all past free; other free dates → age for that date.
+  const openAge = free > 0 && (mode === "excess" || mode === "all") && !(unsown > free)
+  const ageSlotIds =
+    cell.isNow && openAge
+      ? [...new Set([...(slotIds || []), ...(cell.overdue?.slotIds || [])].map(String).filter(Boolean))]
+      : slotIds
   return (
     <Tooltip arrow placement="top" enterDelay={250} title={<CellTip cell={cell} title={title} />}>
       <Box
         data-testid="date-card"
         onClick={(event) => {
-          if (!slotIds.length) return
+          if (!ageSlotIds.length && !slotIds.length) return
           event.stopPropagation()
+          if (openAge) {
+            onOpen(ageSlotIds.length ? ageSlotIds : slotIds, "excessAge")
+            return
+          }
           onOpen(slotIds, Number(cell.net) < 0 || unsown > free ? "gap" : "slot")
         }}
         sx={{
@@ -161,7 +171,7 @@ function DateCard({ cell, mode, dueBy, onOpen }) {
           bgcolor: dueBy ? "#fff7ed" : cell.isNow ? C.amberBg : "#fff",
           border: `1px solid ${dueBy ? "#fdba74" : cell.isNow ? C.amberLine : C.line}`,
           borderTop: `3px solid ${dueBy ? "#f59e0b" : tone.bar}`,
-          cursor: slotIds.length ? "pointer" : "default",
+          cursor: slotIds.length || ageSlotIds.length ? "pointer" : "default",
           "&:hover": { boxShadow: "0 2px 8px rgba(15,23,42,0.08)" }
         }}>
         <Stack direction="row" spacing={0.5} alignItems="baseline">
@@ -441,13 +451,45 @@ function VarietyRow({ row, mode, open, onToggle, onOpen }) {
             }}
           />
           <Box sx={{ minWidth: 0 }}>
-            <Typography
-              sx={{ fontSize: 13, fontWeight: 800, color: C.ink }}
-              noWrap
-              title={`${row.plantName} – ${row.subtypeName}`}>
-              {row.subtypeName}
-            </Typography>
-            <Typography sx={{ fontSize: 11, color: C.muted }} noWrap>
+            <Stack direction="row" spacing={0.75} alignItems="center">
+              <Box
+                sx={{
+                  width: 22,
+                  height: 22,
+                  borderRadius: 1,
+                  bgcolor: C.ink,
+                  color: "#fff",
+                  fontSize: 11,
+                  fontWeight: 900,
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  flexShrink: 0,
+                }}
+                title={row.plantName}>
+                {({
+                  watermelon: "W",
+                  papaya: "P",
+                  muskmelon: "M",
+                  tomato: "T",
+                  chilli: "C",
+                  chili: "C",
+                  banana: "B"
+                }[String(row.plantName || "").trim().toLowerCase()] ||
+                  String(row.plantName || "?")
+                    .trim()
+                    .charAt(0)
+                    .toUpperCase() ||
+                  "?")}
+              </Box>
+              <Typography
+                sx={{ fontSize: 13, fontWeight: 800, color: C.ink }}
+                noWrap
+                title={`${row.plantName} – ${row.subtypeName}`}>
+                {row.subtypeName}
+              </Typography>
+            </Stack>
+            <Typography sx={{ fontSize: 11, color: C.muted, pl: 3.5 }} noWrap>
               {batches ? `${batches} shed batch${batches === 1 ? "" : "es"}` : "No shed stock"}
             </Typography>
           </Box>

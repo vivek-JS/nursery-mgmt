@@ -16,6 +16,8 @@ import {
 import { ensureDispatchDcNumbers } from "../DispatchedVehicles/dispatchDocumentActions"
 import { Toast } from "helpers/toasts/toastHelper"
 import moment from "moment"
+import { applyLiveOrderPricing } from "../DispatchedVehicles/orderPricingOverlay"
+
 const DISPATCH_PAGE_SIZE = 20
 const DEFAULT_DATE_PRESET = "last7"
 
@@ -67,20 +69,23 @@ function mergeDispatchWithFreshDetail(listRow, freshDetail) {
       f.freightCharges != null && f.freightCharges !== ""
         ? Math.max(0, Number(f.freightCharges) || 0)
         : null
-    return {
-      ...o,
-      ...(dcVal ? { deliveryChallanInvoiceNumber: dcVal } : {}),
-      ...(offVal ? { officialDeliveryChallanNumber: offVal } : {}),
-      ...(freightVal != null ? { freightCharges: freightVal } : {}),
-      details: {
-        ...(o.details || {}),
+    return applyLiveOrderPricing(
+      {
+        ...o,
         ...(dcVal ? { deliveryChallanInvoiceNumber: dcVal } : {}),
         ...(offVal ? { officialDeliveryChallanNumber: offVal } : {}),
-        ...(Array.isArray(f.payment) ? { payment: f.payment } : {}),
-        ...(farmer ? { farmer } : {}),
         ...(freightVal != null ? { freightCharges: freightVal } : {}),
+        details: {
+          ...(o.details || {}),
+          ...(dcVal ? { deliveryChallanInvoiceNumber: dcVal } : {}),
+          ...(offVal ? { officialDeliveryChallanNumber: offVal } : {}),
+          ...(Array.isArray(f.payment) ? { payment: f.payment } : {}),
+          ...(farmer ? { farmer } : {}),
+          ...(freightVal != null ? { freightCharges: freightVal } : {}),
+        },
       },
-    }
+      f
+    )
   })
   return {
     ...listRow,
@@ -232,7 +237,7 @@ const DispatchList = ({ setisDispatchtab, viewMode, refresh, hideHeader = false,
 
   const loadDispatchPage = useCallback(async (page) => {
     const instance = NetworkManager(API.DISPATCHED.GET_TRAYS)
-    const query = { paged: "1", page, limit: DISPATCH_PAGE_SIZE }
+    const query = { paged: "1", page, limit: DISPATCH_PAGE_SIZE, excludeCompleted: "1" }
     const q = String(dispatchSearch || "").trim()
     if (q) query.search = q
     else if (startDate && endDate) {
@@ -485,49 +490,7 @@ const DispatchList = ({ setisDispatchtab, viewMode, refresh, hideHeader = false,
   }
   const handleOrderComplete = (dispatch, e) => {
     e.stopPropagation()
-    
-    // Calculate payment check based on dispatched quantities, not total order
-    const incompletePayments = dispatch.orderIds.filter((order) => {
-      // Find the dispatched quantity for this order from orderDispatchDetails
-      const dispatchDetail = dispatch.orderDispatchDetails?.find(
-        (detail) => detail.orderId?.toString() === order._id?.toString()
-      )
-      
-      // If no dispatch detail found, use dispatched plants (fallback)
-      const dispatchedQty = dispatchDetail?.dispatchQuantity || 
-        (dispatch.plantsDetails?.reduce((sum, plant) => sum + (plant.quantity || 0), 0) / dispatch.orderIds.length) || 0
-      
-      // Calculate required payment based on dispatched quantity
-      const dispatchedAmount = dispatchedQty * (order.rate || 0)
-      
-      // Get total paid amount
-      const totalPaid = order["Paid Amt"] || 0
-      
-      // Check if payment is sufficient for dispatched plants
-      return totalPaid < dispatchedAmount
-    })
-
-    if (incompletePayments.length > 0) {
-      // Create error message with order details
-      const errorMessage = incompletePayments
-        .map((order) => {
-          const dispatchDetail = dispatch.orderDispatchDetails?.find(
-            (detail) => detail.orderId?.toString() === order._id?.toString()
-          )
-          const dispatchedQty = dispatchDetail?.dispatchQuantity || 
-            (dispatch.plantsDetails?.reduce((sum, plant) => sum + (plant.quantity || 0), 0) / dispatch.orderIds.length) || 0
-          const dispatchedAmount = dispatchedQty * (order.rate || 0)
-          
-          return `Order #${order.order} - ${order.farmerName}: Payment incomplete for dispatched plants\n` +
-            `Dispatched: ${dispatchedQty} plants × ₹${order.rate} = ₹${dispatchedAmount}\n` +
-            `Paid Amount: ₹${order["Paid Amt"] || 0}\n` +
-            `Required for dispatch: ₹${dispatchedAmount}`
-        })
-        .join("\n\n")
-
-      Toast.error("Cannot complete order due to pending payments:\n" + errorMessage)
-      return
-    }
+    // Payments are entered inside the complete-order form.
     setSelectedDispatch(dispatch)
     setIsOrderCompleteOpen(true)
   }

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from "react";
+import React, { useState, useEffect, useCallback, useRef } from "react";
 import {
   Dialog,
   DialogTitle,
@@ -25,13 +25,28 @@ import { NetworkManager, API } from "network/core";
 import { Toast } from "helpers/toasts/toastHelper";
 import DeliveryDateModal from "./DeliveryDateModal";
 import { useUserData } from "utils/roleUtils";
+import CollectionExcessPopup from "../../order/CollectionExcessPopup";
+import OwnSowingDateChoice from "../../order/OwnSowingDateChoice";
+import { orderSlotId, plantIds, resolveSowingChange } from "./dispatchEditSowing";
+import EditOrderCavityField from "./EditOrderCavityField";
+import { getCavityIdString } from "utils/cavityDisplay";
 
 const canSelectFarmReadyStatus = (user) => {
   const jt = user?.jobTitle || user?.role;
-  return jt === "DEALER" || jt === "SALES" || jt === "RAM_AGRI_SALES";
+  return (
+    jt === "DEALER" ||
+    jt === "SALES" ||
+    jt === "RAM_AGRI_SALES" ||
+    jt === "DISPATCH_MANAGER"
+  );
 };
 
-const EditOrderModal = ({ open, onClose, order, onSuccess }) => {
+const isDispatchManagerUser = (user) => {
+  const jt = user?.jobTitle || user?.role;
+  return jt === "DISPATCH_MANAGER";
+};
+
+const EditOrderModal = ({ open, onClose, order, onSuccess, openDatePicker = false, dispatchManager = false }) => {
   const user = useUserData();
   const theme = useTheme();
   const isMobile = useMediaQuery(theme.breakpoints.down("sm"));
@@ -42,16 +57,21 @@ const EditOrderModal = ({ open, onClose, order, onSuccess }) => {
     deliveryDate: null,
     bookingSlot: null,
     orderStatus: "",
+    cavity: "",
   });
   const [slots, setSlots] = useState([]);
   const [slotsLoading, setSlotsLoading] = useState(false);
   const [showDeliveryDateModal, setShowDeliveryDateModal] = useState(false);
+  const [sowChoice, setSowChoice] = useState(null);
+  const [coverAsk, setCoverAsk] = useState(null);
+  const sowFlags = useRef(null);
+  const datePickerOpened = useRef(false);
 
   // Load slots for plant/subtype
   const loadSlots = useCallback(async (plantId, subtypeId) => {
     setSlotsLoading(true);
     try {
-      const years = [2025, 2026];
+      const years = [new Date().getFullYear(), new Date().getFullYear() + 1];
       const responses = await Promise.all(
         years.map((year) =>
           NetworkManager(API.slots.GET_SIMPLE_SLOTS, false, { abortScope: `y${year}` }).request(
@@ -144,6 +164,9 @@ const EditOrderModal = ({ open, onClose, order, onSuccess }) => {
       const plantId = order.plantType?.id || order.plantType?._id || order.plantId;
       const subtypeId = order.plantSubtype?.id || order.plantSubtype?._id || order.subtypeId;
       
+      sowFlags.current = null;
+      setSowChoice(null);
+      setCoverAsk(null);
       if (plantId && subtypeId) {
         loadSlots(plantId, subtypeId);
       }
@@ -158,14 +181,29 @@ const EditOrderModal = ({ open, onClose, order, onSuccess }) => {
           const m = parseOrderDate(raw);
           return m?.isValid() ? m.toDate() : null;
         })(),
-        bookingSlot: order.bookingSlot?.[0]?.slotId || 
-                    order.bookingSlot?.slotId || 
-                    order.bookingSlot || 
-                    null,
-        orderStatus: order.orderStatus || "",
+        bookingSlot: orderSlotId(order) || null,
+        orderStatus: dispatchManager ? "READY_FOR_DISPATCH" : order.orderStatus || "",
+        cavity: getCavityIdString(order.cavity),
       });
     }
-  }, [order, open, loadSlots]);
+  }, [order, open, loadSlots, dispatchManager]);
+
+  useEffect(() => {
+    if (!open) {
+      datePickerOpened.current = false;
+      return;
+    }
+    if (!openDatePicker || datePickerOpened.current || slotsLoading || !slots.length) return;
+    datePickerOpened.current = true;
+    setShowDeliveryDateModal(true);
+  }, [open, openDatePicker, slotsLoading, slots.length]);
+
+  const bumpQuantity = (delta) => {
+    setFormData((prev) => {
+      const current = Number(prev.quantity) || 0;
+      return { ...prev, quantity: String(Math.max(1, current + delta)) };
+    });
+  };
 
   // Handle delivery date selection from modal
   const handleDeliveryDateSelect = (date, slotId) => {
@@ -176,49 +214,71 @@ const EditOrderModal = ({ open, onClose, order, onSuccess }) => {
     });
   };
 
-  const handleSave = async () => {
+  const handleSave = async (extra) => {
     if (!order) return;
 
-    // Validation
     if (!formData.rate || parseFloat(formData.rate) <= 0) {
       Toast.error("Please enter a valid rate");
       return;
     }
 
-    if (!formData.quantity || parseInt(formData.quantity) <= 0) {
+    if (!formData.quantity || parseInt(formData.quantity, 10) <= 0) {
       Toast.error("Please enter a valid quantity");
       return;
     }
 
+    const flags = { ...(sowFlags.current || {}), ...(extra || {}) };
+    sowFlags.current = flags;
     setLoading(true);
     try {
+      const decided = await resolveSowingChange(order, formData, flags);
+      if (decided.error) {
+        Toast.error(decided.error);
+        return;
+      }
+      if (decided.pause) {
+        pauseForSowing(decided.pause);
+        return;
+      }
+      sowFlags.current = decided.held;
+
+      const apiFlags = { ...decided.held };
+      delete apiFlags.dateChosen;
+      delete apiFlags.qtyChosen;
       const updateData = {
         id: order._id || order.id,
         rate: parseFloat(formData.rate),
-        numberOfPlants: parseInt(formData.quantity),
+        numberOfPlants: parseInt(formData.quantity, 10),
+        ...apiFlags,
       };
-
-      // Add delivery date and booking slot if provided
       if (formData.deliveryDate) {
         const iso = toDeliveryDateISOString(formData.deliveryDate);
         if (iso) updateData.deliveryDate = iso;
       }
-      
-      // Add booking slot if provided (mapped from delivery date)
-      if (formData.bookingSlot) {
-        updateData.bookingSlot = formData.bookingSlot;
-      }
-
-      // Add order status if changed
+      if (formData.bookingSlot) updateData.bookingSlot = formData.bookingSlot;
       if (formData.orderStatus && formData.orderStatus !== order.orderStatus) {
         updateData.orderStatus = formData.orderStatus;
       }
+      const nextCavity = String(formData.cavity || "");
+      if (nextCavity !== getCavityIdString(order.cavity)) {
+        updateData.cavity = nextCavity || null;
+      }
 
-      const instance = NetworkManager(API.ORDER.UPDATE_ORDER);
-      const response = await instance.request(updateData);
-
+      const response = await NetworkManager(API.ORDER.UPDATE_ORDER).request(updateData);
       if (response?.data?.status === "Success") {
-        Toast.success("Order updated successfully");
+        const cover = response?.data?.data?.excessCover;
+        if (cover && cover.success === false) {
+          Toast.error(cover.message || "Order saved, but the new sowing was not reduced");
+        } else if (apiFlags.excessCoverPicks && apiFlags.releaseOwnSowing) {
+          Toast.success("Order updated. Old sowing restored, new sowing reduced.");
+        } else if (apiFlags.excessCoverPicks) {
+          Toast.success("Order updated. Plants taken from the selected sowing.");
+        } else if (apiFlags.releaseOwnSowing) {
+          Toast.success("Order updated. Plants put back on the old sowing.");
+        } else {
+          Toast.success("Order updated successfully");
+        }
+        sowFlags.current = null;
         onSuccess?.();
         onClose();
       } else {
@@ -230,6 +290,11 @@ const EditOrderModal = ({ open, onClose, order, onSuccess }) => {
     } finally {
       setLoading(false);
     }
+  };
+
+  const pauseForSowing = (ask) => {
+    if (ask.kind === "keep") setSowChoice({ offsetDays: ask.offsetDays || 0 });
+    else setCoverAsk(ask);
   };
 
   return (
@@ -288,6 +353,27 @@ const EditOrderModal = ({ open, onClose, order, onSuccess }) => {
               }}
               required
             />
+            <Box sx={{ display: "flex", flexWrap: "wrap", gap: 0.5, mt: -1 }}>
+              {[
+                { delta: -500, color: "error" },
+                { delta: -100, color: "error" },
+                { delta: -1, color: "error" },
+                { delta: 1, color: "success" },
+                { delta: 100, color: "success" },
+                { delta: 500, color: "success" },
+              ].map(({ delta, color }) => (
+                <Button
+                  key={delta}
+                  size="small"
+                  variant="outlined"
+                  color={color}
+                  onClick={() => bumpQuantity(delta)}
+                  sx={{ minWidth: 44, fontSize: "0.7rem", py: 0.2, px: 0.6, textTransform: "none", fontWeight: 800 }}
+                >
+                  {delta > 0 ? `+${delta}` : delta}
+                </Button>
+              ))}
+            </Box>
 
             <Box>
               <Typography
@@ -364,24 +450,47 @@ const EditOrderModal = ({ open, onClose, order, onSuccess }) => {
               )}
             </Box>
 
-            <TextField
-              label="Order Status"
-              select
-              fullWidth
-              value={formData.orderStatus}
-              onChange={(e) =>
-                setFormData({ ...formData, orderStatus: e.target.value })
-              }
+            <EditOrderCavityField
+              value={formData.cavity}
+              current={order?.cavity}
               size={isMobile ? "medium" : "small"}
-            >
-              <MenuItem value="ACCEPTED">ACCEPTED</MenuItem>
-              {canSelectFarmReadyStatus(user) ? (
-                <MenuItem value="FARM_READY">FARM_READY</MenuItem>
-              ) : null}
-              <MenuItem value="DISPATCHED">DISPATCHED</MenuItem>
-              <MenuItem value="DELIVERED">DELIVERED</MenuItem>
-              <MenuItem value="CANCELLED">CANCELLED</MenuItem>
-            </TextField>
+              onChange={(cavity) => setFormData({ ...formData, cavity })}
+            />
+
+            {dispatchManager ? (
+              <TextField
+                label="Order Status"
+                fullWidth
+                value="Ready for dispatch"
+                InputProps={{ readOnly: true }}
+                size={isMobile ? "medium" : "small"}
+              />
+            ) : (
+              <TextField
+                label="Order Status"
+                select
+                fullWidth
+                value={formData.orderStatus}
+                onChange={(e) =>
+                  setFormData({ ...formData, orderStatus: e.target.value })
+                }
+                size={isMobile ? "medium" : "small"}
+              >
+                <MenuItem value="ACCEPTED">ACCEPTED</MenuItem>
+                {canSelectFarmReadyStatus(user) ? (
+                  <MenuItem value="FARM_READY">FARM_READY</MenuItem>
+                ) : null}
+                {isDispatchManagerUser(user) ? (
+                  <MenuItem value="READY_FOR_DISPATCH">READY_FOR_DISPATCH</MenuItem>
+                ) : null}
+                {isDispatchManagerUser(user) ? (
+                  <MenuItem value="DISPATCH_PROCESS">DISPATCH_PROCESS</MenuItem>
+                ) : null}
+                <MenuItem value="DISPATCHED">DISPATCHED</MenuItem>
+                <MenuItem value="DELIVERED">DELIVERED</MenuItem>
+                <MenuItem value="CANCELLED">CANCELLED</MenuItem>
+              </TextField>
+            )}
 
             {/* Display current order info */}
             <Box
@@ -460,6 +569,83 @@ const EditOrderModal = ({ open, onClose, order, onSuccess }) => {
         selectedDate={formData.deliveryDate}
         onDateSelect={handleDeliveryDateSelect}
         loading={slotsLoading}
+      />
+      <OwnSowingDateChoice
+        open={Boolean(sowChoice)}
+        offsetDays={sowChoice?.offsetDays || 0}
+        onClose={() => {
+          setSowChoice(null);
+          sowFlags.current = null;
+        }}
+        onKeep={() => {
+          setSowChoice(null);
+          handleSave({ keepOwnSowing: true, dateChosen: true });
+        }}
+        onRelease={() => {
+          setSowChoice(null);
+          handleSave({ releaseOwnSowing: true, dateChosen: true, qtyChosen: true });
+        }}
+      />
+      <CollectionExcessPopup
+        open={Boolean(coverAsk)}
+        onClose={() => {
+          if (loading) return;
+          setCoverAsk(null);
+          sowFlags.current = null;
+        }}
+        saving={loading}
+        need={coverAsk?.need || 0}
+        requireFullCover={
+          coverAsk?.mode === "date" && Boolean(coverAsk?.result?.preview?.ownSow?.sowed)
+        }
+        blockWhenNoSowing={coverAsk?.mode === "date"}
+        title={
+          coverAsk?.mode === "qty"
+            ? `Quantity increase +${Number(coverAsk?.need || 0).toLocaleString("en-IN")} — pick sowing`
+            : undefined
+        }
+        titleMr={
+          coverAsk?.mode === "qty"
+            ? `प्रमाण वाढ +${Number(coverAsk?.need || 0).toLocaleString("en-IN")} — पेरणी निवडा`
+            : undefined
+        }
+        coverLabel={coverAsk?.mode === "qty" ? "Cover increase from excess" : "Cover and change date"}
+        sowLabel={coverAsk?.mode === "qty" ? "Save increase" : undefined}
+        query={{
+          plantId: plantIds(order || {}).plantId,
+          subtypeId: plantIds(order || {}).subtypeId,
+          deliveryDate: toDeliveryDateISOString(formData.deliveryDate) || "",
+          releaseOrderId: coverAsk?.mode === "date" ? order?._id || order?.id || "" : "",
+          plantName: plantIds(order || {}).plantName,
+        }}
+        onCover={(picks, _picksMap, windowDays, pastDays) => {
+          const mode = coverAsk?.mode;
+          const need = coverAsk?.need || 0;
+          setCoverAsk(null);
+          handleSave({
+            excessCoverPicks: (picks || []).map((p) => ({
+              entryId: p.entryId,
+              plants: p.plants,
+            })),
+            excessCoverWindowDays: windowDays || coverAsk?.result?.windowDays || 3,
+            excessCoverPastWindowDays: pastDays || coverAsk?.result?.pastWindowDays || 12,
+            dateChosen: true,
+            qtyChosen: true,
+            ...(mode === "qty" ? { excessCoverNeed: need } : {}),
+            ...(mode === "date" && coverAsk?.result?.preview?.ownSow?.sowed
+              ? { releaseOwnSowing: true }
+              : {}),
+          });
+        }}
+        onSow={() => {
+          const mode = coverAsk?.mode;
+          setCoverAsk(null);
+          handleSave(
+            mode === "qty"
+              ? { dateChosen: true, qtyChosen: true }
+              : { releaseOwnSowing: true, dateChosen: true, qtyChosen: true }
+          );
+        }}
       />
     </LocalizationProvider>
   );

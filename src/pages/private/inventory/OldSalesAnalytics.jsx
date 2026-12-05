@@ -1650,7 +1650,7 @@ const OldSalesAnalytics = () => {
               Farmers / Recent Records (Old Sales)
             </Typography>
             <Typography variant="caption" sx={{ color: "text.secondary" }}>
-              Apply filters above, then use &quot;Create Broadcast from Filtered&quot; or &quot;Export Farmers&quot; to send WhatsApp or export name, mobile, village, taluka, district.
+              Choose month/dates and Apply Filters, then use &quot;Create Broadcast from Filtered&quot; or &quot;Export Farmers&quot;. Export Farmers skips mobiles that already have a booking in that same month (live, completed, or dispatched — not cancelled).
             </Typography>
           </Box>
         </Stack>

@@ -1,4 +1,5 @@
 import { fmt, packingsOf, packingIsRequestable } from "./sowingPackingUtils"
+import { delayDaysOf, sowUrgencyOf } from "./sowUrgency"
 
 /** Shared metrics / status for Inventory Requests rows & legacy cards. */
 export function getEasyRequestRowMetrics(card) {
@@ -90,12 +91,10 @@ export function getEasyRequestRowMetrics(card) {
     statusLabel = "Need stock"
   }
 
-  const sku =
-    card.subtypeCode ||
-    card.sku ||
-    card.varietyCode ||
-    primaryPack?.code ||
-    (card.subtypeId ? String(card.subtypeId).slice(-6).toUpperCase() : "")
+  const dueGap = Number(card.dueGap) || 0
+  const todayGap = Number(card.todayGap) || 0
+  const delayDays = delayDaysOf(card)
+  const urgency = sowUrgencyOf({ delayDays, inProgress })
 
   return {
     plants,
@@ -124,11 +123,11 @@ export function getEasyRequestRowMetrics(card) {
     stockPkt,
     statusKind,
     statusLabel,
-    sku,
+    urgency,
     ageDays: card.plantReadyDays || "—",
     orderCount: card.orderCount || 0,
-    dueGap: Number(card.dueGap) || 0,
-    todayGap: Number(card.todayGap) || 0,
+    dueGap,
+    todayGap,
     fmt,
   }
 }

@@ -4,11 +4,14 @@ import {
   getPaymentEntries,
   multiPlantDisplayName,
   multiPlantLineAmount,
+  isPandurangLine,
   partitionOrderLinesByBillable,
   plantDisplayName,
+  resolveLineIsBillable,
   resolveChallanInvoiceLabel,
   resolveTaxInvoiceLabel,
   resolveOrderCrates,
+  freePlantsForChallan,
   resolveOrderFreightCharges,
   toWordsRupees,
   formatInrLocale,
@@ -29,6 +32,7 @@ import {
   isDealerBookedOrder,
   partyToInvoiceFields,
 } from "./invoicePartyUtils.js";
+import { assembleFarmerChallanPages, farmerGroupKey } from "./farmerChallanGroup.js";
 
 /**
  * @typedef {object} DispatchContext
@@ -50,13 +54,46 @@ function formatDateMr(d = new Date()) {
   }
 }
 
-function lineAmountSum(lines) {
+/** Line price, or the order price when a one-line order still has rate 0 on the line. */
+function resolvedLineRate(line, order, lineCount) {
+  const raw = line?.rate;
+  const fromLine = Number(raw);
+  if (Number.isFinite(fromLine) && fromLine > 0) return fromLine;
+  const missing = raw == null || raw === "";
+  const fromOrder = Number(order?.rate ?? order?.details?.rate);
+  if ((missing || lineCount === 1) && Number.isFinite(fromOrder) && fromOrder > 0) {
+    return fromOrder;
+  }
+  return Number.isFinite(fromLine) ? fromLine : 0;
+}
+
+function lineAmountSum(lines, order = null) {
   if (!Array.isArray(lines) || lines.length === 0) return 0;
   return lines.reduce((sum, line) => {
     const q = Number(line?.numberOfPlants) || 0;
-    const r = Number(line?.rate) || 0;
-    return sum + q * r;
+    return sum + q * resolvedLineRate(line, order, lines.length);
   }, 0);
+}
+
+function lineOmitsVariety(line) {
+  const name =
+    line?.plantNameSnapshot ||
+    line?.plantName?.name ||
+    (typeof line?.plantName === "string" ? line.plantName : "") ||
+    "";
+  return /papaya/i.test(String(name));
+}
+
+function placeName(value) {
+  const name = String(value || "").trim();
+  return name && !/^[a-f0-9]{24}$/i.test(name) ? name : "";
+}
+
+function farmerPlace(farmer) {
+  return {
+    village: placeName(farmer?.village) || "N/A",
+    taluka: placeName(farmer?.talukaName || farmer?.taluka),
+  };
 }
 
 /**
@@ -73,13 +110,18 @@ export function mapOrderToChallanPage(order, dispatch, today = formatDateMr(), p
   const allLineItems = getOrderPlantLineItems(order);
   const lineItems =
     pageOptions?.lineItems != null ? pageOptions.lineItems : allLineItems;
-  const omitSubtype = isNonBillablePage;
+  const holdFromDriver =
+    Array.isArray(lineItems) &&
+    lineItems.length > 0 &&
+    lineItems.every((line) => isPandurangLine(line, order));
+  const omitSubtype = isNonBillablePage && !holdFromDriver;
+  const plantsOnly = Boolean(pageOptions?.plantsOnly);
   const dispatchQty = getDispatchedQty(order, dispatch?.orderDispatchDetails);
   const rate = Number(order?.rate ?? order?.details?.rate ?? 0);
-  const includeMoney = !isNonBillablePage;
-  const freightCharges = includeMoney ? resolveOrderFreightCharges(order) : 0;
+  const freightCharges = plantsOnly ? 0 : resolveOrderFreightCharges(order);
+  const moneyLines = lineItems;
   const scopedAmount =
-    Array.isArray(lineItems) && lineItems.length ? lineAmountSum(lineItems) : null;
+    Array.isArray(moneyLines) && moneyLines.length ? lineAmountSum(moneyLines, order) : null;
   const multiAmount =
     scopedAmount != null
       ? scopedAmount
@@ -90,28 +132,46 @@ export function mapOrderToChallanPage(order, dispatch, today = formatDateMr(), p
     multiAmount != null && (lineItems?.length || allLineItems?.length)
       ? multiAmount
       : isNonBillablePage
-        ? lineAmountSum(lineItems || [])
+        ? lineAmountSum(lineItems || [], order)
         : dispatchQty * rate;
   const dispatchTotal = plantAmount + freightCharges;
-  const paymentEntries = includeMoney ? getPaymentEntries(order) : [];
+  // Collected advance still prints on a non-billable challan. The bill amount is already on the page.
+  // Instant counter payments are stored PENDING until the accountant accepts them — print those too.
+  const instantSale = Boolean(
+    dispatch?.isInstantPickup || order?.instantDispatch || order?.details?.instantDispatch
+  );
+  const paymentEntries = plantsOnly ? [] : getPaymentEntries(order, { includePending: instantSale });
   const totalPaid = paymentEntries.reduce((s, p) => s + (Number(p?.paidAmount) || 0), 0);
   const remaining = Math.max(0, dispatchTotal - totalPaid);
-  const plantName =
+  const namedFromLines =
     Array.isArray(lineItems) && lineItems.length
       ? multiPlantDisplayName(order, dispatch?.plantsDetails, {
           omitSubtype,
           lines: lineItems,
         })
-      : plantDisplayName(order, dispatch?.plantsDetails, { omitSubtype });
+      : "";
+  const namedFromOrder = plantDisplayName(order, dispatch?.plantsDetails, { omitSubtype });
+  const plantName =
+    lineItems?.length === 1 &&
+    namedFromOrder &&
+    namedFromOrder.length > String(namedFromLines || "").length
+      ? namedFromOrder
+      : namedFromLines || namedFromOrder;
   const plantLines =
     Array.isArray(lineItems) && lineItems.length
-      ? lineItems.map((line) => ({
-          label: buildInvoiceGoodsDescriptionForLine(line, { omitSubtype }),
-          qty: Number(line?.numberOfPlants) || 0,
-          rate: Number(line?.rate) || 0,
-          amount:
-            (Number(line?.numberOfPlants) || 0) * (Number(line?.rate) || 0),
-        }))
+      ? lineItems.map((line) => {
+          const qty = Number(line?.numberOfPlants) || 0;
+          const rate = resolvedLineRate(line, order, lineItems.length);
+          return {
+            label: buildInvoiceGoodsDescriptionForLine(line, {
+              omitSubtype: holdFromDriver ? false : omitSubtype || lineOmitsVariety(line),
+            }),
+            qty,
+            rate,
+            amount: qty * rate,
+            billable: resolveLineIsBillable(line, order),
+          };
+        })
       : null;
   const invoiceLabel = resolveChallanInvoiceLabel(order, dispatchMongoId, {
     billable: !isNonBillablePage,
@@ -130,6 +190,7 @@ export function mapOrderToChallanPage(order, dispatch, today = formatDateMr(), p
     Array.isArray(lineItems) && lineItems.length
       ? lineItems.reduce((s, l) => s + (Number(l?.numberOfPlants) || 0), 0)
       : dispatchQty;
+  const place = farmerPlace(farmer);
 
   return {
     today,
@@ -152,7 +213,9 @@ export function mapOrderToChallanPage(order, dispatch, today = formatDateMr(), p
     })(),
     farmerName: farmer?.name || "N/A",
     farmerMobile: farmer?.mobileNumber ?? farmer?.mobile ?? "N/A",
-    village: farmer?.village || "N/A",
+    village: place.village,
+    taluka: place.taluka,
+    note: String(order?.returnReason ?? order?.details?.returnReason ?? "").trim(),
     plantName,
     plantLines,
     dispatchQty: scopedQty,
@@ -164,33 +227,40 @@ export function mapOrderToChallanPage(order, dispatch, today = formatDateMr(), p
     totalPaid,
     remaining,
     orderCrates: resolveOrderCrates(order, dispatch, dispatch?.plantsDetails),
+    freePlants: isNonBillablePage ? 0 : freePlantsForChallan(order, dispatch),
     billableMode: billableMode || (isNonBillablePage ? "nonBillable" : "billable"),
+    holdFromDriver,
   };
 }
 
-/** One order may produce 1–2 challan pages when billable + non-billable lines mix. */
+/** Papaya Pandurang is its own challan. Every other line stays on the farmer challan. */
 export function mapOrderToChallanPages(order, dispatch, today = formatDateMr()) {
   const { billable, nonBillable } = partitionOrderLinesByBillable(order);
+  const all = [...billable, ...nonBillable];
+  const hold = all.filter((line) => isPandurangLine(line, order));
+  const rest = all.filter((line) => !isPandurangLine(line, order));
   const pages = [];
-  if (billable.length > 0) {
+  if (rest.length) {
+    const restBillable = rest.filter((line) => resolveLineIsBillable(line, order));
+    const billableMode =
+      restBillable.length === rest.length ? "billable" : restBillable.length ? "mixed" : "nonBillable";
     pages.push(
       mapOrderToChallanPage(order, dispatch, today, {
-        billableMode: "billable",
-        lineItems: billable,
+        billableMode,
+        lineItems: rest,
       })
     );
   }
-  if (nonBillable.length > 0) {
+  if (hold.length) {
     pages.push(
       mapOrderToChallanPage(order, dispatch, today, {
         billableMode: "nonBillable",
-        lineItems: nonBillable,
+        lineItems: hold,
+        plantsOnly: rest.length > 0,
       })
     );
   }
-  if (pages.length === 0) {
-    pages.push(mapOrderToChallanPage(order, dispatch, today));
-  }
+  if (!pages.length) pages.push(mapOrderToChallanPage(order, dispatch, today));
   return pages;
 }
 
@@ -217,7 +287,7 @@ export function mapOrderToRamInvoicePage(order, dispatch, today = formatDateMr()
   const includeMoney = !isNonBillablePage;
   const freightCharges = includeMoney ? resolveOrderFreightCharges(order) : 0;
   const scopedAmount =
-    Array.isArray(lineItems) && lineItems.length ? lineAmountSum(lineItems) : null;
+    Array.isArray(lineItems) && lineItems.length ? lineAmountSum(lineItems, order) : null;
   const multiAmount =
     scopedAmount != null
       ? scopedAmount
@@ -228,11 +298,11 @@ export function mapOrderToRamInvoicePage(order, dispatch, today = formatDateMr()
     multiAmount != null && (lineItems?.length || allLineItems?.length)
       ? multiAmount
       : isNonBillablePage
-        ? lineAmountSum(lineItems || [])
+        ? lineAmountSum(lineItems || [], order)
         : dispatchQty * rate;
   const totalAmount = plantAmount + freightCharges;
   const totalStr =
-    includeMoney && totalAmount
+    totalAmount > 0
       ? totalAmount.toLocaleString("en-IN", { minimumFractionDigits: 2 })
       : "";
   const invoiceNo = resolveTaxInvoiceLabel(order, { billable: !isNonBillablePage });
@@ -255,8 +325,9 @@ export function mapOrderToRamInvoicePage(order, dispatch, today = formatDateMr()
   if (lineItems?.length) {
     goodsItems = lineItems.map((line, idx) => {
       const qty = Number(line?.numberOfPlants) || 0;
-      const lineRate = includeMoney ? Number(line?.rate) || 0 : 0;
-      const amount = includeMoney ? qty * lineRate : 0;
+      const lineRate = resolvedLineRate(line, order, lineItems.length);
+      const priced = lineRate > 0;
+      const amount = priced ? qty * lineRate : 0;
       return {
         srNo: idx + 1,
         description: buildInvoiceGoodsDescriptionForLine(line, { omitSubtype }),
@@ -270,12 +341,11 @@ export function mapOrderToRamInvoicePage(order, dispatch, today = formatDateMr()
           isBananaPlantOrder(line)
         ) || lotOrBatch,
         quantity: qty ? String(qty) : "",
-        rate: includeMoney && lineRate ? String(lineRate) : "",
+        rate: priced ? String(lineRate) : "",
         unitPer: "Plant.",
-        amount:
-          includeMoney && amount
-            ? amount.toLocaleString("en-IN", { minimumFractionDigits: 2 })
-            : "",
+        amount: priced
+          ? amount.toLocaleString("en-IN", { minimumFractionDigits: 2 })
+          : "",
       };
     });
   } else {
@@ -285,10 +355,10 @@ export function mapOrderToRamInvoicePage(order, dispatch, today = formatDateMr()
         description: goodsDesc,
         lotNo: lotOrBatch,
         quantity: scopedQty ? String(scopedQty) : "",
-        rate: includeMoney && rate ? String(rate) : "",
+        rate: rate > 0 ? String(rate) : "",
         unitPer: "Plant.",
         amount:
-          includeMoney && plantAmount
+          rate > 0 && plantAmount
             ? plantAmount.toLocaleString("en-IN", { minimumFractionDigits: 2 })
             : "",
       },
@@ -371,7 +441,28 @@ export function mapOrderToRamInvoicePages(order, dispatch, today = formatDateMr(
 export function mapDispatchToChallanPages(dispatch, today) {
   const orders = Array.isArray(dispatch?.orderIds) ? dispatch.orderIds : [];
   const dateStr = today || formatDateMr(dispatch?.createdAt || new Date());
-  return orders.flatMap((order) => mapOrderToChallanPages(order, dispatch, dateStr));
+  const groups = new Map();
+  const keys = [];
+  for (const order of orders) {
+    const key = farmerGroupKey(order);
+    if (!groups.has(key)) {
+      groups.set(key, []);
+      keys.push(key);
+    }
+    groups.get(key).push(order);
+  }
+  const pages = [];
+  for (const key of keys) {
+    const group = groups.get(key);
+    pages.push(
+      ...assembleFarmerChallanPages(
+        group.map((order) => mapOrderToChallanPages(order, dispatch, dateStr))
+      )
+    );
+  }
+  const cancelled = String(dispatch?.transportStatus || "").toUpperCase() === "CANCELLED";
+  if (!cancelled) return pages;
+  return pages.map((page) => ({ ...page, cancelled: true }));
 }
 
 export function mapDispatchToRamInvoicePages(dispatch, today, options = {}) {

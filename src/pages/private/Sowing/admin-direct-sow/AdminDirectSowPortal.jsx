@@ -14,6 +14,8 @@ import {
   Typography,
   Chip,
   Divider,
+  ToggleButton,
+  ToggleButtonGroup,
 } from "@mui/material"
 import GrassIcon from "@mui/icons-material/Grass"
 import { NetworkManager, API } from "network/core"
@@ -22,6 +24,7 @@ import { todayYmd, fmtNum } from "./directSowUtils"
 import PlantSubtypeSowList from "./PlantSubtypeSowList"
 import SubtypeDirectSowPanel from "./SubtypeDirectSowPanel"
 import IssuedSowCompletePanel from "./IssuedSowCompletePanel"
+import KombExcessSowForm from "./KombExcessSowForm"
 
 export default function AdminDirectSowPortal() {
   const isSuperAdmin = useIsSuperAdmin()
@@ -36,6 +39,7 @@ export default function AdminDirectSowPortal() {
   const [groups, setGroups] = useState([])
   const [error, setError] = useState("")
   const [selectedGroup, setSelectedGroup] = useState(null)
+  const [kind, setKind] = useState("sowing")
 
   const loadPlants = useCallback(async () => {
     setPlantsLoading(true)
@@ -138,6 +142,25 @@ export default function AdminDirectSowPortal() {
       <Box px={{ xs: 2, md: 3 }} pt={2} maxWidth={1440} mx="auto">
         <Stack spacing={2}>
           <Paper elevation={0} sx={{ p: 2, border: "1px solid #e2e8f0", borderRadius: 2 }}>
+            <ToggleButtonGroup
+              exclusive
+              size="small"
+              value={kind}
+              onChange={(_, next) => {
+                if (next) setKind(next)
+              }}
+              sx={{ mb: 1.5 }}
+            >
+              <ToggleButton value="sowing" sx={{ fontWeight: 800, textTransform: "none", px: 2 }}>
+                Sowing
+              </ToggleButton>
+              <ToggleButton value="komb" sx={{ fontWeight: 800, textTransform: "none", px: 2 }}>
+                Komb
+              </ToggleButton>
+              <ToggleButton value="excess" sx={{ fontWeight: 800, textTransform: "none", px: 2 }}>
+                Excess
+              </ToggleButton>
+            </ToggleButtonGroup>
             <Stack
               direction={{ xs: "column", md: "row" }}
               spacing={2}
@@ -195,7 +218,11 @@ export default function AdminDirectSowPortal() {
 
           {error && <Alert severity="error">{error}</Alert>}
 
-          {!plantId ? (
+          {kind !== "sowing" ? (
+            <Paper elevation={0} sx={{ p: 2, border: "1px solid #e2e8f0", borderRadius: 2 }}>
+              <KombExcessSowForm kind={kind} plants={plants} sowDate={sowDate} onSowed={loadGroups} />
+            </Paper>
+          ) : !plantId ? (
             <Alert severity="info">Select a plant to load subtypes and day cards.</Alert>
           ) : loading ? (
             <Box display="flex" justifyContent="center" py={8}>

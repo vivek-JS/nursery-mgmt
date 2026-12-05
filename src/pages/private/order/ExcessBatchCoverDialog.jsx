@@ -42,17 +42,42 @@ function toYmd(value) {
   return `${y}-${m}-${day}`
 }
 
-/** GET /sowing/excess-batches — free excess per sowing batch within delivery ±windowDays. */
+/** Near window: ready from 12 days before delivery through 3 days after. */
+export const NEAR_PAST_DAYS = 12
+export const NEAR_FUTURE_DAYS = 3
+/** @deprecated use NEAR_FUTURE_DAYS — kept for callers that still pass a single windowDays. */
+export const NEAR_WINDOW_DAYS = NEAR_FUTURE_DAYS
+export const WIDE_FUTURE_DAYS = 15
+export const WIDE_WINDOW_DAYS = WIDE_FUTURE_DAYS
+export const PAPAYA_WINDOW_DAYS = 40
+
+/** Label for an asymmetric ready window, e.g. −12/+3 or ±40. */
+export function windowRangeLabel(pastDays, futureDays) {
+  const past = Math.max(0, Math.floor(Number(pastDays) || 0))
+  const future = Math.max(0, Math.floor(Number(futureDays) || 0))
+  if (past === future) return `±${future}`
+  return `−${past}/+${future}`
+}
+
+/** GET /sowing/excess-batches — free excess per sowing batch within delivery −past / +future. */
 export async function fetchExcessBatches({
   plantId,
   subtypeId,
   deliveryDate,
   need,
-  windowDays = 5,
+  windowDays = NEAR_FUTURE_DAYS,
+  pastWindowDays = NEAR_PAST_DAYS,
   releaseOrderId = null
 }) {
   const instance = NetworkManager(API.sowing.GET_EXCESS_BATCHES)
-  const query = { plantId, subtypeId, deliveryDate: toYmd(deliveryDate), need, windowDays }
+  const query = {
+    plantId,
+    subtypeId,
+    deliveryDate: toYmd(deliveryDate),
+    need,
+    windowDays,
+    pastWindowDays
+  }
   if (releaseOrderId) query.releaseOrderId = releaseOrderId
   const res = await instance.request({}, query)
   if (!res?.data?.success) {
@@ -61,17 +86,13 @@ export async function fetchExcessBatches({
   return res.data.data || null
 }
 
-export const NEAR_WINDOW_DAYS = 5
-export const WIDE_WINDOW_DAYS = 15
-export const PAPAYA_WINDOW_DAYS = 40
-
 export function isPapayaPlantName(name) {
   return String(name || "").trim().toLowerCase() === "papaya"
 }
 
 /**
- * Excess near delivery (±5d); when that cannot cover the whole order, widen to ±15d.
- * Returns { preview, windowDays, widened, nearFree }.
+ * Excess near delivery (−12/+3); when that cannot cover the whole order, widen future to +15.
+ * Returns { preview, windowDays, pastWindowDays, widened, nearFree }.
  */
 export async function fetchExcessWithFallback({
   plantId,
@@ -89,11 +110,13 @@ export async function fetchExcessWithFallback({
       deliveryDate,
       need: needQty,
       windowDays: PAPAYA_WINDOW_DAYS,
+      pastWindowDays: PAPAYA_WINDOW_DAYS,
       releaseOrderId
     })
     return {
       preview,
       windowDays: PAPAYA_WINDOW_DAYS,
+      pastWindowDays: PAPAYA_WINDOW_DAYS,
       widened: false,
       nearFree: Number(preview?.totalFree) || 0
     }
@@ -103,22 +126,36 @@ export async function fetchExcessWithFallback({
     subtypeId,
     deliveryDate,
     need: needQty,
-    windowDays: NEAR_WINDOW_DAYS,
+    windowDays: NEAR_FUTURE_DAYS,
+    pastWindowDays: NEAR_PAST_DAYS,
     releaseOrderId
   })
   const nearFree = Number(near?.totalFree) || 0
   if ((needQty > 0 && nearFree >= needQty) || near?.ownSow?.withinTolerance) {
-    return { preview: near, windowDays: NEAR_WINDOW_DAYS, widened: false, nearFree }
+    return {
+      preview: near,
+      windowDays: NEAR_FUTURE_DAYS,
+      pastWindowDays: NEAR_PAST_DAYS,
+      widened: false,
+      nearFree
+    }
   }
   const wide = await fetchExcessBatches({
     plantId,
     subtypeId,
     deliveryDate,
     need: needQty,
-    windowDays: WIDE_WINDOW_DAYS,
+    windowDays: WIDE_FUTURE_DAYS,
+    pastWindowDays: NEAR_PAST_DAYS,
     releaseOrderId
   })
-  return { preview: wide, windowDays: WIDE_WINDOW_DAYS, widened: true, nearFree }
+  return {
+    preview: wide,
+    windowDays: WIDE_FUTURE_DAYS,
+    pastWindowDays: NEAR_PAST_DAYS,
+    widened: true,
+    nearFree
+  }
 }
 
 /**
@@ -212,7 +249,7 @@ const SHORTFALL_TONES = {
 function ShortfallPanel({
   totalFree,
   needQty,
-  windowDays,
+  windowLabel,
   sowPossible,
   readyDays,
   readyBy,
@@ -223,14 +260,15 @@ function ShortfallPanel({
   const pct = needQty > 0 ? Math.round((totalFree / needQty) * 100) : 0
   const Icon = sowPossible && !plantsOnly ? Sprout : CalendarX
   const none = totalFree <= 0
+  const range = windowLabel || windowRangeLabel(NEAR_PAST_DAYS, NEAR_FUTURE_DAYS)
 
   let title
   let body
   if (plantsOnly) {
     title = none
       ? {
-          en: `No plants available within ±${windowDays} days of this date`,
-          mr: `या तारखेच्या ±${windowDays} दिवसांत रोपे उपलब्ध नाहीत`,
+          en: `No plants available within ${range} days of this date`,
+          mr: `या तारखेच्या ${range} दिवसांत रोपे उपलब्ध नाहीत`,
         }
       : {
           en: `Only ${fmtNum(totalFree)} of ${fmtNum(needQty)} plants available (${pct}%)`,
@@ -243,8 +281,8 @@ function ShortfallPanel({
   } else {
     title = none
       ? {
-          en: `No excess sowing within ±${windowDays} days`,
-          mr: `±${windowDays} दिवसांत जास्तीची पेरणी उपलब्ध नाही`,
+          en: `No excess sowing within ${range} days`,
+          mr: `${range} दिवसांत जास्तीची पेरणी उपलब्ध नाही`,
         }
       : {
           en: `Only ${fmtNum(totalFree)} of ${fmtNum(needQty)} plants in excess (${pct}%)`,
@@ -400,7 +438,7 @@ function SuggestedDays({ days = [], onPickDate, isDatePickable }) {
 }
 
 /**
- * Booking-time popup: excess from sowing batches within delivery ±5 days.
+ * Booking-time popup: excess from sowing batches within delivery −12 / +3 days.
  * Full mode → pick sowing dates summing to need, then cover or SOW_LABEL.
  * Partial mode → read-only list, only SOW_LABEL.
  */
@@ -434,7 +472,10 @@ export default function ExcessBatchCoverDialog({
   const totalFree = Number(preview?.totalFree) || 0
   const needQty = Math.max(0, Math.floor(Number(need) || 0))
   const isFull = needQty > 0 && totalFree >= needQty
-  const windowDays = preview?.windowDays ?? 5
+  const windowDays = preview?.windowDays ?? NEAR_FUTURE_DAYS
+  const pastWindowDays = preview?.pastWindowDays ?? NEAR_PAST_DAYS
+  const rangeLabel = windowRangeLabel(pastWindowDays, windowDays)
+  const nearRangeLabel = windowRangeLabel(NEAR_PAST_DAYS, NEAR_FUTURE_DAYS)
   const blocked =
     !loading && !isFull && (requireFullCover || (blockWhenNoSowing && !sowPossible))
   const [picks, setPicks] = useState({})
@@ -479,14 +520,14 @@ export default function ExcessBatchCoverDialog({
   const canCover = isFull && selected === needQty && !loading
 
   return (
-    <Dialog open={open} onClose={onClose} maxWidth="sm" fullWidth>
+    <Dialog open={open} onClose={onClose} maxWidth="sm" fullWidth disableEnforceFocus>
       <DialogTitle sx={{ fontWeight: 900, pb: 1 }}>
         {blocked
           ? "Delivery date cannot be changed"
           : title
             ? title
             : totalFree > 0 || loading
-              ? `Excess sowing available (±${windowDays} days)`
+              ? `Excess sowing available (${rangeLabel} days)`
               : "Excess sowing check"}
         <Typography component="div" fontWeight={800} fontSize="0.9rem" color="text.secondary">
           {blocked
@@ -494,7 +535,7 @@ export default function ExcessBatchCoverDialog({
             : titleMr
               ? titleMr
               : totalFree > 0 || loading
-                ? `जास्तीची पेरणी उपलब्ध (±${windowDays} दिवस)`
+                ? `जास्तीची पेरणी उपलब्ध (${rangeLabel} दिवस)`
                 : "जास्तीची पेरणी तपासणी"}
         </Typography>
       </DialogTitle>
@@ -522,16 +563,16 @@ export default function ExcessBatchCoverDialog({
           {widened && !loading && (
             <Alert severity="warning" variant="outlined" sx={{ py: 0.5 }}>
               {nearFree > 0
-                ? `Only ${fmtNum(nearFree)} excess within ±${NEAR_WINDOW_DAYS} days of delivery`
-                : `No excess within ±${NEAR_WINDOW_DAYS} days of delivery`}
+                ? `Only ${fmtNum(nearFree)} excess within ${nearRangeLabel} days of delivery`
+                : `No excess within ${nearRangeLabel} days of delivery`}
               {totalFree > 0
-                ? ` — showing sowing entries within ±${windowDays} days (day-wise). Select entries to cover.`
+                ? ` — showing sowing entries within ${rangeLabel} days (day-wise). Select entries to cover.`
                 : "."}
               <Box component="div" sx={{ mt: 0.25 }}>
                 {nearFree > 0
-                  ? `डिलिव्हरीच्या ±${NEAR_WINDOW_DAYS} दिवसांत फक्त ${fmtNum(nearFree)} जास्तीची रोपे`
-                  : `डिलिव्हरीच्या ±${NEAR_WINDOW_DAYS} दिवसांत जास्तीची रोपे नाहीत`}
-                {totalFree > 0 ? ` — ±${windowDays} दिवसांतील पेरणी नोंदी दाखवत आहोत.` : "."}
+                  ? `डिलिव्हरीच्या ${nearRangeLabel} दिवसांत फक्त ${fmtNum(nearFree)} जास्तीची रोपे`
+                  : `डिलिव्हरीच्या ${nearRangeLabel} दिवसांत जास्तीची रोपे नाहीत`}
+                {totalFree > 0 ? ` — ${rangeLabel} दिवसांतील पेरणी नोंदी दाखवत आहोत.` : "."}
               </Box>
             </Alert>
           )}
@@ -562,7 +603,7 @@ export default function ExcessBatchCoverDialog({
             <ShortfallPanel
               totalFree={totalFree}
               needQty={needQty}
-              windowDays={windowDays}
+              windowLabel={rangeLabel}
               sowPossible={sowPossible}
               readyDays={readyDays}
               readyBy={readyBy}
@@ -586,11 +627,9 @@ export default function ExcessBatchCoverDialog({
           ) : rows.length === 0 ? null : (
             <Stack spacing={0.75}>
               <Typography variant="caption" color="text.secondary" fontWeight={700}>
-                All leftover already ready, plus sowings ready within +{windowDays} days of
-                delivery
+                Ready within {rangeLabel} days of delivery only
                 <br />
-                आधी तयार झालेली जास्तीची रोपे, आणि डिलिव्हरीनंतर +{windowDays} दिवसांत तयार होणारी
-                पेरणी
+                डिलिव्हरीच्या फक्त {rangeLabel} दिवसांत तयार होणारी पेरणी
               </Typography>
               {rows.map((r) => {
                 const qty = Math.max(0, Math.floor(Number(picks[r.key]) || 0))
@@ -710,7 +749,9 @@ export default function ExcessBatchCoverDialog({
             variant="contained"
             color="success"
             disabled={!canCover}
-            onClick={() => onCover?.(picksMapToList(picks, rows), picks, windowDays)}
+            onClick={() =>
+              onCover?.(picksMapToList(picks, rows), picks, windowDays, pastWindowDays)
+            }
           >
             {coverLabel} ({fmtNum(selected)})
           </Button>

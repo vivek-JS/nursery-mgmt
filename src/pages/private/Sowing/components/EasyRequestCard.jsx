@@ -119,6 +119,11 @@ export default function EasyRequestCard({
             {card.sowingBuffer ? ` · +${card.sowingBuffer}% buf` : ""}
             {card.sowingMortality ? ` · ${card.sowingMortality}% mort` : ""}
           </Typography>
+          {(card.openOrderNumbers || []).length > 0 && (
+            <Typography variant="caption" fontWeight={800} color="#92400e" display="block">
+              Not sown: {(card.openOrderNumbers || []).map((n) => `#${n}`).join(" ")}
+            </Typography>
+          )}
         </Box>
         {inProgress ? (
           <Chip size="small" label="Sowing in progress" sx={{ height: 22, fontSize: "0.62rem", fontWeight: 800, bgcolor: "#2563eb", color: "#fff" }} />

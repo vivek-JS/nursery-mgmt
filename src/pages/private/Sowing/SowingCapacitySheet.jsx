@@ -39,6 +39,7 @@ import CapacityBoardTable from "./components/CapacityBoardTable"
 import CapacityBoardSummary from "./components/CapacityBoardSummary"
 import StockOnlyTable from "./components/StockOnlyTable"
 import ReadyPlantsMessageDialog from "./components/ReadyPlantsMessageDialog"
+import ExcessAgeModal from "./components/ExcessAgeModal"
 import { downloadSheetsXlsx } from "utils/exportExcel"
 import { dayLabel } from "./capacitySheetUtils"
 import {
@@ -94,6 +95,7 @@ export default function SowingCapacitySheet() {
   const [expanded, setExpanded] = useState(() => new Set())
   const [detail, setDetail] = useState(null)
   const [messageOpen, setMessageOpen] = useState(false)
+  const [excessAge, setExcessAge] = useState(null) // { slotIds? } | "today"
 
   const group = parseGroup(searchParams.get("group")) || 1
   const showParam = searchParams.get("show")
@@ -333,6 +335,7 @@ export default function SowingCapacitySheet() {
         <CapacityBoardSummary
           summary={board.summary}
           onOpen={(slotIds, focus) => setDetail({ slotIds, focus })}
+          onExcessAge={() => setExcessAge({ today: true })}
         />
       ) : null}
 
@@ -478,7 +481,10 @@ export default function SowingCapacitySheet() {
               onSort={onSort}
               expanded={expanded}
               onToggle={onToggle}
-              onOpen={(slotIds, focus) => setDetail({ slotIds, focus })}
+              onOpen={(slotIds, focus) => {
+                if (focus === "excessAge") setExcessAge({ slotIds, title: "Free by age" })
+                else setDetail({ slotIds, focus })
+              }}
             />
           )}
 
@@ -497,6 +503,15 @@ export default function SowingCapacitySheet() {
       ) : null}
 
       <SowingCapacityDrawer detail={detail} onClose={() => setDetail(null)} />
+      <ExcessAgeModal
+        open={Boolean(excessAge)}
+        onClose={() => setExcessAge(null)}
+        today={board.today}
+        slotIds={excessAge?.slotIds}
+        rows={excessAge?.today ? board.rows : undefined}
+        title={excessAge?.title || (excessAge?.today ? "Now · free by age" : "Free by age")}
+        subtitle={excessAge?.subtitle}
+      />
       <ReadyPlantsMessageDialog
         open={messageOpen}
         onClose={() => setMessageOpen(false)}

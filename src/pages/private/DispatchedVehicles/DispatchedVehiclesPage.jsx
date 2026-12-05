@@ -2,14 +2,17 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { LayoutGrid, List, Package, RefreshCw, Search, Truck, User } from "lucide-react";
 import { NetworkManager, API } from "network/core";
 import { Toast } from "helpers/toasts/toastHelper";
+import { useIsAccountantAssistant } from "utils/roleUtils";
 import DispatchAccordion from "../dashboard/DispatchAccordion";
 import DispatchForm from "../dashboard/DispatchedForm";
 import DeliveryChallanPDF from "../dashboard/DeliveryChallan";
 import RamBiotechInvoicePDF from "../dashboard/RamBiotechInvoicePDF";
 import CollectSlipPDF from "../dashboard/CollectSlipPDF";
 import OrderCompleteDialog from "../dashboard/OrderCompleteDialog";
+import InstantOrderCompleteDialog from "./InstantOrderCompleteDialog";
 import CompletedDeliveryViewDialog from "../dashboard/CompletedDeliveryViewDialog";
 import DispatchedVehiclesTable from "./DispatchedVehiclesTable";
+import ChangeFleetDialog from "./ChangeFleetDialog";
 import DispatchedVehiclesStats from "./DispatchedVehiclesStats";
 import DispatchDateFilter from "./DispatchDateFilter";
 import { useDispatchVehicleDialogs } from "./useDispatchVehicleDialogs";
@@ -32,22 +35,29 @@ const PAGE_SIZE = 20;
 const DEFAULT_DATE_PRESET = "today";
 
 export default function DispatchedVehiclesPage() {
-  const initialRange = resolveDatePresetRange(DEFAULT_DATE_PRESET);
+  const isAccountantAssistant = useIsAccountantAssistant();
+  const initialRange = isAccountantAssistant
+    ? { startDate: "", endDate: "" }
+    : resolveDatePresetRange(DEFAULT_DATE_PRESET);
   const [dispatches, setDispatches] = useState([]);
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
   const [hasMore, setHasMore] = useState(true);
   const [search, setSearch] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
+  const [ledger, setLedger] = useState("new");
   const [statusTab, setStatusTab] = useState("ALL");
-  const [datePreset, setDatePreset] = useState(DEFAULT_DATE_PRESET);
+  const [datePreset, setDatePreset] = useState(isAccountantAssistant ? "all" : DEFAULT_DATE_PRESET);
   const [startDate, setStartDate] = useState(initialRange.startDate);
   const [endDate, setEndDate] = useState(initialRange.endDate);
   const [viewMode, setViewMode] = useState("table");
   const [pdfBusyId, setPdfBusyId] = useState(null);
   const [completeViewDispatch, setCompleteViewDispatch] = useState(null);
+  const [fleetDispatch, setFleetDispatch] = useState(null);
   const pageRef = useRef(1);
   const loadMoreInFlightRef = useRef(false);
+  /** Drops a slow response after the date range or filters change. */
+  const requestGen = useRef(0);
 
   useEffect(() => {
     const t = setTimeout(() => setDebouncedSearch(search.trim()), 350);
@@ -57,16 +67,19 @@ export default function DispatchedVehiclesPage() {
   const loadPage = useCallback(
     async (page) => {
       const inst = NetworkManager(API.DISPATCHED.GET_TRAYS);
-      const query = { paged: "1", page, limit: PAGE_SIZE };
+      const query = { paged: "1", page, limit: PAGE_SIZE, ledger, summary: "1" };
       if (debouncedSearch) query.search = debouncedSearch;
-      else if (startDate && endDate) {
+      if (startDate && endDate) {
         query.startDate = startDate;
         query.endDate = endDate;
       }
       if (statusTab !== "ALL") query.transportStatus = statusTab;
+      if (isAccountantAssistant) query.paymentPending = "1";
       const response = await inst.request({}, query);
-      const rows = Array.isArray(response.data?.data) ? response.data.data : [];
-      const pag = response.data?.pagination;
+      const body = response?.data || {};
+      const rows = Array.isArray(body.data) ? body.data : [];
+      const pag =
+        body.pagination && typeof body.pagination === "object" ? body.pagination : body;
       const curPage = Number(pag?.page) || page;
       const totalPages = Number(pag?.pages);
       let more = true;
@@ -79,8 +92,22 @@ export default function DispatchedVehiclesPage() {
       }
       return { rows, curPage, more };
     },
-    [debouncedSearch, endDate, startDate, statusTab]
+    [debouncedSearch, endDate, isAccountantAssistant, ledger, startDate, statusTab]
   );
+
+  const handleLedger = useCallback((next) => {
+    setLedger(next);
+    if (next === "old" || isAccountantAssistant) {
+      setDatePreset("all");
+      setStartDate("");
+      setEndDate("");
+      return;
+    }
+    const range = resolveDatePresetRange(DEFAULT_DATE_PRESET);
+    setDatePreset(DEFAULT_DATE_PRESET);
+    setStartDate(range.startDate);
+    setEndDate(range.endDate);
+  }, [isAccountantAssistant]);
 
   const handleDatePreset = useCallback((presetId) => {
     const range = resolveDatePresetRange(presetId);
@@ -96,20 +123,23 @@ export default function DispatchedVehiclesPage() {
   }, []);
 
   const refreshList = useCallback(async () => {
+    const gen = ++requestGen.current;
     setLoading(true);
     setHasMore(true);
     try {
       pageRef.current = 1;
       // List API already attaches agriLoadBlocked / agriLoadBlockedBy — no second bulk status call.
       const { rows, curPage, more } = await loadPage(1);
+      if (gen !== requestGen.current) return;
       pageRef.current = curPage;
       setHasMore(more);
       setDispatches(rows);
     } catch (err) {
+      if (gen !== requestGen.current) return;
       console.error(err);
       Toast.error("Failed to load dispatches");
     } finally {
-      setLoading(false);
+      if (gen === requestGen.current) setLoading(false);
     }
   }, [loadPage]);
 
@@ -172,11 +202,13 @@ export default function DispatchedVehiclesPage() {
 
   const loadMore = useCallback(async () => {
     if (!hasMore || loadingMore || loadMoreInFlightRef.current || loading) return;
+    const gen = requestGen.current;
     loadMoreInFlightRef.current = true;
     setLoadingMore(true);
     try {
       const next = pageRef.current + 1;
       const { rows, curPage, more } = await loadPage(next);
+      if (gen !== requestGen.current) return;
       pageRef.current = curPage;
       setHasMore(more);
       setDispatches((prev) => {
@@ -220,14 +252,16 @@ export default function DispatchedVehiclesPage() {
             <Truck size={26} />
           </div>
           <div>
-            <h1 className="text-2xl font-bold text-gray-900">Dispatched Vehicles</h1>
+            <h1 className="text-2xl font-bold text-gray-900">Complete Orders</h1>
             <p className="text-sm text-gray-500">
-              Full dispatch management — form, documents, complete &amp; delete
+              {isAccountantAssistant
+                ? "Dispatched orders with a payment balance — remaining amount and office notes"
+                : "Vehicles & instant pickups — documents, complete & invoice"}
             </p>
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <ViewToggle active={viewMode} onChange={setViewMode} />
+          {!isAccountantAssistant ? <ViewToggle active={viewMode} onChange={setViewMode} /> : null}
           <button
             type="button"
             onClick={() => void refreshList()}
@@ -240,12 +274,40 @@ export default function DispatchedVehiclesPage() {
 
       <DispatchedVehiclesStats stats={stats} />
 
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="inline-flex rounded-xl border border-gray-200 bg-white p-1 shadow-sm">
+          {[
+            { id: "new", label: "New" },
+            { id: "old", label: "Old" },
+          ].map((tab) => (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => handleLedger(tab.id)}
+              className={`px-4 py-1.5 rounded-lg text-sm font-semibold transition ${
+                ledger === tab.id
+                  ? "bg-green-600 text-white shadow-sm"
+                  : "text-gray-600 hover:bg-gray-50"
+              }`}
+            >
+              {tab.label}
+            </button>
+          ))}
+        </div>
+        <p className="text-xs text-gray-500">
+          {ledger === "new"
+            ? "Vehicles created after the fresh start. This stays empty until a new vehicle is added."
+            : "Vehicles already in the system. Their status and stock are unchanged."}
+        </p>
+      </div>
+
       <DispatchDateFilter
         startDate={startDate}
         endDate={endDate}
         activePreset={datePreset}
         onPreset={handleDatePreset}
         onRangeChange={handleDateRangeChange}
+        showAll={ledger === "old" || isAccountantAssistant}
       />
 
       <div className="flex flex-col lg:flex-row lg:items-center gap-3">
@@ -320,7 +382,7 @@ export default function DispatchedVehiclesPage() {
         </div>
       ) : null}
 
-      {viewMode === "table" ? (
+      {viewMode === "table" || isAccountantAssistant ? (
         <>
           <DispatchedVehiclesTable
             dateGroups={dateGroups}
@@ -333,7 +395,17 @@ export default function DispatchedVehiclesPage() {
             onCollectSlip={dialogs.openCollectSlip}
             onCompleteOrder={dialogs.openCompleteOrder}
             onViewCompleteForm={setCompleteViewDispatch}
+            onCancelDispatch={dialogs.cancelDispatch}
             onDeleteDispatch={dialogs.deleteDispatch}
+            onChangeFleet={setFleetDispatch}
+            readOnly={isAccountantAssistant}
+            emptyHint={
+              isAccountantAssistant
+                ? "No dispatched orders with a payment balance in this filter."
+                : ledger === "new"
+                  ? "New vehicles show up here after they are created."
+                  : "No older vehicles in this filter."
+            }
           />
           <InfiniteScrollSentinel
             hasMore={hasMore}
@@ -347,7 +419,13 @@ export default function DispatchedVehiclesPage() {
           <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-green-600" />
         </div>
       ) : dispatches.length === 0 ? (
-        <EmptyState search={debouncedSearch} statusTab={statusTab} startDate={startDate} endDate={endDate} />
+        <EmptyState
+          search={debouncedSearch}
+          statusTab={statusTab}
+          startDate={startDate}
+          endDate={endDate}
+          ledger={ledger}
+        />
       ) : (
         <div className="space-y-6">
           {dateGroups.map((group) => (
@@ -372,7 +450,9 @@ export default function DispatchedVehiclesPage() {
                       dialogs.openInvoice(dispatch, aadharByOrderId)
                     }
                     onCompleteOrder={dialogs.openCompleteOrder}
+                    onCancelDispatch={dialogs.cancelDispatch}
                     onDeleteDispatch={dialogs.deleteDispatch}
+                    onChangeFleet={setFleetDispatch}
                   />
                 ))}
               </div>
@@ -438,22 +518,41 @@ export default function DispatchedVehiclesPage() {
       {invoiceAadharDialog}
       {duplicateInvoiceDialog}
 
-      {dialogs.isOrderCompleteOpen && dialogs.selectedDispatch && (
-        <OrderCompleteDialog
-          open={dialogs.isOrderCompleteOpen}
-          onClose={() => {
-            dialogs.setIsOrderCompleteOpen(false);
-            dialogs.setSelectedDispatch(null);
-          }}
-          dispatchData={dialogs.selectedDispatch}
-          onSuccess={() => void refreshList()}
-        />
-      )}
+      {dialogs.isOrderCompleteOpen && dialogs.selectedDispatch ? (
+        dialogs.selectedDispatch.isInstantPickup ? (
+          <InstantOrderCompleteDialog
+            open={dialogs.isOrderCompleteOpen}
+            onClose={() => {
+              dialogs.setIsOrderCompleteOpen(false);
+              dialogs.setSelectedDispatch(null);
+            }}
+            dispatchData={dialogs.selectedDispatch}
+            onSuccess={() => void refreshList()}
+          />
+        ) : (
+          <OrderCompleteDialog
+            open={dialogs.isOrderCompleteOpen}
+            onClose={() => {
+              dialogs.setIsOrderCompleteOpen(false);
+              dialogs.setSelectedDispatch(null);
+            }}
+            dispatchData={dialogs.selectedDispatch}
+            onSuccess={() => void refreshList()}
+          />
+        )
+      ) : null}
 
       <CompletedDeliveryViewDialog
         open={Boolean(completeViewDispatch)}
         onClose={() => setCompleteViewDispatch(null)}
         dispatch={completeViewDispatch}
+      />
+
+      <ChangeFleetDialog
+        open={Boolean(fleetDispatch)}
+        dispatch={fleetDispatch}
+        onClose={() => setFleetDispatch(null)}
+        onSaved={() => void refreshList()}
       />
     </div>
   );
@@ -523,7 +622,7 @@ function InfiniteScrollSentinel({ hasMore, loadingMore, disabled = false, onLoad
   );
 }
 
-function EmptyState({ search, statusTab, startDate, endDate }) {
+function EmptyState({ search, statusTab, startDate, endDate, ledger = "new" }) {
   return (
     <div className="text-center py-16 rounded-xl border border-dashed border-gray-200 bg-white">
       <Package className="mx-auto text-gray-300 mb-3" size={48} />
@@ -531,11 +630,15 @@ function EmptyState({ search, statusTab, startDate, endDate }) {
       <p className="text-sm text-gray-500 mt-1">
         {search
           ? `No results for "${search}".`
-          : statusTab !== "ALL"
-            ? `No dispatches with status ${statusTab}.`
-            : startDate && endDate
-              ? `No dispatches between ${startDate} and ${endDate}.`
-              : "No dispatches found."}
+          : ledger === "new" && statusTab === "ALL" && !startDate
+            ? "New vehicles show up here after they are created."
+            : statusTab !== "ALL"
+              ? `No dispatches with status ${statusTab}.`
+              : startDate && endDate
+                ? `No dispatches between ${startDate} and ${endDate}.`
+                : ledger === "new"
+                  ? "New vehicles show up here after they are created."
+                  : "No older vehicles in this filter."}
       </p>
     </div>
   );

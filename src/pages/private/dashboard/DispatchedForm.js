@@ -50,8 +50,11 @@ import { syncDispatchOrderGiftLines } from "utils/dispatchOrderGifts"
 import { formatSplitAttributionLineage } from "./orderEditUtils"
 import { transformGetDispatchToMap } from "../DispatchedVehicles/dispatchFormHelpers"
 import {
+  autofillLoadMoreQuantities,
   buildDispatchOrderQuantityMaps,
+  orderDispatchDetailKey,
   orderRowKeyFromOrder,
+  pendingLoadMoreQty,
   repairDispatchOrderQuantities,
   resolveDispatchQtyForOrder,
   withDispatchPlantFallback,
@@ -315,6 +318,7 @@ const syncPlantsWithAutoTargets = (plants, qtyMap, cavities, getId, plantCmsById
       cavitySize: g.cavitySize,
       numberPerCrate: g.numberPerCrate,
       freePlantsPerCrate,
+      billedQuantity: g.qty,
       pickupDetails: [],
       autoSelected: true,
       crates: buildDisplayCrateLines(
@@ -490,10 +494,16 @@ const DispatchForm = ({
   const getSelectedOrdersArray = () =>
     Array.from(getOrdersSourceMap()?.values?.() || []).filter((order) => Boolean(orderRowKey(order)))
 
-  /** Order was topped up after load — remaining > 0 means this vehicle can take more plants. */
+  /** Office top-up not yet on this line. A partial leftover does not count. */
   const ordersNeedMoreLoad = useMemo(() => {
-    return getSelectedOrdersArray().some((order) => orderRemainingForDispatch(order) > 0)
-  }, [open, mode, isEditing, editOrdersMap, createOrdersMap, selectedOrders])
+    const details = dispatchData?.orderDispatchDetails || []
+    return getSelectedOrdersArray().some((order) => {
+      const key = orderRowKey(order)
+      const row = details.find((d) => orderDispatchDetailKey(d?.orderId) === key)
+      const saved = Math.max(0, Number(row?.dispatchQuantity) || 0)
+      return pendingLoadMoreQty(order, saved, row) > 0
+    })
+  }, [open, mode, isEditing, editOrdersMap, createOrdersMap, selectedOrders, dispatchData])
 
   const transportStatus = String(dispatchData?.transportStatus || "").toUpperCase()
   const canEditDispatch = transportStatus !== "DELIVERED" && transportStatus !== "CANCELLED"
@@ -605,7 +615,7 @@ const DispatchForm = ({
     return doc
   }
 
-  /** Enter edit with live remainingPlants so +qty on a loaded order can raise dispatch qty. */
+  /** Enter edit with live remainingPlants; autofill qty = already on dispatch + remaining to load. */
   const startDispatchEdit = async () => {
     let liveOrdersMap = selectedOrders ? new Map(selectedOrders) : new Map()
     let docForQty = dispatchData
@@ -619,12 +629,26 @@ const DispatchForm = ({
     } catch {
       /* keep current snapshot */
     }
-    const { qtyMap } = buildDispatchOrderQuantityMaps(docForQty, [...liveOrdersMap.values()])
+    const orders = [...liveOrdersMap.values()]
+    const { qtyMap: baseQty } = buildDispatchOrderQuantityMaps(docForQty, orders)
+    // Snapshot of what was already on this dispatch before we raise for load-more.
+    const savedBeforeFill = new Map(baseQty)
+    const { qtyMap, raised } = autofillLoadMoreQuantities(
+      orders,
+      baseQty,
+      dispatchExtraQty,
+      docForQty?.orderDispatchDetails || []
+    )
     setEditOrdersMap(liveOrdersMap)
     setOrderQuantities(qtyMap)
     orderQuantitiesRef.current = qtyMap
-    savedDispatchQtyRef.current = new Map(qtyMap)
+    savedDispatchQtyRef.current = savedBeforeFill
     setIsEditing(true)
+    if (raised > 0) {
+      Toast.info(
+        `Autofilled +${raised.toLocaleString("en-IN")} remaining plants to load. Save so shed can load the extra.`
+      )
+    }
   }
 
   const fetchEligibleOrdersForEditAdd = async () => {
@@ -1198,8 +1222,23 @@ const DispatchForm = ({
           })
         })
 
-        // Process crates for this cavity
-        if (cavityGroup.crates && cavityGroup.crates.length > 0) {
+        // Process crates for this cavity. plantCount is pack qty (order + free).
+        const billedQty = Number(cavityGroup.billedQuantity) || 0
+        const packed =
+          billedQty > 0 && cavityGroup.cavitySize && cavityGroup.numberPerCrate
+            ? buildCratesPayloadForQuantity({
+                dispatchQuantity: billedQty,
+                cavityId: cavityGroup.cavity,
+                cavityName: cavityGroup.cavityName,
+                cavitySize: cavityGroup.cavitySize,
+                numberPerCrate: cavityGroup.numberPerCrate,
+                freePlantsPerCrate:
+                  cavityGroup.freePlantsPerCrate ?? plant.freePlantsPerCrate ?? 0,
+              })
+            : null
+        if (packed) {
+          cratesList.push(packed)
+        } else if (cavityGroup.crates && cavityGroup.crates.length > 0) {
           const totalCrateCount = cavityGroup.crates.reduce(
             (sum, crate) => sum + (crate.numberOfCrates || 0),
             0
@@ -2228,8 +2267,8 @@ const DispatchForm = ({
         {isViewMode && !isEditing && ordersNeedMoreLoad && canEditDispatch && (
           <div className="flex items-center justify-between gap-2 bg-amber-50 border border-amber-200 rounded-lg p-3">
             <div className="text-sm text-amber-950 font-semibold">
-              Orders have plants left to load (e.g. after +qty edit). Use Edit to raise dispatch qty,
-              then save — shed can load the extra.
+              Office added plants on an order. Edit adds that extra once — it is not added again,
+              and plants left for a later vehicle stay there.
             </div>
             <Button
               variant="contained"

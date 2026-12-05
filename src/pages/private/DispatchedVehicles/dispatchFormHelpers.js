@@ -1,5 +1,6 @@
 import moment from "moment";
 import { normalizeDispatchOrderPlantFields } from "utils/orderPlantResolve";
+import { applyLiveOrderPricing } from "./orderPricingOverlay";
 
 export function parseDispatchFromGetByIdResponse(res) {
   const raw = res?.data?.data ?? res?.data;
@@ -31,26 +32,40 @@ export function mergeDispatchWithFreshDetail(listRow, freshDetail) {
     const fromDetailsOff = o.details?.officialDeliveryChallanNumber;
     const offVal =
       fromFreshOff || (fromDetailsOff != null ? String(fromDetailsOff).trim() : "");
-    const farmer =
-      f.farmer && typeof f.farmer === "object"
-        ? {
-            name: f.farmer.name,
-            mobileNumber: f.farmer.mobileNumber,
-            village: f.farmer.village,
-          }
-        : o.details?.farmer;
+    const freshFarmer = f.farmer && typeof f.farmer === "object" ? f.farmer : null;
+    const listFarmer = o.details?.farmer;
+    const farmer = freshFarmer
+      ? {
+          name: freshFarmer.name || listFarmer?.name,
+          mobileNumber: freshFarmer.mobileNumber ?? freshFarmer.mobile ?? listFarmer?.mobileNumber,
+          village: freshFarmer.village || listFarmer?.village,
+          taluka: freshFarmer.taluka || listFarmer?.taluka,
+          talukaName: freshFarmer.talukaName || listFarmer?.talukaName,
+          district: freshFarmer.district || listFarmer?.district,
+          districtName: freshFarmer.districtName || listFarmer?.districtName,
+          state: freshFarmer.state || listFarmer?.state,
+          stateName: freshFarmer.stateName || listFarmer?.stateName,
+        }
+      : listFarmer;
     const freightVal =
       f.freightCharges != null && f.freightCharges !== ""
         ? Math.max(0, Number(f.freightCharges) || 0)
+        : null;
+    const liveRemaining =
+      f.remainingPlants != null && Number.isFinite(Number(f.remainingPlants))
+        ? Number(f.remainingPlants)
         : null;
     const merged = {
       ...o,
       ...(dcVal ? { deliveryChallanInvoiceNumber: dcVal } : {}),
       ...(offVal ? { officialDeliveryChallanNumber: offVal } : {}),
+      ...(Array.isArray(f.payment) ? { payment: f.payment } : {}),
+      ...(f.instantDispatch != null ? { instantDispatch: Boolean(f.instantDispatch) } : {}),
       ...(freightVal != null ? { freightCharges: freightVal } : {}),
       ...(f.plantName != null ? { plantName: f.plantName } : {}),
       ...(f.plantSubtype != null ? { plantSubtype: f.plantSubtype } : {}),
       ...(f.plantLineItems != null ? { plantLineItems: f.plantLineItems } : {}),
+      ...(liveRemaining != null ? { remainingPlants: liveRemaining } : {}),
       details: {
         ...(o.details || {}),
         ...(dcVal ? { deliveryChallanInvoiceNumber: dcVal } : {}),
@@ -58,13 +73,15 @@ export function mergeDispatchWithFreshDetail(listRow, freshDetail) {
         ...(Array.isArray(f.payment) ? { payment: f.payment } : {}),
         ...(farmer ? { farmer } : {}),
         ...(freightVal != null ? { freightCharges: freightVal } : {}),
+        ...(liveRemaining != null ? { remainingPlants: liveRemaining } : {}),
       },
     };
-    return normalizeDispatchOrderPlantFields(merged);
+    return normalizeDispatchOrderPlantFields(applyLiveOrderPricing(merged, f));
   });
   return {
     ...listRow,
     ...freshDetail,
+    isInstantPickup: Boolean(listRow?.isInstantPickup || freshDetail?.isInstantPickup),
     plantsDetails: freshDetail.plantsDetails ?? listRow.plantsDetails,
     orderDispatchDetails: freshDetail.orderDispatchDetails ?? listRow.orderDispatchDetails,
     transportStatus: freshDetail.transportStatus ?? listRow.transportStatus,

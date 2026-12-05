@@ -48,6 +48,30 @@ export function fmtTime(d) {
   })
 }
 
+/** June. Shown in the sow-date column instead of the date. */
+export const OLD_SOWING_NAME = "Old/June"
+
+export function sowDateLabel(row) {
+  const name = String(row?.sowingName || "").trim()
+  if (!name) return fmtDay(row?.sowingDate || row?.sowingCompletedDate)
+  const key = name.toLowerCase().replace(/\s+/g, "")
+  if (
+    key === "old" ||
+    key === "june" ||
+    key === "jine" ||
+    key === "old/june" ||
+    key === "old/jine" ||
+    key === "old/जुने" ||
+    name === "जुने" ||
+    name === "जून" ||
+    name === "Old/जुने" ||
+    name === OLD_SOWING_NAME
+  ) {
+    return OLD_SOWING_NAME
+  }
+  return name
+}
+
 export function fmtDay(d) {
   if (!d) return "—"
   const day = parseDayString(d)
@@ -83,11 +107,25 @@ export function fmtPkt(n) {
 
 export function mortalityOf(row) {
   const s = row?.affectedSlot
-  if (!s?.batchId) return null
+  // Ready / Exp. ready use ready-day + batch numbers — do not hard-require slot id.
+  if (!s) return null
+  if (!s.batchId && s.bufferPlants == null && s.batchExpectedMortality == null) return null
+  // Ready plants / not-received: no CMS mortality — full sowed is exp. ready.
+  if (s.noMortalityReserve) return 0
   if (s.bufferPlants != null) {
     return Math.max(0, Number(s.bufferPlants) - (Number(s.mortalityMovedToExcess) || 0))
   }
   return Number(s.batchExpectedMortality) || 0
+}
+
+/** Plants still here to go out = expected ready − plants already out. */
+export function remainingOutOf(row, ready = expectedReadyOf(row)) {
+  const out = Math.max(0, Math.floor(Number(row?.dispatchedPlants) || 0))
+  if (ready == null) {
+    const stored = Number(row?.remainingPlants)
+    return Number.isFinite(stored) ? Math.floor(stored) : null
+  }
+  return ready - out
 }
 
 /** Expected ready after sow = sowed − exp. mortality (saleable pool before cover). */
@@ -97,7 +135,7 @@ export function expectedReadyOf(row) {
     Number(row?.affectedSlot?.batchPlantsSowed) ||
     0
   const mort = mortalityOf(row)
-  if (!(sowed > 0) || mort == null || !row?.affectedSlot?.batchId) return null
+  if (!(sowed > 0) || mort == null) return null
   return Math.max(0, sowed - mort)
 }
 
@@ -108,9 +146,15 @@ export function reserveOf(row) {
   return Number(s.batchExpectedMortality) || 0
 }
 
-/** Excess = sowed − exp. mortality − cover (+ mortality already moved is in mortalityOf). */
+/**
+ * Bookable excess — the batch stamp (`excessPlants` / shownExcess).
+ * Same number as shed-ops and dispatch free. Do not recompute from exp. ready,
+ * or an empty cover cell shows the whole pool as excess.
+ */
 export function excessOf(row) {
   if (row?.isIrrelevant || row?.affectedSlot?.isIrrelevant) return 0
+  const painted = row?.excessPlants != null ? row.excessPlants : row?.affectedSlot?.excessPlants
+  if (painted != null && painted !== "") return Math.max(0, Math.floor(Number(painted) || 0))
   const sowed =
     Number(row?.sowedQuantity) ||
     Number(row?.affectedSlot?.batchPlantsSowed) ||
@@ -119,8 +163,7 @@ export function excessOf(row) {
   if (sowed > 0 && mort != null && row?.affectedSlot?.batchId) {
     return Math.max(0, sowed - mort - coverOf(row))
   }
-  if (row?.affectedSlot?.batchId) return Math.max(0, Number(row.affectedSlot.excessPlants) || 0)
-  return Math.max(0, Number(row?.excessPlants) || 0)
+  return 0
 }
 
 export function coverOf(row) {
@@ -129,7 +172,23 @@ export function coverOf(row) {
 }
 
 export function readyDateOf(row) {
-  return row?.affectedSlot?.plantReadyDate || row?.plantReadyDate || ""
+  return (
+    row?.affectedSlot?.plantReadyDate ||
+    row?.plantReadyDate ||
+    row?.orderReadyDate ||
+    row?.affectedSlot?.startDay ||
+    ""
+  )
+}
+
+/** Named sowings (Old/June, Fresh) show the name. Pending receive still shows its ready date. */
+export function readyDateLabel(row) {
+  const pending = row?.readyPlantsPending === true || row?.readyPlantsReceived === false
+  if (!pending) {
+    const name = String(row?.sowingName || "").trim()
+    if (name) return sowDateLabel(row)
+  }
+  return fmtDay(readyDateOf(row))
 }
 
 export function fmtNum(n) {

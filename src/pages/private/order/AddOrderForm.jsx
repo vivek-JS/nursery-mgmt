@@ -63,16 +63,23 @@ import {
 } from "@mui/icons-material"
 import moment from "moment"
 import { resolveEffectiveRate, mapSubtypeOption, sanitizeRateInput } from "utils/resolveEffectiveRate"
-import ExcessBatchCoverDialog, {
+import CollectionExcessPopup, { fetchCollectionExcessWithFallback } from "./CollectionExcessPopup"
+import {
   SOW_LABEL,
   COVER_LABEL,
-  fetchExcessBatches,
+  isPapayaPlantName,
+  PAPAYA_WINDOW_DAYS,
+  NEAR_PAST_DAYS,
+  NEAR_FUTURE_DAYS,
+  windowRangeLabel,
   fmtNum as fmtCoverNum,
   offsetChipLabel,
   summarizePicks,
 } from "./ExcessBatchCoverDialog"
 import LocationSelector from "components/LocationSelector"
 import SearchableSelect from "components/FormField/SearchableSelect"
+import { bookedSubtypeId, complementaryPair, visibleOrderSubtypes } from "./complementarySubtype"
+import WhatsAppOrderPaste from "./WhatsAppOrderPaste"
 import InstantPlantLineItems, {
   validateInstantPlantLines,
 } from "./components/InstantPlantLineItems"
@@ -81,6 +88,53 @@ import InstantPlantLineItems, {
 const DATE_PICKER_FORMAT = "dd-MMMM-yyyy"
 /** moment — same display as DATE_PICKER_FORMAT */
 const DISPLAY_DATE_FORMAT = "DD-MMMM-YYYY"
+
+/** Tray cavity count applied automatically when the plant is selected. */
+const DEFAULT_CAVITY_BY_PLANT = [
+  { keys: ["muskmelon", "musk melon", "खरबूज", "kharbuj"], cavity: 126 },
+  { keys: ["watermelon", "water melon", "टरबूज", "tarbooj"], cavity: 126 },
+  { keys: ["papaya", "पपई", "papai"], cavity: 60 },
+  { keys: ["banana", "keli", "केळ", "केळी"], cavity: 8 },
+]
+
+const normalizePlantKey = (name) =>
+  String(name || "")
+    .trim()
+    .toLowerCase()
+    .replace(/[\s_-]+/g, "")
+
+const defaultCavityCountForPlantName = (name) => {
+  const key = normalizePlantKey(name)
+  if (!key) return null
+  const hit = DEFAULT_CAVITY_BY_PLANT.find((row) =>
+    row.keys.some((alias) => {
+      const a = normalizePlantKey(alias)
+      return a && (key === a || key.includes(a) || a.includes(key))
+    })
+  )
+  return hit ? hit.cavity : null
+}
+
+const trayIdForCavityCount = (cavityList, count) => {
+  if (count == null || !Array.isArray(cavityList)) return ""
+  const want = Number(count)
+  const tray = cavityList.find((t) => Number(t.cavity) === want)
+  return tray?.value ? String(tray.value) : ""
+}
+
+const resolvePlantLabel = (plantId, plantList = []) => {
+  if (plantId == null || plantId === "") return ""
+  const id = String(plantId)
+  const row = plantList.find((p) => String(p.value) === id)
+  return row?.label || row?.name || ""
+}
+
+const cavityIdForPlant = (plantIdOrLabel, plantList, cavityList) => {
+  const label =
+    resolvePlantLabel(plantIdOrLabel, plantList) || String(plantIdOrLabel || "")
+  const count = defaultCavityCountForPlantName(label)
+  return trayIdForCavityCount(cavityList, count)
+}
 
 const POPUP_SELECTOR = ".MuiMenu-paper, .MuiPopover-paper, .MuiPickersPopper-root, .MuiPickersLayout-root"
 
@@ -476,6 +530,7 @@ const AddOrderForm = ({
   const { classes } = useStyles()
   const prefillAppliedRef = useRef(false)
   const copyPrefillAppliedRef = useRef(false)
+  const pastedCavityRef = useRef("")
   const formRootRef = useRef(null)
   
   // ============================================================================
@@ -588,11 +643,15 @@ const AddOrderForm = ({
   // DROPDOWN DATA STATE
   // ============================================================================
   const [plants, setPlants] = useState([])
+  const plantsRef = useRef([])
+  plantsRef.current = plants
   const [subTypes, setSubTypes] = useState([])
   const [slots, setSlots] = useState([])
   const [sales, setSales] = useState([])
   const [dealers, setDealers] = useState([])
   const [cavities, setCavities] = useState([])
+  /** When a pasted number is not a saved farmer, keep the name and place from the message. */
+  const keepPastedFarmerRef = useRef(false)
 
   // ============================================================================
   // SLOT & PRODUCT STATE
@@ -695,7 +754,7 @@ const AddOrderForm = ({
   useEffect(() => {
     if (debouncedMobileNumber?.length === 10) {
       setMobileLoading(true)
-      getFarmerByMobile(debouncedMobileNumber)
+      getFarmerByMobile(debouncedMobileNumber, { silent: keepPastedFarmerRef.current })
     } else if (farmerData && debouncedMobileNumber?.length < 10) {
       resetFarmerData()
     }
@@ -715,6 +774,13 @@ const AddOrderForm = ({
       loadSlots(formData.plant, formData.subtype)
     }
   }, [formData?.plant, formData?.subtype, quotaType, dealerWallet, formData?.dealer, bulkOrder])
+
+  // GH 15 is not a bookable variety when Pandurang is on the same plant.
+  useEffect(() => {
+    const nextId = bookedSubtypeId(subTypes, formData?.subtype)
+    if (!nextId || String(nextId) === String(formData?.subtype || "")) return
+    handleInputChange("subtype", nextId)
+  }, [subTypes, formData?.subtype])
 
   // Refresh catalog lists when the dialog opens so dropdowns are not stale.
   // Prefill flags stay set if the dialog was only dismissed, so reopening keeps typed data.
@@ -786,6 +852,17 @@ const AddOrderForm = ({
     }))
   }, [open, initialPlantId, initialSubtypeId, plants, copyFromOrder])
 
+  // Banana 8, watermelon/muskmelon 126, papaya 60 — unless the pasted message named a media/cavity.
+  useEffect(() => {
+    if (!formData?.plant || cavities.length === 0) return
+    const pasted = pastedCavityRef.current
+    const pastedId = pasted ? trayIdForCavityCount(cavities, pasted) : ""
+    if (pasted) pastedCavityRef.current = ""
+    const id = pastedId || cavityIdForPlant(formData.plant, plants, cavities)
+    if (!id) return
+    setFormData((prev) => (String(prev.cavity) === String(id) ? prev : { ...prev, cavity: id }))
+  }, [formData?.plant, cavities, plants])
+
   useEffect(() => {
     if (!open || !initialSlotId || copyFromOrder) return
     if (allSlots.length === 0) return
@@ -806,11 +883,11 @@ const AddOrderForm = ({
     if (availableQty != null) setAvailable(availableQty)
   }, [open, initialSlotId, initialStartDay, allSlots])
 
-  // When admin picks dealer vs sales attribution, refresh that list from the server.
+  // Load both lists so a pasted message can match a dealer or a salesperson.
   useEffect(() => {
     if (!open || bulkOrder) return
-    if (attributionMode === "dealer") void loadDealers()
-    if (attributionMode === "sales") void loadSales()
+    void loadDealers()
+    void loadSales()
   }, [open, attributionMode, bulkOrder])
 
   // Ensure wallet payment is unchecked for dealer orders
@@ -850,7 +927,7 @@ const AddOrderForm = ({
       if (response?.data) {
         const plantsData = response.data.map((plant) => ({
           label: plant.name,
-          value: plant.plantId,
+          value: String(plant.plantId),
           sowingAllowed: plant.sowingAllowed || false // Track if sowing is allowed
         }))
         setPlants(plantsData)
@@ -952,23 +1029,26 @@ const AddOrderForm = ({
       const formattedCavities = trayData
         .filter((tray) => tray?.isActive !== false)
         .map((tray) => ({
-          value: tray._id,
+          value: String(tray._id),
           label: tray.name ? `${tray.name} (${tray.cavity} cavity)` : `${tray.cavity} cavity`,
-          cavity: tray.cavity,
+          cavity: Number(tray.cavity),
           numberPerCrate: tray.numberPerCrate,
           name: tray.name
         }))
 
       setCavities(formattedCavities)
-      // Default tray: cavity count 8 when user hasn't chosen yet
       setFormData((prev) => {
-        if (prev.cavity) return prev
+        const autoId = cavityIdForPlant(prev.plant, plantsRef.current, formattedCavities)
+        if (autoId) return { ...prev, cavity: autoId }
+        if (prev.cavity && formattedCavities.some((t) => String(t.value) === String(prev.cavity))) {
+          return prev
+        }
         const preferred =
           formattedCavities.find((t) => Number(t.cavity) === 8) ||
           formattedCavities[0]
         const id = preferred?.value
         if (!id) return prev
-        return { ...prev, cavity: id }
+        return { ...prev, cavity: String(id) }
       })
     } catch (error) {
       console.error("Error loading cavities:", error)
@@ -1264,12 +1344,24 @@ const AddOrderForm = ({
   const loadSales = async () => {
     try {
       const instance = NetworkManager(API.EMPLOYEE.GET_EMPLOYEE)
-      const response = await instance.request(null, { jobTitle: "SALES" })
+      // Sales attribution list: SALES + DISPATCH_MANAGER (e.g. Dipak Patil)
+      const response = await instance.request(null, {
+        jobTitle: "SALES,DISPATCH_MANAGER",
+      })
       if (response?.data?.data) {
-        const salespeople = response.data.data.map((salesperson) => ({
-          label: salesperson.name,
-          value: salesperson._id
-        }))
+        const seen = new Set()
+        const salespeople = response.data.data
+          .map((salesperson) => ({
+            label: salesperson.name,
+            value: salesperson._id,
+          }))
+          .filter((row) => {
+            const id = String(row.value || "")
+            if (!id || seen.has(id)) return false
+            seen.add(id)
+            return true
+          })
+          .sort((a, b) => String(a.label || "").localeCompare(String(b.label || "")))
         setSales(salespeople)
       }
     } catch (error) {
@@ -1439,12 +1531,13 @@ const AddOrderForm = ({
     }
   }
 
-  const getFarmerByMobile = async (mobileNumber) => {
+  const getFarmerByMobile = async (mobileNumber, { silent = false } = {}) => {
     try {
       const instance = NetworkManager(API.FARMER.GET_FARMER_BY_MOBILE)
-      const response = await instance.request(null, [mobileNumber])
+      const response = await instance.request(null, [mobileNumber], { silent })
 
       if (response?.data?.data) {
+        keepPastedFarmerRef.current = false
         const farmer = response.data.data
         setFarmerData(farmer)
         if (farmer._id) {
@@ -1475,14 +1568,18 @@ const AddOrderForm = ({
 
           return newFormData
         })
+      } else if (keepPastedFarmerRef.current) {
+        setFarmerData({})
+        setRecentOrders([])
       } else {
         // No farmer found - reset farmer data but keep Maharashtra as default state
         resetFarmerData()
       }
     } catch (error) {
       console.error("Error fetching farmer:", error)
-      // On error, reset farmer data but keep Maharashtra as default state
-      resetFarmerData()
+      if (!keepPastedFarmerRef.current) {
+        resetFarmerData()
+      }
     } finally {
       setMobileLoading(false)
     }
@@ -2223,18 +2320,22 @@ const AddOrderForm = ({
 
     // Reset rate when plant changes (only if rate was auto-set from subtype)
     if (field === "plant") {
+      const plantCavityId = cavityIdForPlant(processedValue, plants, cavities)
       setFormData((prev) => ({
         ...prev,
+        plant: processedValue,
         rate: isAdminRateEditor ? prev.rate : "",
         subtype: "",
         orderDate: null,
         farmerGivesSeed: false,
         raisingSeedPackets: "",
+        cavity: plantCavityId || prev.cavity || "",
       }))
       setRate(isAdminRateEditor ? parseFloat(formData?.rate) || null : null)
       setRateManuallySet(isAdminRateEditor ? rateManuallySet : false)
       setSubTypes([])
       void loadPlants()
+      return
     }
 
     if (field === "subtype" && formData?.plant) {
@@ -2638,6 +2739,11 @@ const AddOrderForm = ({
   const handleSubmit = async () => {
     if (!validateForm()) return
 
+    if (excessCoverKey && excessLoading && !excessPreviewRef.current) {
+      Toast.info("Checking which sowing can cover this order…")
+      return
+    }
+
     if (
       Number(excessPreviewRef.current?.totalFree) > 0 &&
       !sowingCoverChoiceRef.current
@@ -2711,11 +2817,12 @@ const AddOrderForm = ({
         const lineErr = validateInstantPlantLines(plantLineItems)
         if (lineErr) throw new Error(lineErr)
         for (const line of plantLineItems) {
+          if (line.sowingAllowed) continue
           if (!objectIdRegex.test(String(line.bookingSlot || ""))) {
             throw new Error("Invalid booking slot on a plant line")
           }
         }
-        slotId = plantLineItems[0].bookingSlot
+        slotId = plantLineItems[0].bookingSlot || ""
       } else {
         if (!slotId) {
           throw new Error("Could not determine slot for the selected date")
@@ -2749,8 +2856,10 @@ const AddOrderForm = ({
         }
       }
 
+      const instantSkipsSlot =
+        isInstantMulti && plantLineItems.every((line) => line.sowingAllowed)
       // Validate that the (root) slot ID is a valid ObjectId format
-      if (!objectIdRegex.test(slotId)) {
+      if (!instantSkipsSlot && !objectIdRegex.test(slotId)) {
         throw new Error("Selected slot ID is not in valid ObjectId format")
       }
 
@@ -2912,7 +3021,11 @@ const AddOrderForm = ({
           ...(isInstantOrder ? { instantDispatch: true } : {}),
           plantName: instantMulti ? firstLine.plantName : formData?.plant || "",
           plantSubtype: instantMulti ? firstLine.plantSubtype : formData?.subtype || "",
-          bookingSlot: instantMulti ? firstLine.bookingSlot : slotId,
+          ...(instantMulti
+            ? firstLine.bookingSlot
+              ? { bookingSlot: firstLine.bookingSlot }
+              : {}
+            : { bookingSlot: slotId }),
           orderDate: rootDelivery,
           deliveryDate: rootDelivery,
           orderPaymentStatus: "PENDING",
@@ -2932,7 +3045,7 @@ const AddOrderForm = ({
             plantSubtype: l.plantSubtype,
             plantNameSnapshot: l.plantNameSnapshot || l.plantLabel || "",
             plantSubtypeSnapshot: l.plantSubtypeSnapshot || l.subtypeLabel || "",
-            bookingSlot: l.bookingSlot,
+            ...(l.bookingSlot ? { bookingSlot: l.bookingSlot } : {}),
             numberOfPlants: Number(l.numberOfPlants) || 0,
             rate: Number(l.rate) || 0,
             deliveryDate: l.deliveryDate || null,
@@ -2959,14 +3072,16 @@ const AddOrderForm = ({
         const sowingPlan = buildSowingPlanPayload()
         if (sowingPlan) payload.sowingPlan = sowingPlan
 
-        const coverChoice = !instantMulti ? sowingCoverChoiceRef.current : null
+        const coverChoice =
+          !instantMulti || plantLineItems.length === 1 ? sowingCoverChoiceRef.current : null
         if (coverChoice?.decision === "COVER" && coverChoice.picks?.length) {
           payload.sowingCoverDecision = "COVER"
-          payload.sowingCoverPicks = coverChoice.picks.map(({ batchId, slotId, plants }) => ({
-            batchId,
-            slotId,
+          payload.sowingCoverPicks = coverChoice.picks.map(({ entryId, plants }) => ({
+            entryId,
             plants,
           }))
+          if (coverChoice.windowDays) payload.sowingCoverWindowDays = coverChoice.windowDays
+          if (coverChoice.pastWindowDays != null) payload.sowingCoverPastWindowDays = coverChoice.pastWindowDays
         } else if (coverChoice?.decision === "SOW") {
           payload.sowingCoverDecision = "SOW"
           if (coverChoice.offered > 0) payload.sowingCoverOffered = coverChoice.offered
@@ -3058,7 +3173,15 @@ const AddOrderForm = ({
         setExcessPreview(null)
         try {
           const [plantId, subtypeId, deliveryDate, need] = excessCoverKey.split("|")
-          const fresh = await fetchExcessBatches({ plantId, subtypeId, deliveryDate, need: Number(need) })
+          const plantLabel = plants.find((p) => String(p.value) === String(plantId))?.label || ""
+          const freshResult = await fetchCollectionExcessWithFallback({
+            plantId,
+            subtypeId,
+            deliveryDate,
+            need: Number(need),
+            plantName: plantLabel,
+          })
+          const fresh = freshResult?.preview || null
           const usable = fresh && Number(fresh.totalFree) > 0 ? fresh : null
           excessPreviewRef.current = usable
           setExcessPreview(usable)
@@ -3186,6 +3309,7 @@ const AddOrderForm = ({
   const handleClose = () => {
     prefillAppliedRef.current = false
     copyPrefillAppliedRef.current = false
+    pastedCavityRef.current = ""
     setFormData({
       date: new Date(),
       name: "",
@@ -3320,11 +3444,13 @@ const AddOrderForm = ({
       )
     }
 
+    const orderTypeTitle = String(user?.jobTitle || user?.role || "").toUpperCase()
     if (
-      user?.jobTitle === "OFFICE_STAFF" ||
-      user?.jobTitle === "OFFICE_ADMIN" ||
-      user?.jobTitle === "SUPERADMIN" ||
-      user?.jobTitle === "SUPER_ADMIN"
+      orderTypeTitle === "OFFICE_STAFF" ||
+      orderTypeTitle === "OFFICE_ADMIN" ||
+      orderTypeTitle === "SUPERADMIN" ||
+      orderTypeTitle === "SUPER_ADMIN" ||
+      orderTypeTitle === "ACCOUNTANT_ASSISTANT"
     ) {
       return (
         <Card className={classes.formCard}>
@@ -3480,29 +3606,62 @@ const AddOrderForm = ({
 
   // ============================================================================
   // EXCESS COVER (sowing-allowed: batches within delivery ±5d)
+  // Instant orders use the single plant line. One line can pick which sowing covers it.
   // ============================================================================
-  const excessCoverPlant = plants.find((p) => p.value === formData?.plant)
-  const excessCoverNeed = parseInt(formData?.noOfPlants, 10) || 0
+  const instantLinesForCover =
+    isInstantOrder && !bulkOrder && Array.isArray(plantLineItems) ? plantLineItems : []
+  const instantCoverLine = instantLinesForCover.length === 1 ? instantLinesForCover[0] : null
+  const coverPlantId = instantCoverLine ? instantCoverLine.plantName : formData?.plant
+  const coverSubtypeSelected = instantCoverLine
+    ? instantCoverLine.plantSubtype
+    : formData?.subtype
+  const coverDateSource = instantCoverLine
+    ? instantCoverLine.orderDate || instantCoverLine.deliveryDate
+    : formData?.orderDate
+  const excessCoverPlant = plants.find((p) => String(p.value) === String(coverPlantId || ""))
+  const excessCoverPlantName =
+    excessCoverPlant?.label || instantCoverLine?.plantLabel || instantCoverLine?.plantNameSnapshot || ""
+  const excessCoverNeed = instantCoverLine
+    ? Number(instantCoverLine.numberOfPlants) || 0
+    : parseInt(formData?.noOfPlants, 10) || 0
   const excessCoverDateYmd =
-    formData?.orderDate && moment(formData.orderDate).isValid()
-      ? moment(formData.orderDate).format("YYYY-MM-DD")
+    coverDateSource && moment(coverDateSource).isValid()
+      ? moment(coverDateSource).format("YYYY-MM-DD")
       : ""
+  const varietyPair = complementaryPair(subTypes)
+  const excessCoverSubtypeId =
+    varietyPair && String(coverSubtypeSelected || "") === String(varietyPair.pandurang.value)
+      ? varietyPair.gh15.value
+      : coverSubtypeSelected || ""
+  const excessFromGh15 = Boolean(
+    varietyPair && String(excessCoverSubtypeId) !== String(coverSubtypeSelected || "")
+  )
+  const orderCanPickSowing =
+    !bulkOrder &&
+    !formData?.productMappingId &&
+    (isInstantOrder || defaultOrderStatusOnPlace(false, user) === "ACCEPTED")
   const excessCoverKey =
     excessCoverPlant?.sowingAllowed &&
-    defaultOrderStatusOnPlace(isInstantOrder, user) === "ACCEPTED" &&
-    !formData?.productMappingId &&
-    !isInstantOrder &&
-    !bulkOrder &&
-    formData?.subtype &&
+    orderCanPickSowing &&
+    coverPlantId &&
+    coverSubtypeSelected &&
+    excessCoverSubtypeId &&
     excessCoverDateYmd &&
     excessCoverNeed > 0
-      ? [formData.plant, formData.subtype, excessCoverDateYmd, excessCoverNeed].join("|")
+      ? [coverPlantId, excessCoverSubtypeId, excessCoverDateYmd, excessCoverNeed].join("|")
       : ""
 
   const updateSowingCoverChoice = (choice) => {
     sowingCoverChoiceRef.current = choice
     setSowingCoverChoice(choice)
   }
+
+  useEffect(() => {
+    const plantId = instantCoverLine?.plantName
+    if (!plantId) return undefined
+    void loadSubTypes(plantId)
+    return undefined
+  }, [instantCoverLine?.plantName])
 
   useEffect(() => {
     updateSowingCoverChoice(null)
@@ -3515,17 +3674,23 @@ const AddOrderForm = ({
       return undefined
     }
     const [plantId, subtypeId, deliveryDate, need] = excessCoverKey.split("|")
+    const plantLabel =
+      plants.find((p) => String(p.value) === String(plantId))?.label ||
+      instantCoverLine?.plantLabel ||
+      instantCoverLine?.plantNameSnapshot ||
+      ""
     let cancelled = false
     const timer = setTimeout(async () => {
       setExcessLoading(true)
       try {
-        const data = await fetchExcessBatches({
+        const result = await fetchCollectionExcessWithFallback({
           plantId,
           subtypeId,
           deliveryDate,
           need: Number(need),
-          windowDays: 5,
+          plantName: plantLabel,
         })
+        const data = result?.preview || null
         if (cancelled) return
         const usable = data && Number(data.totalFree) > 0 ? data : null
         excessPreviewRef.current = usable
@@ -3554,8 +3719,8 @@ const AddOrderForm = ({
     }
   }
 
-  const handleExcessCover = (picks, picksMap) => {
-    finishCoverChoice({ decision: "COVER", picks, picksMap })
+  const handleExcessCover = (picks, picksMap, windowDays, pastWindowDays) => {
+    finishCoverChoice({ decision: "COVER", picks, picksMap, windowDays, pastWindowDays })
   }
 
   const handleExcessSow = (offered) => {
@@ -3565,6 +3730,103 @@ const AddOrderForm = ({
   const handleExcessDialogClose = () => {
     submitAfterCoverChoiceRef.current = false
     setExcessDialogOpen(false)
+  }
+
+  const renderExcessSowingNotice = () => {
+    if (!excessCoverKey || (!excessLoading && !excessPreview)) return null
+    const plantLabel = excessCoverPlantName
+    const papaya = isPapayaPlantName(plantLabel)
+    const checkingRange = windowRangeLabel(
+      papaya ? PAPAYA_WINDOW_DAYS : NEAR_PAST_DAYS,
+      papaya ? PAPAYA_WINDOW_DAYS : NEAR_FUTURE_DAYS
+    )
+    if (excessLoading && !excessPreview) {
+      return (
+        <Grid item xs={12}>
+          <Box sx={{ display: "flex", alignItems: "center", gap: 1, py: 0.5 }}>
+            <CircularProgress size={14} />
+            <Typography variant="caption" color="text.secondary">
+              {excessFromGh15
+                ? `Checking GH 15 and Pandurang excess within ${checkingRange} days…`
+                : `Checking excess sowing within ${checkingRange} days…`}
+            </Typography>
+          </Box>
+        </Grid>
+      )
+    }
+    const totalFree = Number(excessPreview?.totalFree) || 0
+    const excessRange = windowRangeLabel(
+      excessPreview?.pastWindowDays ?? (papaya ? PAPAYA_WINDOW_DAYS : NEAR_PAST_DAYS),
+      excessPreview?.windowDays ?? (papaya ? PAPAYA_WINDOW_DAYS : NEAR_FUTURE_DAYS)
+    )
+    const isFull = totalFree >= excessCoverNeed
+    const pct = excessCoverNeed > 0 ? Math.round((totalFree / excessCoverNeed) * 100) : 0
+    const choice = sowingCoverChoice
+    const isCover = choice?.decision === "COVER"
+    const isSow = choice?.decision === "SOW"
+    const coverDates = isCover
+      ? summarizePicks(choice.picks || [])
+          .map((g) => `${g.sowingDate || g.plantReadyDate || "—"} (${fmtCoverNum(g.plants)})`)
+          .join(", ")
+      : ""
+    return (
+      <Grid item xs={12}>
+        <Box
+          sx={{
+            p: 1.25,
+            borderRadius: 1.5,
+            border: `${choice ? 1 : 2}px solid ${isFull ? "#16a34a" : "#f59e0b"}`,
+            bgcolor: isFull ? "#f0fdf4" : "#fffbeb",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: 1,
+            flexWrap: "wrap",
+          }}>
+          <Box minWidth={0}>
+            <Typography variant="body2" fontWeight={800} color={isFull ? "#166534" : "#92400e"}>
+              {excessFromGh15
+                ? isFull
+                  ? `GH 15 + Pandurang: ${fmtCoverNum(totalFree)} excess plants ready within ${excessRange} days`
+                  : `GH 15 + Pandurang: ${fmtCoverNum(totalFree)} excess plants within ${excessRange} days (${pct}%)`
+                : isFull
+                  ? `${fmtCoverNum(totalFree)} excess plants ready within ${excessRange} days`
+                  : `${fmtCoverNum(totalFree)} excess plants within ${excessRange} days (${pct}%)`}
+            </Typography>
+            {excessFromGh15 && (
+              <Typography variant="caption" color="text.secondary" sx={{ display: "block" }}>
+                This order stays Pandurang. Excess includes GH 15 and Pandurang sowings.
+              </Typography>
+            )}
+            {choice && (
+              <Typography variant="caption" color="text.secondary">
+                {isCover
+                  ? `Selected: cover from sowed ${coverDates} → Sow completed`
+                  : `Selected: ${SOW_LABEL} (goes to sowing)`}
+              </Typography>
+            )}
+          </Box>
+          <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
+            <Button
+              size="small"
+              variant={isCover || (!choice && isFull) ? "contained" : "outlined"}
+              color={isFull ? "success" : "inherit"}
+              onClick={() => setExcessDialogOpen(true)}>
+              {isCover ? "Change" : isFull ? `View · ${COVER_LABEL}` : "View"}
+            </Button>
+            {!isInstantOrder && (
+              <Button
+                size="small"
+                variant={isSow ? "contained" : "outlined"}
+                color="warning"
+                onClick={() => handleExcessSow(totalFree)}>
+                {isSow ? `✓ ${SOW_LABEL}` : SOW_LABEL}
+              </Button>
+            )}
+          </Stack>
+        </Box>
+      </Grid>
+    )
   }
 
   // ============================================================================
@@ -3617,6 +3879,86 @@ const AddOrderForm = ({
     window.addEventListener("keydown", handleKeyDown, true)
     return () => window.removeEventListener("keydown", handleKeyDown, true)
   }, [open, loading, showConfirmation])
+
+  const applyWhatsAppDraft = (draft) => {
+    const plantId = draft?.plantId || ""
+    const cavity = plantId ? cavityIdForPlant(plantId, plants, cavities) : ""
+    keepPastedFarmerRef.current = !draft?.farmer
+    setFarmerData(draft?.farmer || {})
+    if (draft?.farmer?._id) fetchRecentFarmerOrders(draft.farmer._id)
+    else setRecentOrders([])
+    setFormData((prev) => {
+      const next = { ...prev }
+      if (draft?.phone) next.mobileNumber = draft.phone
+      if (draft?.name) next.name = draft.name
+      if (draft?.village) next.village = draft.village
+      if (draft?.taluka) next.taluka = draft.taluka
+      if (draft?.district) next.district = draft.district
+      if (draft?.state) next.state = draft.state
+      next.stateName = next.state || "Maharashtra"
+      next.districtName = next.district || ""
+      next.talukaName = next.taluka || ""
+      if (plantId) {
+        next.plant = plantId
+        next.subtype = draft.subtypeId || ""
+        if (cavity) next.cavity = cavity
+      }
+      if (draft?.deliveryDate) next.orderDate = draft.deliveryDate
+      if (draft?.quantity) next.noOfPlants = String(draft.quantity)
+      if (draft?.cavityCount) {
+        pastedCavityRef.current = String(draft.cavityCount)
+        const trayId = trayIdForCavityCount(cavities, draft.cavityCount)
+        if (trayId) next.cavity = trayId
+      }
+      if (draft?.rate) {
+        next.rate = String(draft.rate)
+      } else if (plantId && draft?.subtypeId) {
+        const detail = plantDetails.get(String(plantId))
+        const raw = (detail?.subtypes || []).find((subtype) => String(subtype._id) === String(draft.subtypeId))
+        if (raw) {
+          const mapped = mapSubtypeOption({
+            ...raw,
+            subtypeName: raw.name,
+            subtypeId: raw._id,
+            rate: raw.rates || raw.rate,
+          })
+          const rateValue = resolveEffectiveRate(mapped, { deliveryDate: draft.deliveryDate || null })
+          if (rateValue) next.rate = String(rateValue)
+        }
+      }
+      if (draft?.salesId) {
+        next.sales = draft.salesId
+        next.dealer = null
+      } else if (draft?.dealerId) {
+        next.dealer = draft.dealerId
+        next.sales = null
+      }
+      return next
+    })
+    if (draft?.rate) {
+      setRate(parseFloat(draft.rate))
+      setRateManuallySet(true)
+    }
+    if (draft?.advance || draft?.advanceMode) {
+      setNewPayment((prev) => ({
+        ...prev,
+        ...(draft.advance ? { paidAmount: String(draft.advance) } : {}),
+        ...(draft.advanceMode ? { modeOfPayment: draft.advanceMode } : {}),
+      }))
+      setPaymentAccordionExpanded(true)
+    }
+    if (draft?.salesId) {
+      setAttributionMode("sales")
+      setAttributionId(String(draft.salesId))
+    } else if (draft?.dealerId) {
+      setAttributionMode("dealer")
+      setAttributionId(String(draft.dealerId))
+      setQuotaType(null)
+      loadDealerWallet(draft.dealerId)
+    }
+    if (plantId) void loadSubTypes(plantId)
+    Toast.success("Order form filled from the message")
+  }
 
   // ============================================================================
   // MAIN RENDER
@@ -3758,6 +4100,16 @@ const AddOrderForm = ({
           ) : null}
 
           {renderOrderTypeSelector()}
+
+          {!bulkOrder && (
+            <WhatsAppOrderPaste
+              plants={plants}
+              plantDetails={plantDetails}
+              dealers={dealers}
+              sales={sales}
+              onFill={applyWhatsAppDraft}
+            />
+          )}
 
           {isInstantOrder && !bulkOrder && (
             <Alert severity="success" icon={<FlashIcon />} sx={{ mb: 1, py: 0.75 }}>
@@ -4018,6 +4370,7 @@ const AddOrderForm = ({
                       value={formData?.mobileNumber}
                       onChange={(e) => {
                         const value = e.target.value.replace(/[^0-9]/g, '').slice(0, 10)
+                        keepPastedFarmerRef.current = false
                         handleInputChange("mobileNumber", value)
                       }}
                       inputProps={{ maxLength: 10, pattern: "[0-9]*" }}
@@ -4368,8 +4721,12 @@ const AddOrderForm = ({
                               (attributionMode === "dealer" ? formData?.dealer || "" : formData?.sales || "")
                             }
                             onOpen={() => {
-                              if (attributionMode === "dealer") void loadDealers()
-                              else void loadSales()
+                              // Lists already load on dialog open; only refetch if still empty
+                              if (attributionMode === "dealer") {
+                                if (!dealers?.length) void loadDealers()
+                              } else if (!sales?.length) {
+                                void loadSales()
+                              }
                             }}
                             onChange={(e) => {
                               const val = e.target.value
@@ -4377,11 +4734,9 @@ const AddOrderForm = ({
                               if (attributionMode === "dealer") {
                                 handleInputChange("dealer", val || null)
                                 handleInputChange("sales", null)
-                                void loadDealers()
                               } else {
                                 handleInputChange("sales", val || null)
                                 handleInputChange("dealer", null)
-                                void loadSales()
                               }
                             }}
                             placeholder={
@@ -4416,23 +4771,43 @@ const AddOrderForm = ({
                 {isInstantOrder && !bulkOrder ? (
                   <>
                     <Grid item xs={12} md={6}>
-                      <SearchableSelect
-                        label="Select Cavity"
-                        items={
-                          cavities.length === 0
-                            ? [
-                                {
-                                  label: loading ? "Loading cavities..." : "No cavities available",
-                                  value: "",
-                                },
-                              ]
-                            : cavities
-                        }
-                        value={formData?.cavity || ""}
-                        onChange={(e) => handleInputChange("cavity", e.target.value)}
-                        placeholder="Search cavity..."
-                        disabled={cavities.length === 0}
-                      />
+                      {(() => {
+                        const plantLabel = resolvePlantLabel(formData?.plant, plants)
+                        const autoCavityCount = defaultCavityCountForPlantName(plantLabel)
+                        const autoCavityId = cavityIdForPlant(formData?.plant, plants, cavities)
+                        const cavityLocked = Boolean(autoCavityId)
+                        const cavityValue = cavityLocked
+                          ? autoCavityId
+                          : formData?.cavity
+                            ? String(formData.cavity)
+                            : ""
+                        return (
+                          <>
+                            <SearchableSelect
+                              label={cavityLocked ? "Cavity" : "Select Cavity"}
+                              items={
+                                cavities.length === 0
+                                  ? [
+                                      {
+                                        label: loading ? "Loading cavities..." : "No cavities available",
+                                        value: "",
+                                      },
+                                    ]
+                                  : cavities
+                              }
+                              value={cavityValue}
+                              onChange={(e) => handleInputChange("cavity", e.target.value)}
+                              placeholder="Search cavity..."
+                              disabled={cavities.length === 0 || cavityLocked}
+                            />
+                            {cavityLocked && (
+                              <Typography variant="caption" color="text.secondary" sx={{ display: "block", mt: 0.5 }}>
+                                {autoCavityCount} cavity is set for {plantLabel}. No need to choose.
+                              </Typography>
+                            )}
+                          </>
+                        )
+                      })()}
                     </Grid>
                     <Grid item xs={12}>
                       <InstantPlantLineItems
@@ -4441,6 +4816,7 @@ const AddOrderForm = ({
                         onChange={setPlantLineItems}
                       />
                     </Grid>
+                    {renderExcessSowingNotice()}
                   </>
                 ) : (
                   <>
@@ -4460,7 +4836,7 @@ const AddOrderForm = ({
                 <Grid item xs={12} md={6}>
                   <SearchableSelect
                     label="Select Subtype"
-                    items={subTypes || []}
+                    items={visibleOrderSubtypes(subTypes)}
                     value={formData?.subtype || ""}
                     onOpen={() => {
                       if (formData?.plant) void loadSubTypes(formData.plant)
@@ -4679,18 +5055,38 @@ const AddOrderForm = ({
                 )}
 
                 <Grid item xs={12} md={6}>
-                  <SearchableSelect
-                    label="Select Cavity"
-                    items={
-                      cavities.length === 0
-                        ? [{ label: loading ? "Loading cavities..." : "No cavities available", value: "" }]
-                        : cavities
-                    }
-                    value={formData?.cavity || ""}
-                    onChange={(e) => handleInputChange("cavity", e.target.value)}
-                    placeholder="Search cavity..."
-                    disabled={cavities.length === 0}
-                  />
+                  {(() => {
+                    const plantLabel = resolvePlantLabel(formData?.plant, plants)
+                    const autoCavityCount = defaultCavityCountForPlantName(plantLabel)
+                    const autoCavityId = cavityIdForPlant(formData?.plant, plants, cavities)
+                    const cavityLocked = Boolean(autoCavityId)
+                    const cavityValue = cavityLocked
+                      ? autoCavityId
+                      : formData?.cavity
+                        ? String(formData.cavity)
+                        : ""
+                    return (
+                      <>
+                        <SearchableSelect
+                          label={cavityLocked ? "Cavity" : "Select Cavity"}
+                          items={
+                            cavities.length === 0
+                              ? [{ label: loading ? "Loading cavities..." : "No cavities available", value: "" }]
+                              : cavities
+                          }
+                          value={cavityValue}
+                          onChange={(e) => handleInputChange("cavity", e.target.value)}
+                          placeholder="Search cavity..."
+                          disabled={cavities.length === 0 || cavityLocked}
+                        />
+                        {cavityLocked && (
+                          <Typography variant="caption" color="text.secondary" sx={{ display: "block", mt: 0.5 }}>
+                            {autoCavityCount} cavity is set for {plantLabel}. No need to choose.
+                          </Typography>
+                        )}
+                      </>
+                    )
+                  })()}
                 </Grid>
 
                 {/* Order Booking Date - for dealer orders only (Farmer Details hidden) */}
@@ -4971,79 +5367,7 @@ const AddOrderForm = ({
                   return null
                 })()}
 
-                {/* Excess sowing within ±5d of delivery (sowing-allowed farmer orders) */}
-                {excessCoverKey && (excessLoading || excessPreview) && (() => {
-                  if (excessLoading && !excessPreview) {
-                    return (
-                      <Grid item xs={12}>
-                        <Box sx={{ display: "flex", alignItems: "center", gap: 1, py: 0.5 }}>
-                          <CircularProgress size={14} />
-                          <Typography variant="caption" color="text.secondary">
-                            Checking excess sowing within ±5 days…
-                          </Typography>
-                        </Box>
-                      </Grid>
-                    )
-                  }
-                  const totalFree = Number(excessPreview?.totalFree) || 0
-                  const isFull = totalFree >= excessCoverNeed
-                  const pct = excessCoverNeed > 0 ? Math.round((totalFree / excessCoverNeed) * 100) : 0
-                  const choice = sowingCoverChoice
-                  const isCover = choice?.decision === "COVER"
-                  const isSow = choice?.decision === "SOW"
-                  const coverDates = isCover
-                    ? summarizePicks(choice.picks || [])
-                        .map((g) => `${g.sowingDate || g.plantReadyDate || "—"} (${fmtCoverNum(g.plants)})`)
-                        .join(", ")
-                    : ""
-                  return (
-                    <Grid item xs={12}>
-                      <Box
-                        sx={{
-                          p: 1.25,
-                          borderRadius: 1.5,
-                          border: `${choice ? 1 : 2}px solid ${isFull ? "#16a34a" : "#f59e0b"}`,
-                          bgcolor: isFull ? "#f0fdf4" : "#fffbeb",
-                          display: "flex",
-                          alignItems: "center",
-                          justifyContent: "space-between",
-                          gap: 1,
-                          flexWrap: "wrap",
-                        }}>
-                        <Box minWidth={0}>
-                          <Typography variant="body2" fontWeight={800} color={isFull ? "#166534" : "#92400e"}>
-                            {isFull
-                              ? `${fmtCoverNum(totalFree)} excess plants ready within ±5 days`
-                              : `${fmtCoverNum(totalFree)} excess plants within ±5 days (${pct}%)`}
-                          </Typography>
-                          {choice && (
-                            <Typography variant="caption" color="text.secondary">
-                              {isCover
-                                ? `Selected: cover from sowed ${coverDates} → Sow completed`
-                                : `Selected: ${SOW_LABEL} (goes to sowing)`}
-                            </Typography>
-                          )}
-                        </Box>
-                        <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
-                          <Button
-                            size="small"
-                            variant={isCover || (!choice && isFull) ? "contained" : "outlined"}
-                            color={isFull ? "success" : "inherit"}
-                            onClick={() => setExcessDialogOpen(true)}>
-                            {isCover ? "Change" : isFull ? `View · ${COVER_LABEL}` : "View"}
-                          </Button>
-                          <Button
-                            size="small"
-                            variant={isSow ? "contained" : "outlined"}
-                            color="warning"
-                            onClick={() => handleExcessSow(totalFree)}>
-                            {isSow ? `✓ ${SOW_LABEL}` : SOW_LABEL}
-                          </Button>
-                        </Stack>
-                      </Box>
-                    </Grid>
-                  )
-                })()}
+                {renderExcessSowingNotice()}
 
                 {/* Product Name Selection - Show when slot is selected and has productStock */}
                 {formData?.orderDate && (() => {
@@ -5782,15 +6106,21 @@ const AddOrderForm = ({
         </Box>
       </DialogActions>
 
-      <ExcessBatchCoverDialog
+      <CollectionExcessPopup
         open={excessDialogOpen}
         onClose={handleExcessDialogClose}
-        preview={excessPreview}
-        loading={excessLoading}
+        saving={excessLoading}
         need={excessCoverNeed}
         initialPicks={sowingCoverChoice?.decision === "COVER" ? sowingCoverChoice.picksMap : null}
         onCover={handleExcessCover}
         onSow={handleExcessSow}
+        allowNewSow={!isInstantOrder}
+        query={{
+          plantId: coverPlantId,
+          subtypeId: excessCoverSubtypeId || coverSubtypeSelected,
+          deliveryDate: excessCoverDateYmd,
+          plantName: excessCoverPlantName,
+        }}
       />
 
       {/* Confirmation Dialog */}

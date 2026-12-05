@@ -126,10 +126,12 @@ function enrichData(sheds) {
         const remaining = n(line.remaining)
         const ready = Boolean(line.ready)
         const readyDay = istDay(line.readyDate)
+        // Prefer API readyNow (min(stock, synced)) so Current matches slot Actual ready.
+        const current = ready ? (line.readyNow != null ? n(line.readyNow) : remaining) : 0
         return {
           ...line,
-          current: ready ? remaining : 0,
-          expected: ready ? 0 : remaining,
+          current,
+          expected: Math.max(0, remaining - current),
           readyDay,
           daysToReady: ready ? 0 : readyDay ? dayDiff(today, readyDay) : null,
         }
@@ -1041,7 +1043,8 @@ export default function SowingShedStockTab() {
         <Stack direction={{ xs: "column", md: "row" }} spacing={2} justifyContent="space-between" mb={1.25}>
           <Legend />
           <Typography variant="caption" color={C.muted} fontWeight={700}>
-            <b style={{ color: C.current }}>Current</b> = ready now · <b style={{ color: C.expected }}>Expected</b> = in the shed but not ready yet ·{" "}
+            <b style={{ color: C.current }}>Current</b> = ready now (same as slot Actual ready) ·{" "}
+            <b style={{ color: C.expected }}>Expected</b> = in shed but not ready yet / not on slot ·{" "}
             {view === "shed" ? "click a shed to open its batches" : "click a batch for its entries, ready dates and orders"} · click a column to sort
           </Typography>
         </Stack>

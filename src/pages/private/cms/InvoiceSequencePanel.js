@@ -7,7 +7,7 @@ function bucketDraftKey(kind, billable, field) {
   return `_${kind}_${b}_${field}`
 }
 
-function GlobalSequenceTable({ title, help, kind, draft, savingKey, updateDraft, saveBucket }) {
+function GlobalSequenceTable({ title, help, kind, draft, savingKey, updateDraft, saveBucket, single = false }) {
   const billPrefix = draft[bucketDraftKey(kind, true, "prefix")] ?? ""
   const billNext = draft[bucketDraftKey(kind, true, "next")] ?? 1
   const nbPrefix = draft[bucketDraftKey(kind, false, "prefix")] ?? ""
@@ -29,11 +29,9 @@ function GlobalSequenceTable({ title, help, kind, draft, savingKey, updateDraft,
   const nbBtn =
     kind === "invoice" ? "bg-indigo-700 hover:bg-indigo-800" : "bg-amber-700 hover:bg-amber-800"
 
-  const renderBucket = (billable, prefix, next, preview, saving, btnClass, focusClass) => (
+  const renderBucket = (billable, prefix, next, preview, saving, btnClass, focusClass, label) => (
     <div className="rounded-lg border border-gray-200 bg-white p-4 shadow-sm">
-      <h4 className="mb-3 text-sm font-semibold text-gray-800">
-        {billable ? "Billable" : "Non-billable"}
-      </h4>
+      <h4 className="mb-3 text-sm font-semibold text-gray-800">{label}</h4>
       <div className="grid gap-3 sm:grid-cols-2">
         <label className="block">
           <span className="text-xs font-medium uppercase tracking-wide text-gray-500">Prefix</span>
@@ -78,9 +76,29 @@ function GlobalSequenceTable({ title, help, kind, draft, savingKey, updateDraft,
         <h3 className="text-base font-semibold text-gray-900">{title}</h3>
         <p className="mt-1 text-sm text-gray-600">{help}</p>
       </div>
-      <div className="grid gap-4 md:grid-cols-2">
-        {renderBucket(true, billPrefix, billNext, billPreview, savingB, billBtn, billFocus)}
-        {renderBucket(false, nbPrefix, nbNext, nbPreview, savingNb, nbBtn, nbFocus)}
+      <div className={single ? "" : "grid gap-4 md:grid-cols-2"}>
+        {renderBucket(
+          true,
+          billPrefix,
+          billNext,
+          billPreview,
+          savingB,
+          billBtn,
+          billFocus,
+          single ? "Billable and non-billable" : "Billable"
+        )}
+        {single
+          ? null
+          : renderBucket(
+              false,
+              nbPrefix,
+              nbNext,
+              nbPreview,
+              savingNb,
+              nbBtn,
+              nbFocus,
+              "Non-billable"
+            )}
       </div>
     </div>
   )
@@ -95,10 +113,8 @@ const InvoiceSequencePanel = () => {
     const dc = data?.dc || {}
     const invoice = data?.invoice || {}
     setDraft({
-      [bucketDraftKey("dc", true, "prefix")]: dc.billable?.prefix ?? "B",
-      [bucketDraftKey("dc", true, "next")]: dc.billable?.nextNumber ?? 1,
-      [bucketDraftKey("dc", false, "prefix")]: dc.nonBillable?.prefix ?? "BN",
-      [bucketDraftKey("dc", false, "next")]: dc.nonBillable?.nextNumber ?? 1,
+      [bucketDraftKey("dc", true, "prefix")]: dc.prefix ?? dc.billable?.prefix ?? "R",
+      [bucketDraftKey("dc", true, "next")]: dc.nextNumber ?? dc.billable?.nextNumber ?? 1,
       [bucketDraftKey("invoice", true, "prefix")]: invoice.billable?.prefix ?? "INV",
       [bucketDraftKey("invoice", true, "next")]: invoice.billable?.nextNumber ?? 1,
       [bucketDraftKey("invoice", false, "prefix")]: invoice.nonBillable?.prefix ?? "INN",
@@ -146,7 +162,9 @@ const InvoiceSequencePanel = () => {
       })
       await load()
       window.alert(
-        `Saved global ${kind === "invoice" ? "invoice" : "DC"} (${billable ? "billable" : "non-billable"}). Previously issued numbers on orders are unchanged.`
+        kind === "dc"
+          ? "Saved the shared delivery challan sequence. Previously issued numbers on orders are unchanged."
+          : `Saved global invoice (${billable ? "billable" : "non-billable"}). Previously issued numbers on orders are unchanged.`
       )
     } catch (e) {
       console.error(e)
@@ -164,21 +182,24 @@ const InvoiceSequencePanel = () => {
     <div className="max-w-4xl space-y-8">
       <div className="space-y-2">
         <p className="text-sm text-gray-600">
-          Global Delivery Challan and Tax Invoice sequences — billable and non-billable counters
-          shared across all plants. Which bucket is used depends on the subtype{" "}
+          Delivery Challan uses one sequence for billable and non-billable. The next number you
+          save is the next challan issued. A mixed order gets that one number on both pages. Tax
+          invoices stay on separate billable and non-billable counters.
+          Which invoice counter is used depends on the subtype{" "}
           <strong className="font-semibold text-gray-800">isBillable</strong> flag in Plant CMS.
-          DC numbers are allocated on dispatch; invoice numbers when the invoice PDF is generated.
         </p>
         <p className="text-sm text-gray-600">
-          Changing prefix or next number does <em>not</em> rewrite numbers already stored on orders.
-          Cancelled dispatch legs do not free numbers.
+          Saving prefix or next number does <em>not</em> rewrite numbers already stored on orders.
+          Generate and regenerate print the number stored on the order. Cancelled dispatch legs do
+          not free numbers.
         </p>
       </div>
 
       <GlobalSequenceTable
-        title="Delivery Challan sequences"
-        help="Used when creating delivery challans (billable / non-billable pages)."
+        title="Delivery Challan sequence"
+        help="Each order takes the next number once, including a mixed billable and non-billable order."
         kind="dc"
+        single
         draft={draft}
         savingKey={savingKey}
         updateDraft={updateDraft}

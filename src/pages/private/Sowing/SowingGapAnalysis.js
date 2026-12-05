@@ -1,30 +1,37 @@
-import React, { useRef, useState } from "react"
+import React, { useState } from "react"
 import { Box, Typography, Button, IconButton } from "@mui/material"
 import { Add as AddIcon, Refresh as RefreshIcon, LocalFlorist } from "@mui/icons-material"
+import LocalShippingOutlinedIcon from "@mui/icons-material/LocalShippingOutlined"
 import WhatsAppIcon from "@mui/icons-material/WhatsApp"
+import ContentPasteGoIcon from "@mui/icons-material/ContentPasteGo"
 import ExcessiveSowingModal from "components/Modals/ExcessiveSowingModal"
 import EasyRequestPanel from "./components/EasyRequestPanel"
-import CompletedSowingEntries from "./components/CompletedSowingEntries"
+import CollectionSowingEntries from "./components/CollectionSowingEntries"
 import UnsownSowBoard from "./components/UnsownSowBoard"
 import SowingSowBatchStockTab from "./components/SowingSowBatchStockTab"
 import SowingPageTabs from "./components/SowingPageTabs"
+import ReadyPlantsSowModal from "./components/ReadyPlantsSowModal"
 import { SowHorizonProvider } from "./components/SowHorizonContext"
 import SowAllTable from "./components/SowAllTable"
+import WhatsAppPendingSowingDialog from "./components/WhatsAppPendingSowingDialog"
+import PasteSowingMessageDialog from "./components/PasteSowingMessageDialog"
 import { useIsOfficeAdmin, useIsSuperAdmin } from "utils/roleUtils"
 
 export default function SowingGapAnalysis() {
   const canSow = useIsSuperAdmin() || useIsOfficeAdmin()
   const [tab, setTab] = useState(0)
   const [excessiveSowingModalOpen, setExcessiveSowingModalOpen] = useState(false)
+  const [readyPlantsOpen, setReadyPlantsOpen] = useState(false)
   const [sowAllOpen, setSowAllOpen] = useState(false)
+  const [pasteMessageOpen, setPasteMessageOpen] = useState(false)
   const [refreshToken, setRefreshToken] = useState(0)
-  const requestPanelRef = useRef(null)
+  const [whatsAppSignal, setWhatsAppSignal] = useState(0)
 
   const bumpRefresh = () => setRefreshToken((n) => n + 1)
 
   const openWhatsAppAll = () => {
     setTab(0)
-    requestPanelRef.current?.openWhatsAppAll?.()
+    setWhatsAppSignal((n) => n + 1)
   }
 
   return (
@@ -41,7 +48,7 @@ export default function SowingGapAnalysis() {
             </Typography>
           </Box>
         </Box>
-        <Box display="flex" gap={1} flexWrap="wrap">
+        <Box display="flex" gap={1} flexWrap="wrap" alignItems="center">
           <Button
             variant="contained"
             disableElevation
@@ -56,6 +63,22 @@ export default function SowingGapAnalysis() {
           >
             WhatsApp sow needed
           </Button>
+          {canSow ? (
+            <Button
+              variant="contained"
+              disableElevation
+              startIcon={<ContentPasteGoIcon />}
+              onClick={() => setPasteMessageOpen(true)}
+              sx={{
+                fontWeight: 800,
+                textTransform: "none",
+                bgcolor: "#0f766e",
+                "&:hover": { bgcolor: "#115e59" },
+              }}
+            >
+              Record from Message
+            </Button>
+          ) : null}
           <Button
             variant="contained"
             color="success"
@@ -65,6 +88,22 @@ export default function SowingGapAnalysis() {
           >
             Create Excessive Sowing
           </Button>
+          {canSow ? (
+            <Button
+              variant="contained"
+              disableElevation
+              startIcon={<LocalShippingOutlinedIcon />}
+              onClick={() => setReadyPlantsOpen(true)}
+              sx={{
+                fontWeight: 800,
+                textTransform: "none",
+                bgcolor: "#cd6600",
+                "&:hover": { bgcolor: "#a65200" },
+              }}
+            >
+              Ready plants · pending
+            </Button>
+          ) : null}
           <IconButton
             onClick={bumpRefresh}
             color="primary"
@@ -88,14 +127,14 @@ export default function SowingGapAnalysis() {
         requestPanel={
           <SowHorizonProvider defaultDays={0}>
             <EasyRequestPanel
-              ref={requestPanelRef}
               refreshToken={refreshToken}
+              whatsAppSignal={whatsAppSignal}
               embedded
               onSowAll={canSow ? () => setSowAllOpen(true) : null}
             />
           </SowHorizonProvider>
         }
-        entriesPanel={<CompletedSowingEntries refreshToken={refreshToken} />}
+        entriesPanel={<CollectionSowingEntries refreshToken={refreshToken} />}
         unsownPanel={<UnsownSowBoard refreshToken={refreshToken} />}
         stockPanel={<SowingSowBatchStockTab refreshToken={refreshToken} />}
       />
@@ -104,6 +143,27 @@ export default function SowingGapAnalysis() {
         open={excessiveSowingModalOpen}
         onClose={() => setExcessiveSowingModalOpen(false)}
         onSuccess={bumpRefresh}
+      />
+
+      <ReadyPlantsSowModal
+        open={readyPlantsOpen}
+        onClose={() => setReadyPlantsOpen(false)}
+        onSuccess={() => {
+          bumpRefresh()
+          setTab(1)
+        }}
+      />
+
+      <WhatsAppPendingSowingDialog
+        canSow={canSow}
+        refreshToken={refreshToken}
+        onApproved={bumpRefresh}
+      />
+
+      <PasteSowingMessageDialog
+        open={pasteMessageOpen}
+        onClose={() => setPasteMessageOpen(false)}
+        onParsed={bumpRefresh}
       />
     </Box>
   )

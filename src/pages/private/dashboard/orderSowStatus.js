@@ -54,3 +54,26 @@ export function resolveOrderSowStatus(details) {
     className: "bg-slate-100 text-slate-700 border border-slate-200",
   }
 }
+
+/** Not started, or only partly covered. Fully sowed and excess-covered stay out. */
+export function isOpenSowRow(details) {
+  const key = resolveOrderSowStatus(details).key
+  return key === "need" || key === "partial"
+}
+
+/** Sow tab row: still not sown (need or partial). Sowed and excess-covered stay out. */
+export function isNotSownOrder(order) {
+  if (!order) return false
+  const d = order.details?.orderid || order.details?.plantID ? order.details : order
+  if (d.dealerOrder || order.dealerOrder || d.productMappingId || order.productMappingId) return false
+  if (order.plantType && typeof order.plantType === "object" && order.plantType.sowingAllowed === false) {
+    return false
+  }
+  return isOpenSowRow(d)
+}
+
+/** Plants still to cover: booked minus any partial hold. */
+export function sowRemainingPlants(details) {
+  const booked = (Number(details?.numberOfPlants) || 0) + (Number(details?.additionalPlants) || 0)
+  return Math.max(0, booked - heldPartialPlants(details))
+}

@@ -1,8 +1,9 @@
 import React, { useMemo, useState } from "react"
 import { Box, Button, Chip, MenuItem, TextField, Typography } from "@mui/material"
 import DoseTable from "./DoseTable"
+import PlantedFarmersBoard from "./PlantedFarmersBoard"
 import { CROP_TEMPLATES, findCropTemplate } from "./doseTemplates"
-import { doseColors, ease } from "./dosageRules"
+import { blankPlantingDose, doseColors, ease, plantingMessageOf } from "./dosageRules"
 
 const QUICK = [
   { label: "Banana G9", plant: /banana|केळी/i, subtype: /g9|grand\s*naine/i, templateId: "banana-g9" },
@@ -64,6 +65,13 @@ function DosageStart({ plants, schedules, selection, onSelect, onCreate, onEdit,
     () => (activeTemplate ? activeTemplate.doses() : []),
     [activeTemplate]
   )
+
+  const previewPlanting = useMemo(() => {
+    if (!activeTemplate) return blankPlantingDose()
+    if (typeof activeTemplate.plantingDose === "function") return activeTemplate.plantingDose()
+    return blankPlantingDose()
+  }, [activeTemplate])
+  const d0Text = plantingMessageOf(previewPlanting)
 
   return (
     <Box sx={{ maxWidth: 1180, mx: "auto", py: 3 }}>
@@ -186,7 +194,7 @@ function DosageStart({ plants, schedules, selection, onSelect, onCreate, onEdit,
                 {activeTemplate.label} · dose table
               </Typography>
               <Typography sx={{ color: doseColors.muted, fontSize: 13 }}>
-                {previewDoses.length} tagged messages · hover to read · click for full text
+                D0 + {previewDoses.length} tagged messages · hover to read · click for full text
               </Typography>
             </Box>
             <TextField
@@ -197,6 +205,69 @@ function DosageStart({ plants, schedules, selection, onSelect, onCreate, onEdit,
               sx={{ width: { xs: "100%", sm: 220 }, bgcolor: "#fff" }}
             />
           </Box>
+
+          <Box
+            sx={{
+              mb: 1.5,
+              border: `1px solid ${doseColors.line}`,
+              borderRadius: "16px",
+              overflow: "hidden",
+              bgcolor: "#fff",
+              boxShadow: "0 8px 28px rgba(20,34,27,0.04)",
+            }}
+          >
+            <Box
+              sx={{
+                display: "grid",
+                gridTemplateColumns: "56px 1fr auto",
+                gap: 1.5,
+                alignItems: "center",
+                px: 1.5,
+                py: 1.25,
+                borderBottom: `1px solid ${doseColors.line}`,
+                bgcolor: "rgba(156,99,0,0.08)",
+              }}
+            >
+              <Box
+                sx={{
+                  width: 34,
+                  height: 28,
+                  borderRadius: "8px",
+                  bgcolor: doseColors.amber,
+                  color: "#fff",
+                  display: "grid",
+                  placeItems: "center",
+                  fontWeight: 800,
+                  fontSize: 12,
+                }}
+              >
+                D0
+              </Box>
+              <Box>
+                <Typography sx={{ fontWeight: 800, fontSize: 14, color: doseColors.ink }}>
+                  {previewPlanting?.title?.mr || "D0 · लागवड करताना"}
+                </Typography>
+                <Typography sx={{ fontSize: 12, color: doseColors.muted }}>
+                  Before lagwad · after dispatch · not counted in D1–Dn
+                </Typography>
+              </Box>
+              <Typography sx={{ fontSize: 12, fontWeight: 700, color: doseColors.amber }}>Planting</Typography>
+            </Box>
+            <Typography
+              sx={{
+                px: 1.5,
+                py: 1.2,
+                fontSize: 12.5,
+                color: d0Text ? doseColors.ink : doseColors.muted,
+                fontStyle: d0Text ? "normal" : "italic",
+                whiteSpace: "pre-wrap",
+                fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace",
+              }}
+            >
+              {d0Text || "— no D0 planting message —"}
+            </Typography>
+          </Box>
+
           <DoseTable
             doses={previewDoses}
             lagwad={lagwad}
@@ -219,6 +290,7 @@ function DosageStart({ plants, schedules, selection, onSelect, onCreate, onEdit,
         const count = row.doseCount ?? row.doses?.length ?? 0
         const tmpl = findCropTemplate(row.plantName, row.subtypeName)
         const short = tmpl && count < tmpl.doseCount
+        const hasD0 = Boolean(plantingMessageOf(row.plantingDose))
         return (
           <Box
             key={row.id || `${row.plantId}-${row.subtypeId}-${row.version}`}
@@ -242,8 +314,13 @@ function DosageStart({ plants, schedules, selection, onSelect, onCreate, onEdit,
                   Template has {tmpl.doseCount} doses — open Edit → Load template
                 </Typography>
               )}
+              {!hasD0 && (
+                <Typography sx={{ fontSize: 12, color: doseColors.amber }}>
+                  D0 missing — Edit → save planting message, then Publish
+                </Typography>
+              )}
             </Box>
-            <Typography sx={{ color: doseColors.muted }}>{count} doses</Typography>
+            <Typography sx={{ color: doseColors.muted }}>{hasD0 ? "D0 + " : ""}{count} doses</Typography>
             <Typography sx={{ color: row.status === "PUBLISHED" ? doseColors.green : doseColors.muted, fontWeight: 700 }}>
               {row.status === "PUBLISHED" ? "Published" : "Draft"}
             </Typography>
@@ -257,6 +334,8 @@ function DosageStart({ plants, schedules, selection, onSelect, onCreate, onEdit,
           </Box>
         )
       })}
+
+      <PlantedFarmersBoard />
     </Box>
   )
 }

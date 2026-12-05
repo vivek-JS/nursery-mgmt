@@ -7,13 +7,16 @@ import {
   Eye,
   FileText,
   Trash2,
+  Ban,
   CheckCircle,
   Receipt,
+  Truck,
+  X,
 } from "lucide-react";
 import {
   summarizeDispatchRow,
-  statusChipClass,
   canShowInvoice,
+  LOAD_STATE_LABEL,
 } from "./dispatchVehiclesUtils";
 import { openDispatchPdfUrl } from "utils/dispatchPdfHelpers";
 import { Toast } from "helpers/toasts/toastHelper";
@@ -23,7 +26,7 @@ async function handleFreightSlip(dispatch) {
   try {
     const slip = await fetchFreightSlip(dispatch?._id);
     if (!slip) {
-      Toast.error("No freight slip yet — add the tentative entry from the app or while creating the dispatch");
+      Toast.error("No freight slip yet — create the driver slip from the app");
       return;
     }
     printFreightSlip(slip);
@@ -57,7 +60,11 @@ export default function DispatchedVehiclesTable({
   onCollectSlip,
   onCompleteOrder,
   onViewCompleteForm,
+  onCancelDispatch,
   onDeleteDispatch,
+  onChangeFleet,
+  readOnly = false,
+  emptyHint = "Try another date range, status tab, or search term.",
 }) {
   const [expandedId, setExpandedId] = useState(null);
   const groups = dateGroups.length ? dateGroups : [{ dateKey: "all", label: "", rows: dispatches }];
@@ -75,8 +82,8 @@ export default function DispatchedVehiclesTable({
     return (
       <div className="text-center py-16 text-gray-500 border border-dashed border-gray-200 rounded-xl bg-white">
         <TruckPlaceholder />
-        <p className="mt-3 font-medium text-gray-700">No dispatched vehicles found</p>
-        <p className="text-sm text-gray-500">Try another date range, status tab, or search term.</p>
+        <p className="mt-3 font-medium text-gray-700">No orders to complete</p>
+        <p className="text-sm text-gray-500">{emptyHint}</p>
       </div>
     );
   }
@@ -91,10 +98,10 @@ export default function DispatchedVehiclesTable({
               <th className="px-3 py-3">Transport</th>
               <th className="px-3 py-3">Date</th>
               <th className="px-3 py-3">Vehicle / Driver</th>
-              <th className="px-3 py-3">Status</th>
               <th className="px-3 py-3 text-right">Orders</th>
               <th className="px-3 py-3 text-right">Plants</th>
-              <th className="px-3 py-3 text-right">Due ₹</th>
+              <th className="px-3 py-3 text-right">Remaining ₹</th>
+              <th className="px-3 py-3 min-w-[140px]">Office note</th>
               <th className="px-3 py-3">Documents</th>
               <th className="px-3 py-3 min-w-[320px]">Actions</th>
             </tr>
@@ -107,7 +114,7 @@ export default function DispatchedVehiclesTable({
                     <td colSpan={colSpan} className="px-3 py-2 text-xs font-bold text-green-900 border-y border-green-100">
                       {group.label}
                       <span className="ml-2 font-semibold text-green-700">
-                        · {group.rows.length} vehicle{group.rows.length === 1 ? "" : "s"}
+                        · {group.rows.length} entr{group.rows.length === 1 ? "y" : "ies"}
                       </span>
                     </td>
                   </tr>
@@ -119,6 +126,7 @@ export default function DispatchedVehiclesTable({
                   const pdfBusy = pdfBusyId === id;
                   const showInvoice = canShowInvoice(dispatch);
                   const isDelivered = String(row.status).toUpperCase() === "DELIVERED";
+                  const isCancelled = String(row.status).toUpperCase() === "CANCELLED";
                   const agriLoadBlocked = Boolean(dispatch?.agriLoadBlocked);
 
                   return (
@@ -135,8 +143,17 @@ export default function DispatchedVehiclesTable({
                           )}
                         </td>
                         <td className="px-3 py-2.5">
+                          {row.orderCount > 0 ? (
+                            <div className="mb-0.5">
+                              <LoadTag state={row.loadState} compact />
+                            </div>
+                          ) : null}
                           <div className="font-bold text-gray-900">#{row.transportId}</div>
-                          {row.dispatchName ? (
+                          {row.isInstantPickup ? (
+                            <span className="mt-0.5 inline-block px-1.5 py-0.5 rounded text-[9px] font-bold uppercase tracking-wide bg-amber-100 text-amber-800 border border-amber-200">
+                              Instant
+                            </span>
+                          ) : row.dispatchName ? (
                             <div className="text-[10px] text-gray-500 truncate max-w-[120px]" title={row.dispatchName}>
                               {row.dispatchName}
                             </div>
@@ -154,13 +171,6 @@ export default function DispatchedVehiclesTable({
                             {row.driverName}
                             {row.driverMobile ? ` · ${row.driverMobile}` : ""}
                           </div>
-                        </td>
-                        <td className="px-3 py-2.5">
-                          <span
-                            className={`inline-block px-2 py-0.5 rounded-full text-[10px] font-bold border ${statusChipClass(row.status)}`}
-                          >
-                            {row.status}
-                          </span>
                         </td>
                         <td className="px-3 py-2.5 text-right font-medium">{row.orderCount}</td>
                         <td className="px-3 py-2.5 text-right">
@@ -192,6 +202,15 @@ export default function DispatchedVehiclesTable({
                           <span className={row.dueTotal > 0 ? "text-amber-700 font-semibold" : "text-green-700"}>
                             ₹{row.dueTotal.toLocaleString()}
                           </span>
+                        </td>
+                        <td className="px-3 py-2.5 max-w-[220px]">
+                          {row.officeNote ? (
+                            <span className="line-clamp-2 text-[11px] text-gray-700" title={row.officeNote}>
+                              {row.officeNote}
+                            </span>
+                          ) : (
+                            <span className="text-[11px] text-gray-400">—</span>
+                          )}
                         </td>
                         <td className="px-3 py-2.5" onClick={(e) => e.stopPropagation()}>
                           <div className="flex flex-wrap gap-1">
@@ -232,81 +251,102 @@ export default function DispatchedVehiclesTable({
                         </td>
                         <td className="px-3 py-2.5" onClick={(e) => e.stopPropagation()}>
                           <div className="flex flex-wrap items-center gap-1">
-                            <ActionBtn
-                              onClick={() => onOpenForm?.(dispatch)}
-                              className="border-blue-200 text-blue-700 hover:bg-blue-50"
-                              title="Open dispatch form"
-                            >
-                              <Eye size={10} /> View
-                            </ActionBtn>
-                            <ActionBtn
-                              onClick={() => onCollectSlip?.(dispatch)}
-                              className="border-green-200 text-green-700 hover:bg-green-50"
-                            >
-                              <ClipboardList size={10} /> Collect Slip
-                            </ActionBtn>
-                            <ActionBtn
-                              onClick={() => handleFreightSlip(dispatch)}
-                              className="border-amber-200 text-amber-800 hover:bg-amber-50"
-                              title="Print driver slip"
-                            >
-                              <Receipt size={10} /> Driver slip
-                            </ActionBtn>
-                            <ActionBtn
-                              disabled={agriLoadBlocked || pdfBusy}
-                              onClick={() => onDeliveryChallan?.(dispatch)}
-                              className={
-                                agriLoadBlocked || pdfBusy
-                                  ? "border-gray-200 text-gray-400"
-                                  : "border-purple-200 text-purple-700 hover:bg-purple-50"
-                              }
-                              title={
-                                agriLoadBlocked
-                                  ? "Agri Input pending load by Agri admin"
-                                  : pdfBusy
-                                    ? "Preparing DC…"
-                                    : "Delivery Challan"
-                              }
-                            >
-                              <FileText size={10} />
-                              {pdfBusy ? "DC…" : "Delivery Challan"}
-                            </ActionBtn>
-                            <ActionBtn
-                              disabled={pdfBusy}
-                              onClick={() => {
-                                if (!showInvoice) {
-                                  Toast.error("Complete the order form first to generate the invoice");
-                                  return;
-                                }
-                                onInvoice?.(dispatch, false);
-                              }}
-                              className={
-                                !showInvoice
-                                  ? "border-gray-200 text-gray-400"
-                                  : "border-slate-200 text-slate-700 hover:bg-slate-50"
-                              }
-                              title={
-                                !showInvoice
-                                  ? "Complete the order form first to generate the invoice"
-                                  : row.invPdfUrl
-                                    ? "Open server invoice PDF"
-                                    : "Generate server invoice PDF"
-                              }
-                            >
-                              <Receipt size={10} />
-                              {pdfBusy && showInvoice ? "Invoice…" : "Invoice"}
-                            </ActionBtn>
-                            {showInvoice && row.invPdfUrl ? (
-                              <ActionBtn
-                                disabled={pdfBusy}
-                                onClick={() => onInvoice?.(dispatch, true)}
-                                className="border-amber-200 text-amber-900 hover:bg-amber-50"
-                                title="Duplicate invoice PDF (edit numbers; keeps previous in history)"
-                              >
-                                Duplicate invoice
-                              </ActionBtn>
+                            {!readOnly ? (
+                              <>
+                                <ActionBtn
+                                  onClick={() => onOpenForm?.(dispatch)}
+                                  className="border-blue-200 text-blue-700 hover:bg-blue-50"
+                                  title="Open dispatch form"
+                                >
+                                  <Eye size={10} /> View
+                                </ActionBtn>
+                                <ActionBtn
+                                  onClick={() => onChangeFleet?.(dispatch)}
+                                  className="border-teal-200 text-teal-800 hover:bg-teal-50"
+                                  title="Change owner, driver, and vehicle"
+                                >
+                                  <Truck size={10} /> Change fleet
+                                </ActionBtn>
+                              </>
                             ) : null}
-                            {!isDelivered ? (
+                            {!row.isInstantPickup ? (
+                              <>
+                                {!readOnly ? (
+                                  <ActionBtn
+                                    onClick={() => onCollectSlip?.(dispatch)}
+                                    className="border-green-200 text-green-700 hover:bg-green-50"
+                                  >
+                                    <ClipboardList size={10} /> Collect Slip
+                                  </ActionBtn>
+                                ) : null}
+                                <ActionBtn
+                                  onClick={() => handleFreightSlip(dispatch)}
+                                  className="border-amber-200 text-amber-800 hover:bg-amber-50"
+                                  title="Print driver slip"
+                                >
+                                  <Receipt size={10} /> Driver slip
+                                </ActionBtn>
+                              </>
+                            ) : null}
+                            {!readOnly ? (
+                              <>
+                                <ActionBtn
+                                  disabled={agriLoadBlocked || pdfBusy}
+                                  onClick={() => onDeliveryChallan?.(dispatch)}
+                                  className={
+                                    agriLoadBlocked || pdfBusy
+                                      ? "border-gray-200 text-gray-400"
+                                      : "border-purple-200 text-purple-700 hover:bg-purple-50"
+                                  }
+                                  title={
+                                    agriLoadBlocked
+                                      ? "Agri Input pending load by Agri admin"
+                                      : pdfBusy
+                                        ? "Preparing DC…"
+                                        : "Delivery Challan"
+                                  }
+                                >
+                                  <FileText size={10} />
+                                  {pdfBusy ? "DC…" : "Delivery Challan"}
+                                </ActionBtn>
+                                <ActionBtn
+                                  disabled={pdfBusy}
+                                  onClick={() => {
+                                    if (!showInvoice) {
+                                      Toast.error("Complete the order form first to generate the invoice");
+                                      return;
+                                    }
+                                    onInvoice?.(dispatch, false);
+                                  }}
+                                  className={
+                                    !showInvoice
+                                      ? "border-gray-200 text-gray-400"
+                                      : "border-slate-200 text-slate-700 hover:bg-slate-50"
+                                  }
+                                  title={
+                                    !showInvoice
+                                      ? "Complete the order form first to generate the invoice"
+                                      : row.invPdfUrl
+                                        ? "Open server invoice PDF"
+                                        : "Generate server invoice PDF"
+                                  }
+                                >
+                                  <Receipt size={10} />
+                                  {pdfBusy && showInvoice ? "Invoice…" : "Invoice"}
+                                </ActionBtn>
+                                {showInvoice && row.invPdfUrl ? (
+                                  <ActionBtn
+                                    disabled={pdfBusy}
+                                    onClick={() => onInvoice?.(dispatch, true)}
+                                    className="border-amber-200 text-amber-900 hover:bg-amber-50"
+                                    title="Duplicate invoice PDF (edit numbers; keeps previous in history)"
+                                  >
+                                    Duplicate invoice
+                                  </ActionBtn>
+                                ) : null}
+                              </>
+                            ) : null}
+                            {!readOnly && !isDelivered && !isCancelled ? (
                               <>
                                 <ActionBtn
                                   onClick={() => onCompleteOrder?.(dispatch)}
@@ -316,6 +356,13 @@ export default function DispatchedVehiclesTable({
                                   <CheckCircle size={10} /> Complete Order
                                 </ActionBtn>
                                 <ActionBtn
+                                  onClick={() => onCancelDispatch?.(dispatch)}
+                                  className="border-red-300 text-red-800 hover:bg-red-50"
+                                  title="Cancel this dispatch and regenerate the delivery challan as cancelled"
+                                >
+                                  <Ban size={10} /> Cancel
+                                </ActionBtn>
+                                <ActionBtn
                                   onClick={() => onDeleteDispatch?.(dispatch)}
                                   className="border-red-200 text-red-700 hover:bg-red-50"
                                   title="Delete transport"
@@ -323,7 +370,7 @@ export default function DispatchedVehiclesTable({
                                   <Trash2 size={10} /> Delete
                                 </ActionBtn>
                               </>
-                            ) : (
+                            ) : isDelivered && !isCancelled ? (
                               <ActionBtn
                                 onClick={() => onViewCompleteForm?.(dispatch)}
                                 className="border-green-300 text-green-800 hover:bg-green-50"
@@ -331,7 +378,7 @@ export default function DispatchedVehiclesTable({
                               >
                                 <CheckCircle size={10} /> View Complete Form
                               </ActionBtn>
-                            )}
+                            ) : null}
                           </div>
                         </td>
                       </tr>
@@ -341,9 +388,10 @@ export default function DispatchedVehiclesTable({
                             <ExpandedDispatchDetail
                               row={row}
                               dispatch={dispatch}
+                              readOnly={readOnly}
                               onOpenForm={() => onOpenForm?.(dispatch)}
                               onCompleteOrder={
-                                !isDelivered ? () => onCompleteOrder?.(dispatch) : null
+                                !readOnly && !isDelivered ? () => onCompleteOrder?.(dispatch) : null
                               }
                               onViewCompleteForm={() => onViewCompleteForm?.(dispatch)}
                             />
@@ -362,7 +410,8 @@ export default function DispatchedVehiclesTable({
   );
 }
 
-function ExpandedDispatchDetail({ row, dispatch, onOpenForm, onCompleteOrder, onViewCompleteForm }) {
+function ExpandedDispatchDetail({ row, dispatch, readOnly = false, onOpenForm, onCompleteOrder, onViewCompleteForm }) {
+  const delivered = String(row.status || "").toUpperCase() === "DELIVERED";
   const notes = [
     row.routeNotes && `Route: ${row.routeNotes}`,
     row.driverRemark && `Driver: ${row.driverRemark}`,
@@ -377,10 +426,11 @@ function ExpandedDispatchDetail({ row, dispatch, onOpenForm, onCompleteOrder, on
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
           <StatPill label="Total amount" value={`₹${row.amountTotal.toLocaleString()}`} />
           <StatPill label="Paid" value={`₹${row.paidTotal.toLocaleString()}`} good />
-          <StatPill label="Due" value={`₹${row.dueTotal.toLocaleString()}`} warn={row.dueTotal > 0} />
+          <StatPill label="Remaining" value={`₹${row.dueTotal.toLocaleString()}`} warn={row.dueTotal > 0} />
           <StatPill label="Farmers" value={row.farmersLabel} />
         </div>
         <div className="flex flex-wrap gap-2">
+          {!readOnly ? (
           <button
             type="button"
             onClick={onOpenForm}
@@ -388,6 +438,7 @@ function ExpandedDispatchDetail({ row, dispatch, onOpenForm, onCompleteOrder, on
           >
             Open full dispatch form
           </button>
+          ) : null}
           {onCompleteOrder ? (
             <button
               type="button"
@@ -396,10 +447,10 @@ function ExpandedDispatchDetail({ row, dispatch, onOpenForm, onCompleteOrder, on
             >
               Complete Order
             </button>
-          ) : (
+          ) : delivered ? (
             <>
               <span className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold rounded-lg bg-green-100 text-green-800 border border-green-200">
-                <CheckCircle size={12} /> Delivered
+                <CheckCircle size={12} /> Closed by office admin
               </span>
               <button
                 type="button"
@@ -409,7 +460,7 @@ function ExpandedDispatchDetail({ row, dispatch, onOpenForm, onCompleteOrder, on
                 View Complete Form
               </button>
             </>
-          )}
+          ) : null}
         </div>
       </div>
       {notes ? (
@@ -427,21 +478,43 @@ function ExpandedDispatchDetail({ row, dispatch, onOpenForm, onCompleteOrder, on
               <th className="px-2 py-2 text-left">Order #</th>
               <th className="px-2 py-2 text-left">Farmer</th>
               <th className="px-2 py-2 text-left">Plant / subtype</th>
+              <th className="px-2 py-2 text-left">Load</th>
               <th className="px-2 py-2 text-left">Village</th>
               <th className="px-2 py-2 text-right">Qty</th>
               <th className="px-2 py-2 text-right">Rate</th>
               <th className="px-2 py-2 text-left">DC #</th>
               <th className="px-2 py-2 text-right">Paid</th>
-              <th className="px-2 py-2 text-right">Due</th>
+              <th className="px-2 py-2 text-right">Remaining</th>
+              <th className="px-2 py-2 text-left">Office note</th>
             </tr>
           </thead>
           <tbody>
-            {row.orderRows.map((o, i) => (
+            {row.orderRows.map((o, i) => {
+              const note = [
+                o.returnReason,
+                o.freightRemark && o.freightRemark !== o.returnReason ? o.freightRemark : "",
+              ]
+                .filter(Boolean)
+                .join(" · ");
+              return (
               <tr key={i} className="border-t border-gray-100 hover:bg-green-50/40">
                 <td className="px-2 py-1.5 font-semibold">{o.orderId}</td>
                 <td className="px-2 py-1.5">{o.farmerName}</td>
                 <td className="px-2 py-1.5">
                   <PlantSubtypeBold plantName={o.plantName} plantSubtype={o.plantSubtype} fallback={o.plantLabel} />
+                </td>
+                <td className="px-2 py-1.5">
+                  <LoadTag state={o.loadState} />
+                  {o.loadState !== "not_loaded" && (o.loadBatches?.length || o.loadSowingDates?.length) ? (
+                    <div className="mt-1 text-[10px] leading-snug text-gray-600">
+                      {o.loadBatches?.map((batch) => (
+                        <div key={batch}>{batch}</div>
+                      ))}
+                      {o.loadSowingDates?.map((date) => (
+                        <div key={date}>{date}</div>
+                      ))}
+                    </div>
+                  ) : null}
                 </td>
                 <td className="px-2 py-1.5">{o.village || "—"}</td>
                 <td className="px-2 py-1.5 text-right">{o.quantity.toLocaleString()}</td>
@@ -449,12 +522,39 @@ function ExpandedDispatchDetail({ row, dispatch, onOpenForm, onCompleteOrder, on
                 <td className="px-2 py-1.5">{o.dcNo || "—"}</td>
                 <td className="px-2 py-1.5 text-right text-green-700">₹{o.paid.toLocaleString()}</td>
                 <td className="px-2 py-1.5 text-right font-medium text-amber-700">₹{o.due.toLocaleString()}</td>
+                <td className="px-2 py-1.5 max-w-[220px] text-gray-700" title={note || undefined}>
+                  {note || "—"}
+                </td>
               </tr>
-            ))}
+              );
+            })}
           </tbody>
         </table>
       </div>
     </div>
+  );
+}
+
+function LoadTag({ state, compact = false }) {
+  const kind = state === "loaded" || state === "partial" ? state : "not_loaded";
+  const className =
+    kind === "loaded"
+      ? "bg-green-100 text-green-800 border-green-200"
+      : kind === "partial"
+        ? "bg-amber-100 text-amber-900 border-amber-300"
+        : "bg-gray-100 text-gray-600 border-gray-200";
+  const label = compact
+    ? kind === "loaded"
+      ? "Loaded"
+      : kind === "partial"
+        ? "Partial"
+        : "Not loaded"
+    : LOAD_STATE_LABEL[kind];
+  return (
+    <span className={`inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full text-[10px] font-bold border ${className}`}>
+      {kind === "partial" ? <X size={10} strokeWidth={3} /> : null}
+      {label}
+    </span>
   );
 }
 

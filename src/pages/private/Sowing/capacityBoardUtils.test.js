@@ -110,7 +110,7 @@ test("day-wise columns jump over empty days; differing current windows are flagg
   const b = { ...chilli, plantId: "p4", current: cell("16-10-2026", "16-10-2026", 0, 0), cells: [day("17", 50), day("20", 10)] }
   expect(boardColumns([a]).map((c) => c.range)).toEqual(["16 Oct", "20 Oct"])
   expect(boardColumns([a, b]).map((c) => [c.range, c.sub])).toEqual([
-    ["16 Oct", "Now + overdue"],
+    ["16 Oct", "Now"],
     ["17 Oct", "Sat"],
     ["20 Oct", "Tue"],
   ])
@@ -122,7 +122,7 @@ test("3-day groups use the API's now cell and group crops in sorted order", () =
   const grouped = { ...chilli, now: { ...cell("16-10-2026", "18-10-2026", 500, 100), key: "now" }, cells: [keyed(cell("19-10-2026", "21-10-2026", 40, 0))] }
   const columns = boardColumns([grouped])
   expect(columns.map((c) => [c.range, c.sub])).toEqual([
-    ["16–18 Oct", "Now + overdue"],
+    ["16–18 Oct", "Now"],
     ["19–21 Oct", "3 days"],
   ])
   expect(cellFor(grouped, columns[0]).ready).toBe(500)
