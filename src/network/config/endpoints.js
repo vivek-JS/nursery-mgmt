@@ -1461,6 +1461,22 @@ export const API = {
       "laboutward/secondary/vehicle-dispatch/:dispatchId/loaded-lines",
       HTTP_METHODS.GET
     ),
+    WHATSAPP_UNLINKED_SHED_LOADS: new APIRouter(
+      "laboutward/whatsapp-unlinked-shed-loads",
+      HTTP_METHODS.GET
+    ),
+    WHATSAPP_UNLINKED_SHED_LOAD_ONE: new APIRouter(
+      "laboutward/whatsapp-unlinked-shed-loads/:id",
+      HTTP_METHODS.GET
+    ),
+    WHATSAPP_UNLINKED_LINK_INSTANT: new APIRouter(
+      "laboutward/whatsapp-unlinked-shed-loads/link-instant",
+      HTTP_METHODS.POST
+    ),
+    WHATSAPP_UNLINKED_CANCEL: new APIRouter(
+      "laboutward/whatsapp-unlinked-shed-loads/:id/cancel",
+      HTTP_METHODS.POST
+    ),
     SECONDARY_POLYHOUSE_STOCK: new APIRouter(
       "laboutward/secondary/polyhouse-stock",
       HTTP_METHODS.GET

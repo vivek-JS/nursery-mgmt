@@ -87,6 +87,9 @@ const TaskManagement = React.lazy(() => import("pages/private/tasks"))
 const DispatchedVehiclesPage = React.lazy(() =>
   import("pages/private/DispatchedVehicles/DispatchedVehiclesPage")
 )
+const UnlinkedShedLoadsPage = React.lazy(() =>
+  import("pages/private/DispatchedVehicles/UnlinkedShedLoadsPage")
+)
 const DispatchedListPage = React.lazy(() => import("pages/private/Dispatch/DispatchedListPage"))
 const VillageAttendancePage = React.lazy(() =>
   import("pages/private/villageAttendance/VillageAttendancePage")
@@ -207,6 +210,7 @@ export const PrivateRoutes = [
   { path: "/u/tasks", component: TaskManagement },
   { path: "/u/task-manager", component: TaskManagement },
   { path: "/u/dispatched-vehicles", component: DispatchedVehiclesPage },
+  { path: "/u/unlinked-shed-loads", component: UnlinkedShedLoadsPage },
   { path: "/u/dispatch-orders", component: DispatchedListPage },
   { path: "/u/village-attendance", component: VillageAttendancePage },
   { path: "/u/secondary-dispatch-monitor", component: SecondaryDispatchMonitorPage },

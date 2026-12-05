@@ -107,6 +107,13 @@ export const DashboardMenus = [
     ["DISPATCH_MANAGER", "ADMIN", "SUPER_ADMIN", "SUPERADMIN", "OFFICE_ADMIN", "OFFICEADMIN", "ACCOUNTANT_ASSISTANT"]
   ),
   new MenuPath(
+    "Unlinked WA loads",
+    <LocalShippingIcon />,
+    "/u/unlinked-shed-loads",
+    null,
+    ["DISPATCH_MANAGER", "ADMIN", "SUPER_ADMIN", "SUPERADMIN", "OFFICE_ADMIN", "OFFICEADMIN"]
+  ),
+  new MenuPath(
     "Dispatch Orders",
     <LocalShippingIcon />,
     "/u/dispatch-orders",

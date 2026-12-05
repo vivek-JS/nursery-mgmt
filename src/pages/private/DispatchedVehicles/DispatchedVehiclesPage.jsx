@@ -264,6 +264,12 @@ export default function DispatchedVehiclesPage() {
           </div>
           <div>
             <h1 className="text-2xl font-bold text-gray-900">Complete Orders</h1>
+            <a
+              href="/u/unlinked-shed-loads"
+              className="ml-3 text-sm font-medium text-emerald-700 underline"
+            >
+              Unlinked WA loads
+            </a>
             <p className="text-sm text-gray-500">
               {isAccountantAssistant
                 ? "Dispatched orders with a payment balance — remaining amount and office notes"

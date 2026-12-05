@@ -83,6 +83,7 @@ import WhatsAppOrderPaste from "./WhatsAppOrderPaste"
 import InstantPlantLineItems, {
   validateInstantPlantLines,
 } from "./components/InstantPlantLineItems"
+import InstantAlreadyTookPlantsPanel from "./components/InstantAlreadyTookPlantsPanel"
 
 /** date-fns / MUI DatePicker — e.g. 26-March-2015 */
 const DATE_PICKER_FORMAT = "dd-MMMM-yyyy"
@@ -617,6 +618,17 @@ const AddOrderForm = ({
   // ORDER TYPE STATE
   // ============================================================================
   const [isInstantOrder, setIsInstantOrder] = useState(false)
+  /** Instant: farmer already took plants — link WA unlinked entry or manual shed/sowing. */
+  const [alreadyTookPlants, setAlreadyTookPlants] = useState(false)
+  const [alreadyTookSelection, setAlreadyTookSelection] = useState({
+    mode: "entry",
+    unlinkedLoadId: "",
+    inwardSelections: [],
+    sowBatchSelections: [],
+    shedBatchKey: "",
+    shedId: "",
+    sowBatchId: "",
+  })
   /** Instant multi-plant lines (API shape from InstantPlantLineItems). */
   const [plantLineItems, setPlantLineItems] = useState([])
   const [bulkOrder, setBulkOrder] = useState(false)
@@ -3209,6 +3221,45 @@ const AddOrderForm = ({
           Toast.info(sowingCoverResult.message || "Order marked sow completed from excess")
         }
 
+        if (isInstantOrder && alreadyTookPlants && orderIdStr) {
+          const canLink =
+            (alreadyTookSelection.mode === "entry" && alreadyTookSelection.unlinkedLoadId) ||
+            (alreadyTookSelection.mode === "manual" &&
+              (alreadyTookSelection.inwardSelections?.length ||
+                alreadyTookSelection.sowBatchSelections?.length))
+          if (canLink) {
+            try {
+              const linkInst = NetworkManager(API.PLANT_OUTWARD.WHATSAPP_UNLINKED_LINK_INSTANT)
+              await linkInst.request({
+                orderId: orderIdStr,
+                unlinkedLoadId:
+                  alreadyTookSelection.mode === "entry"
+                    ? alreadyTookSelection.unlinkedLoadId
+                    : "",
+                inwardSelections:
+                  alreadyTookSelection.mode === "manual"
+                    ? alreadyTookSelection.inwardSelections || []
+                    : [],
+                sowBatchSelections:
+                  alreadyTookSelection.mode === "manual"
+                    ? alreadyTookSelection.sowBatchSelections || []
+                    : [],
+                plantRowIndex: 0,
+              })
+              Toast.success("रोपे लिंक झाली — ऑर्डर पूर्ण (completed)")
+            } catch (linkErr) {
+              console.error("Link unlinked load failed:", linkErr)
+              Toast.warn(
+                linkErr?.response?.data?.message ||
+                  linkErr?.message ||
+                  "Order created but could not link shed load — complete from Dispatched vehicles"
+              )
+            }
+          } else if (alreadyTookPlants) {
+            Toast.warn("Already-took was on but nothing was selected — order left as DISPATCHED")
+          }
+        }
+
         const orderDoc = response?.data?.data?.order || response?.data?.data || response?.data
         const createdOrderPayload = {
           _id: orderIdStr,
@@ -4127,6 +4178,29 @@ const AddOrderForm = ({
                 </Typography>
               )}
             </Alert>
+          )}
+
+          {isInstantOrder && !bulkOrder && (
+            <InstantAlreadyTookPlantsPanel
+              enabled={alreadyTookPlants}
+              onEnabledChange={(on) => {
+                setAlreadyTookPlants(on)
+                if (!on) {
+                  setAlreadyTookSelection({
+                    mode: "entry",
+                    unlinkedLoadId: "",
+                    inwardSelections: [],
+                    sowBatchSelections: [],
+                    shedBatchKey: "",
+                    shedId: "",
+                    sowBatchId: "",
+                  })
+                }
+              }}
+              plantLineItems={plantLineItems}
+              value={alreadyTookSelection}
+              onChange={setAlreadyTookSelection}
+            />
           )}
 
           {/* Farmer Details Section */}
