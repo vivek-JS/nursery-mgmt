@@ -122,14 +122,25 @@ export function orderUsesSowingDate(entry) {
   return null;
 }
 
+const LOAD_SHORT_TOLERANCE = 0.02;
+
+function isQtyFullyLoaded(loadedQty, needQty) {
+  const wanted = Math.max(0, Number(needQty) || 0);
+  const done = Math.max(0, Number(loadedQty) || 0);
+  if (done <= 0) return false;
+  if (wanted <= 0) return true;
+  return done >= wanted - Math.floor(wanted * LOAD_SHORT_TOLERANCE);
+}
+
 /**
  * Loaded =
  *   - sowingAllowed plant → shed load has sowing date
  *   - batch plant → shed load has batch number
- * Partial = qty/load rows exist but the required field is missing.
+ *   - fallback → shed qty is fully loaded (within 2%)
+ * Partial = some qty/load rows exist but required field still missing.
  * Not loaded = nothing recorded.
  */
-export function orderLoadState(batches, loadedQty = 0, usesSowingDate = null) {
+export function orderLoadState(batches, loadedQty = 0, usesSowingDate = null, needQty = 0) {
   const list = Array.isArray(batches) ? batches : [];
   const hasBatch = list.some(batchHasNumber);
   const hasSowing = list.some(batchHasSowingDate);
@@ -140,6 +151,7 @@ export function orderLoadState(batches, loadedQty = 0, usesSowingDate = null) {
   } else if (hasBatch || hasSowing) {
     return "loaded";
   }
+  if (isQtyFullyLoaded(loadedQty, needQty)) return "loaded";
   const done = Math.max(0, Number(loadedQty) || 0);
   const hasPartialBatch = list.some(
     (batch) =>
@@ -222,7 +234,7 @@ export function summarizeDispatchRow(dispatch) {
     const loadedQty = Math.max(0, Number(detail?.shedLoadedQuantity) || 0);
     const shedBatches = detail?.shedLoadedBatches;
     const usesSowingDate = orderUsesSowingDate(entry);
-    const loadState = orderLoadState(shedBatches, loadedQty, usesSowingDate);
+    const loadState = orderLoadState(shedBatches, loadedQty, usesSowingDate, qty);
     const sources = loadSourceLabels(shedBatches);
     const rate = Number(entry?.rate ?? det?.rate ?? 0);
     const freight = Math.max(0, Number(entry?.freightCharges ?? det?.freightCharges ?? 0) || 0);
@@ -279,6 +291,24 @@ export function summarizeDispatchRow(dispatch) {
   const vehicleLabel = isInstantPickup
     ? dispatch?.vehicleName || "Farmer pickup"
     : [dispatch?.vehicleNumber, dispatch?.vehicleName].filter(Boolean).join(" · ") || "—";
+  const loadBatches = [];
+  const loadSowingDates = [];
+  const seenBatch = new Set();
+  const seenDate = new Set();
+  for (const order of orderRows) {
+    for (const batch of order.loadBatches || []) {
+      const key = String(batch).toLowerCase();
+      if (seenBatch.has(key)) continue;
+      seenBatch.add(key);
+      loadBatches.push(batch);
+    }
+    for (const date of order.loadSowingDates || []) {
+      const key = String(date).toLowerCase();
+      if (seenDate.has(key)) continue;
+      seenDate.add(key);
+      loadSowingDates.push(date);
+    }
+  }
   return {
     transportId: dispatch?.transportId ?? "—",
     dispatchName: dispatch?.name || "",
@@ -297,6 +327,8 @@ export function summarizeDispatchRow(dispatch) {
     paidTotal,
     dueTotal: Math.max(0, amountTotal - paidTotal),
     loadState: vehicleLoadState(orderRows.map((order) => order.loadState)),
+    loadBatches,
+    loadSowingDates,
     officeNote,
     routeNotes: dispatch?.routeNotes || "",
     driverRemark: dispatch?.driverRemark || "",

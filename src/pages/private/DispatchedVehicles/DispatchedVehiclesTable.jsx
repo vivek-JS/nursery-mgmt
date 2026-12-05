@@ -149,6 +149,20 @@ export default function DispatchedVehiclesTable({
                             </div>
                           ) : null}
                           <div className="font-bold text-gray-900">#{row.transportId}</div>
+                          {row.loadSowingDates?.length ? (
+                            <div className="text-[10px] text-emerald-800 font-medium leading-snug">
+                              Sow {row.loadSowingDates.slice(0, 3).join(", ")}
+                              {row.loadSowingDates.length > 3
+                                ? ` +${row.loadSowingDates.length - 3}`
+                                : ""}
+                            </div>
+                          ) : null}
+                          {row.loadBatches?.length ? (
+                            <div className="text-[10px] text-slate-600 leading-snug truncate max-w-[140px]" title={row.loadBatches.join(", ")}>
+                              {row.loadBatches.slice(0, 2).join(", ")}
+                              {row.loadBatches.length > 2 ? ` +${row.loadBatches.length - 2}` : ""}
+                            </div>
+                          ) : null}
                           {row.isInstantPickup ? (
                             <span className="mt-0.5 inline-block px-1.5 py-0.5 rounded text-[9px] font-bold uppercase tracking-wide bg-amber-100 text-amber-800 border border-amber-200">
                               Instant

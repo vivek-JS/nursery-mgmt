@@ -34,8 +34,8 @@ import {
 } from "./dispatchVehiclesUtils";
 
 const PAGE_SIZE = 20;
-/** Default to Today so first paint is small + fast (was last7). */
-const DEFAULT_DATE_PRESET = "today";
+/** Last 7 days so yesterday’s loaded vehicles (e.g. #1479) still show. */
+const DEFAULT_DATE_PRESET = "last7";
 
 export default function DispatchedVehiclesPage() {
   const isAccountantAssistant = useIsAccountantAssistant();
@@ -73,7 +73,8 @@ export default function DispatchedVehiclesPage() {
       const inst = NetworkManager(API.DISPATCHED.GET_TRAYS);
       const query = { paged: "1", page, limit: PAGE_SIZE, ledger, summary: "1" };
       if (debouncedSearch) query.search = debouncedSearch;
-      if (startDate && endDate) {
+      // Search across dates — date range would hide matches like yesterday's #1479.
+      if (!debouncedSearch && startDate && endDate) {
         query.startDate = startDate;
         query.endDate = endDate;
       }
