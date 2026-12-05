@@ -22,6 +22,8 @@ export default function InstantAlreadyTookPlantsPanel({
   plantLineItems = [],
   value,
   onChange,
+  /** When a WA unlinked row is picked — parent should autofill order qty (and keep for link on save). */
+  onSelectUnlinkedEntry,
 }) {
   const [rows, setRows] = useState([])
   const [loading, setLoading] = useState(false)
@@ -163,7 +165,7 @@ export default function InstantAlreadyTookPlantsPanel({
         label="शेतकऱ्याने रोपे घेतली आहे का (shed मधून)?"
       />
       <Typography variant="caption" color="text.secondary" display="block" sx={{ mb: 1 }}>
-        Pick a WhatsApp unlinked entry, or choose shed batch / sowing yourself. Order will load and complete.
+        Choose plant &amp; variety first. Pick a WA entry to autofill quantity; on save it loads that shed/batch and completes the order.
       </Typography>
 
       <RadioGroup
@@ -186,9 +188,16 @@ export default function InstantAlreadyTookPlantsPanel({
           ) : (
             <RadioGroup
               value={selection.unlinkedLoadId}
-              onChange={(e) =>
-                setSel({ unlinkedLoadId: e.target.value, inwardSelections: [], sowBatchSelections: [] })
-              }
+              onChange={(e) => {
+                const id = e.target.value
+                setSel({
+                  unlinkedLoadId: id,
+                  inwardSelections: [],
+                  sowBatchSelections: [],
+                })
+                const row = rows.find((r) => String(r._id) === String(id))
+                if (row) onSelectUnlinkedEntry?.(row)
+              }}
             >
               {rows.map((row) => (
                 <FormControlLabel

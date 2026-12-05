@@ -620,6 +620,8 @@ const AddOrderForm = ({
   const [isInstantOrder, setIsInstantOrder] = useState(false)
   /** Instant: farmer already took plants — link WA unlinked entry or manual shed/sowing. */
   const [alreadyTookPlants, setAlreadyTookPlants] = useState(false)
+  /** Fills InstantPlantLineItems qty when a WA unlinked entry is selected. */
+  const [waQtyAutofill, setWaQtyAutofill] = useState(null)
   const [alreadyTookSelection, setAlreadyTookSelection] = useState({
     mode: "entry",
     unlinkedLoadId: "",
@@ -4200,6 +4202,12 @@ const AddOrderForm = ({
               plantLineItems={plantLineItems}
               value={alreadyTookSelection}
               onChange={setAlreadyTookSelection}
+              onSelectUnlinkedEntry={(row) => {
+                const qty = Math.max(0, Math.floor(Number(row?.qty) || 0))
+                if (qty < 1) return
+                handleInputChange("noOfPlants", String(qty))
+                setWaQtyAutofill({ qty, token: Date.now() })
+              }}
             />
           )}
 
@@ -4888,6 +4896,7 @@ const AddOrderForm = ({
                         cavities={cavities}
                         defaultCavity={formData?.cavity || ""}
                         onChange={setPlantLineItems}
+                        qtyAutofill={waQtyAutofill}
                       />
                     </Grid>
                     {renderExcessSowingNotice()}

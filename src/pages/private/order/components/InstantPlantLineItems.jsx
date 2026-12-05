@@ -51,6 +51,8 @@ export default function InstantPlantLineItems({
   cavities = [],
   defaultCavity = "",
   onChange,
+  /** { qty, token } from WA unlinked pick — fills first line plants */
+  qtyAutofill = null,
 }) {
   const [plants, setPlants] = useState([])
   const [lines, setLines] = useState(() => [emptyLine("line-0")])
@@ -93,6 +95,19 @@ export default function InstantPlantLineItems({
   useEffect(() => {
     if (typeof onChange === "function") onChange(toApiLines(lines))
   }, [])
+
+  useEffect(() => {
+    const qty = Math.max(0, Math.floor(Number(qtyAutofill?.qty) || 0))
+    const token = qtyAutofill?.token
+    if (!token || qty < 1) return
+    setLines((prev) => {
+      const next = prev.map((line, idx) =>
+        idx === 0 ? { ...line, noOfPlants: String(qty) } : line
+      )
+      if (typeof onChange === "function") onChange(toApiLines(next))
+      return next
+    })
+  }, [qtyAutofill?.token, qtyAutofill?.qty])
 
   useEffect(() => {
     if (!plants.length) return
