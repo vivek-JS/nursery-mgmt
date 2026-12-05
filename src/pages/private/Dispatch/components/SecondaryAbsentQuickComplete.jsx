@@ -16,8 +16,6 @@ import moment from "moment";
 import { NetworkManager, API } from "network/core";
 import { Toast } from "helpers/toasts/toastHelper";
 import {
-  dcPdfSuccessMessage,
-  generateOrderDeliveryChallanPdfClient,
   orderDcPdfUrl,
   orderHasDcNumber,
   saveOrderDcNumber,
@@ -88,7 +86,7 @@ function OrderRow({ order, onOrderUpdated }) {
     }
   };
 
-  const generatePdf = async (force = false) => {
+  const generatePdf = async () => {
     if (!hasOfficial && dcDraft.trim()) {
       try {
         await saveOrderDcNumber(oid, dcDraft);
@@ -101,28 +99,7 @@ function OrderRow({ order, onOrderUpdated }) {
       window.open(pdfUrl, "_blank", "noopener,noreferrer");
       return;
     }
-    setPdfBusy(true);
-    try {
-      const data = await generateOrderDeliveryChallanPdfClient(oid, { force });
-      onOrderUpdated(oid, {
-        officialDeliveryChallanNumber:
-          data?.number || order.officialDeliveryChallanNumber,
-        deliveryChallanPdfUrl: data?.deliveryChallanPdfUrl,
-        deliveryChallanPdfGeneratedAt: data?.deliveryChallanPdfGeneratedAt,
-        whatsappDispatchSentAt:
-          data?.whatsappDispatch?.whatsappDispatchSentAt ||
-          (data?.whatsappDispatch?.sent || data?.whatsappDispatch?.alreadySent
-            ? new Date().toISOString()
-            : order.whatsappDispatchSentAt),
-      });
-      const url = String(data?.deliveryChallanPdfUrl || "").trim();
-      if (url) window.open(url, "_blank", "noopener,noreferrer");
-      Toast.success(dcPdfSuccessMessage(data));
-    } catch (e) {
-      Toast.error(e?.response?.data?.message || e?.message || "DC PDF failed");
-    } finally {
-      setPdfBusy(false);
-    }
+    Toast.error("Use Delivery Challan on Dispatched Vehicles to issue the number and PDF");
   };
 
   return (
@@ -185,30 +162,7 @@ function DispatchCard({ dispatch, onOrderUpdated, onRefresh }) {
     .join(" · ");
 
   const generateAll = async () => {
-    const missing = orders.filter((o) => orderHasDcNumber(o) && !orderDcPdfUrl(o));
-    if (!missing.length) {
-      Toast.info("All orders with DC already have PDFs");
-      return;
-    }
-    setBulkBusy(true);
-    let ok = 0;
-    let fail = 0;
-    for (const o of missing) {
-      try {
-        const data = await generateOrderDeliveryChallanPdfClient(o._id);
-        onOrderUpdated(o._id, {
-          deliveryChallanPdfUrl: data?.deliveryChallanPdfUrl,
-          whatsappDispatchSentAt: data?.whatsappDispatch?.whatsappDispatchSentAt,
-        });
-        ok += 1;
-      } catch {
-        fail += 1;
-      }
-    }
-    setBulkBusy(false);
-    if (ok) Toast.success(`Generated ${ok} DC PDF(s)${fail ? `; ${fail} failed` : ""}`);
-    else Toast.error("Could not generate DC PDFs");
-    onRefresh();
+    Toast.error("Use Delivery Challan on Dispatched Vehicles to issue the number and PDF");
   };
 
   return (

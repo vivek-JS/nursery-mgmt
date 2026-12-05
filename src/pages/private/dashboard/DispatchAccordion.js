@@ -362,52 +362,7 @@ const DispatchAccordion = ({
       return
     }
 
-    if (force && existingUrl) setDcRegenWarnId("")
-    const preparedTab = preparePdfTab()
-    setOrderDcPdfBusy((prev) => ({ ...prev, [orderId]: true }))
-    try {
-      const inst = NetworkManager(API.ORDER.GENERATE_DELIVERY_CHALLAN_PDF)
-      const res = await inst.request(force ? { force: true } : {}, [orderId])
-      const data = res?.data?.data || res?.data
-      const url = String(data?.deliveryChallanPdfUrl || "").trim()
-      setRelatedOrders((prev) =>
-        (prev || []).map((item) =>
-          String(item?._id || "") === orderId
-            ? {
-                ...item,
-                officialDeliveryChallanNumber:
-                  data?.number || item.officialDeliveryChallanNumber,
-                deliveryChallanPdfUrl: data?.deliveryChallanPdfUrl || item.deliveryChallanPdfUrl,
-                deliveryChallanPdfGeneratedAt:
-                  data?.deliveryChallanPdfGeneratedAt ?? item.deliveryChallanPdfGeneratedAt,
-                deliveryChallanPdfHistory:
-                  data?.deliveryChallanPdfHistory ?? item.deliveryChallanPdfHistory,
-              }
-            : item
-        )
-      )
-      if (url && /mock-reports\.example\.com/i.test(url)) {
-        closePdfTab(preparedTab)
-        Toast.error(
-          "PDF saved with a mock URL (S3/Spaces not configured). Opening browser preview instead."
-        )
-        if (typeof onDeliveryChallan === "function") {
-          onDeliveryChallan(dispatch)
-        }
-      } else if (url && openDispatchPdfUrl(url, preparedTab)) {
-        Toast.success(res?.data?.message || (force ? "New delivery challan generated." : "DC PDF opened"))
-      } else {
-        closePdfTab(preparedTab)
-        Toast.success(res?.data?.message || (force ? "New delivery challan generated." : "DC PDF generated"))
-      }
-    } catch (error) {
-      closePdfTab(preparedTab)
-      Toast.error(
-        error?.response?.data?.message || error?.message || "Failed to generate order DC PDF"
-      )
-    } finally {
-      setOrderDcPdfBusy((prev) => ({ ...prev, [orderId]: false }))
-    }
+    Toast.error("Use Delivery Challan on Dispatched Vehicles to issue the number and PDF")
   }
 
   const handleDcInvoiceChange = (orderId, value) => {
