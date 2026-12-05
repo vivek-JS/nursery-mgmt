@@ -24,10 +24,13 @@ import {
 } from "./dispatchDocumentActions";
 import {
   STATUS_TABS,
+  LOAD_FILTER_TABS,
   computeDispatchStats,
   collectDispatchSearchHits,
   resolveDatePresetRange,
   groupDispatchesByDate,
+  summarizeDispatchRow,
+  matchesLoadFilter,
 } from "./dispatchVehiclesUtils";
 
 const PAGE_SIZE = 20;
@@ -47,6 +50,7 @@ export default function DispatchedVehiclesPage() {
   const [debouncedSearch, setDebouncedSearch] = useState("");
   const [ledger, setLedger] = useState("new");
   const [statusTab, setStatusTab] = useState("ALL");
+  const [loadFilter, setLoadFilter] = useState("ALL");
   const [datePreset, setDatePreset] = useState(isAccountantAssistant ? "all" : DEFAULT_DATE_PRESET);
   const [startDate, setStartDate] = useState(initialRange.startDate);
   const [endDate, setEndDate] = useState(initialRange.endDate);
@@ -227,8 +231,14 @@ export default function DispatchedVehiclesPage() {
     void refreshList();
   }, [refreshList]);
 
-  const stats = useMemo(() => computeDispatchStats(dispatches), [dispatches]);
-  const dateGroups = useMemo(() => groupDispatchesByDate(dispatches), [dispatches]);
+  const filteredDispatches = useMemo(() => {
+    if (loadFilter === "ALL") return dispatches;
+    return dispatches.filter((dispatch) =>
+      matchesLoadFilter(summarizeDispatchRow(dispatch).loadState, loadFilter)
+    );
+  }, [dispatches, loadFilter]);
+  const stats = useMemo(() => computeDispatchStats(filteredDispatches), [filteredDispatches]);
+  const dateGroups = useMemo(() => groupDispatchesByDate(filteredDispatches), [filteredDispatches]);
   const searchActive = debouncedSearch.length >= 2;
   const searchHits = useMemo(
     () => (searchActive ? collectDispatchSearchHits(dispatches) : []),
@@ -337,6 +347,23 @@ export default function DispatchedVehiclesPage() {
             </button>
           ))}
         </div>
+        <div className="flex flex-wrap gap-1.5">
+          {LOAD_FILTER_TABS.map((tab) => (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => setLoadFilter(tab.id)}
+              className={`px-3 py-1.5 rounded-full text-xs font-semibold border transition ${
+                loadFilter === tab.id
+                  ? "bg-amber-600 text-white border-amber-600 shadow-sm"
+                  : "bg-white text-gray-600 border-gray-200 hover:border-amber-300 hover:text-amber-800"
+              }`}
+              title="Loaded = batch plants have batch number; sowingAllowed plants have sowing date"
+            >
+              {tab.label}
+            </button>
+          ))}
+        </div>
       </div>
 
       {searchActive && searchHits.length > 0 ? (
@@ -386,7 +413,7 @@ export default function DispatchedVehiclesPage() {
         <>
           <DispatchedVehiclesTable
             dateGroups={dateGroups}
-            dispatches={dispatches}
+            dispatches={filteredDispatches}
             loading={loading}
             pdfBusyId={pdfBusyId}
             onDeliveryChallan={handleDeliveryChallan}
@@ -418,7 +445,7 @@ export default function DispatchedVehiclesPage() {
         <div className="flex justify-center py-16">
           <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-green-600" />
         </div>
-      ) : dispatches.length === 0 ? (
+      ) : filteredDispatches.length === 0 ? (
         <EmptyState
           search={debouncedSearch}
           statusTab={statusTab}

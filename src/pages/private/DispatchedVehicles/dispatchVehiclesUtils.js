@@ -82,7 +82,11 @@ export function groupDispatchesByDate(dispatches = []) {
   return [...map.values()].sort((a, b) => b.dateKey.localeCompare(a.dateKey));
 }
 
-import { orderPlantSubtypeNames, orderPlantIds } from "utils/orderPlantResolve";
+import {
+  orderPlantSubtypeNames,
+  orderPlantIds,
+  isBananaPlantOrder,
+} from "utils/orderPlantResolve";
 
 export { orderPlantSubtypeNames, orderPlantIds };
 
@@ -93,17 +97,61 @@ export function formatPlantSubtypeBoldLabel(plant, subtype) {
   return { plant: "", subtype: "", combined: "—" };
 }
 
-const LOAD_SHORT_TOLERANCE = 0.02;
-
-/** Loaded when the shortfall is within 2% of the order quantity. */
-export function orderLoadState(loaded, need) {
-  const wanted = Math.max(0, Number(need) || 0);
-  const done = Math.max(0, Number(loaded) || 0);
-  if (done <= 0) return "not_loaded";
-  if (wanted <= 0 || done >= wanted - Math.floor(wanted * LOAD_SHORT_TOLERANCE)) return "loaded";
-  return "partial";
+export function batchHasNumber(batch) {
+  return Boolean(String(batch?.batchNumber || "").trim());
 }
 
+export function batchHasSowingDate(batch) {
+  return Boolean(String(batch?.sowingDate || "").trim());
+}
+
+/**
+ * sowingAllowed plants need a sowing date.
+ * Non-sowingAllowed (batch) plants need a batch number.
+ */
+export function orderUsesSowingDate(entry) {
+  if (entry?.details?.sowingAllowed != null) return Boolean(entry.details.sowingAllowed);
+  if (entry?.sowingAllowed != null) return Boolean(entry.sowingAllowed);
+  const pn = entry?.plantName;
+  if (typeof pn === "object" && pn != null && "sowingAllowed" in pn) {
+    return Boolean(pn.sowingAllowed);
+  }
+  if (entry?.plantType?.sowingAllowed != null) return Boolean(entry.plantType.sowingAllowed);
+  // Banana / lagwad crops are always batch-based.
+  if (isBananaPlantOrder(entry)) return false;
+  return null;
+}
+
+/**
+ * Loaded =
+ *   - sowingAllowed plant → shed load has sowing date
+ *   - batch plant → shed load has batch number
+ * Partial = qty/load rows exist but the required field is missing.
+ * Not loaded = nothing recorded.
+ */
+export function orderLoadState(batches, loadedQty = 0, usesSowingDate = null) {
+  const list = Array.isArray(batches) ? batches : [];
+  const hasBatch = list.some(batchHasNumber);
+  const hasSowing = list.some(batchHasSowingDate);
+  if (usesSowingDate === true) {
+    if (hasSowing) return "loaded";
+  } else if (usesSowingDate === false) {
+    if (hasBatch) return "loaded";
+  } else if (hasBatch || hasSowing) {
+    return "loaded";
+  }
+  const done = Math.max(0, Number(loadedQty) || 0);
+  const hasPartialBatch = list.some(
+    (batch) =>
+      batchHasNumber(batch) ||
+      batchHasSowingDate(batch) ||
+      Math.max(0, Number(batch?.plants) || 0) > 0
+  );
+  if (done > 0 || hasPartialBatch) return "partial";
+  return "not_loaded";
+}
+
+/** Vehicle loaded only when every outbound order meets its batch/sowing rule. */
 export function vehicleLoadState(states) {
   const list = states || [];
   if (!list.length || list.every((state) => state === "not_loaded")) return "not_loaded";
@@ -172,8 +220,10 @@ export function summarizeDispatchRow(dispatch) {
     const detail = dispatch?.orderDispatchDetails?.find((d) => String(d.orderId) === String(entry?._id));
     const qty = Number(detail?.dispatchQuantity ?? entry?.quantity ?? entry?.numberOfPlants ?? 0);
     const loadedQty = Math.max(0, Number(detail?.shedLoadedQuantity) || 0);
-    const loadState = orderLoadState(loadedQty, qty);
-    const sources = loadSourceLabels(detail?.shedLoadedBatches);
+    const shedBatches = detail?.shedLoadedBatches;
+    const usesSowingDate = orderUsesSowingDate(entry);
+    const loadState = orderLoadState(shedBatches, loadedQty, usesSowingDate);
+    const sources = loadSourceLabels(shedBatches);
     const rate = Number(entry?.rate ?? det?.rate ?? 0);
     const freight = Math.max(0, Number(entry?.freightCharges ?? det?.freightCharges ?? 0) || 0);
     const lineTotal = qty * rate + freight;
@@ -270,6 +320,21 @@ export const STATUS_TABS = [
   { id: "DELIVERED", label: "Delivered" },
   { id: "CANCELLED", label: "Cancelled" },
 ];
+
+/** Client filter by batch+sowing load badge (not transportStatus). */
+export const LOAD_FILTER_TABS = [
+  { id: "ALL", label: "All loads" },
+  { id: "loaded", label: "Loaded" },
+  { id: "not_loaded", label: "Not loaded" },
+];
+
+export function matchesLoadFilter(loadState, filterId) {
+  const state = String(loadState || "not_loaded");
+  if (!filterId || filterId === "ALL") return true;
+  if (filterId === "loaded") return state === "loaded";
+  if (filterId === "not_loaded") return state !== "loaded";
+  return true;
+}
 
 export function computeDispatchStats(dispatches = []) {
   let orders = 0;
