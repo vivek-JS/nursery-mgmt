@@ -27,8 +27,6 @@ import OrderCompleteDialog from "./OrderCompleteDialog"
 import InstantOrderCompleteDialog from "../DispatchedVehicles/InstantOrderCompleteDialog"
 import CompletedDeliveryViewDialog from "./CompletedDeliveryViewDialog"
 import {
-  ensureDispatchDcNumbers,
-  scheduleMissingOrderDcPdfs,
   withFreshOrderPricing,
 } from "../DispatchedVehicles/dispatchDocumentActions"
 import { canShowInvoice } from "../DispatchedVehicles/dispatchVehiclesUtils"
@@ -320,32 +318,22 @@ const DispatchAccordion = ({
     String(order?.deliveryChallanPdfUrl || order?.details?.deliveryChallanPdfUrl || "").trim()
 
   /**
-   * Delivery Challan: ensure DC numbers → open HTML preview immediately.
-   * Per-order PDF files generate in the background (preview does not need them).
+   * Preview only here. R numbers are issued only from Dispatched Vehicles → Delivery Challan.
    */
   const handleDeliveryChallanClick = async () => {
     if (agriLoadBlocked || pdfBusy) return
     setPdfBusy(true)
     try {
       await persistUnsavedManualDcNumbers()
-
-      let list = relatedOrders?.length > 0 ? relatedOrders : dispatch.orderIds || []
-      const dispatchForPreview = await ensureDispatchDcNumbers(
-        await withFreshOrderPricing({
-          ...dispatch,
-          orderIds: list.length > 0 ? list : dispatch.orderIds || [],
-        })
-      )
-      list = Array.isArray(dispatchForPreview.orderIds)
-        ? dispatchForPreview.orderIds
-        : list
-      if (list.length) setRelatedOrders(list)
-
+      const list = relatedOrders?.length > 0 ? relatedOrders : dispatch.orderIds || []
+      const dispatchForPreview = await withFreshOrderPricing({
+        ...dispatch,
+        orderIds: list.length > 0 ? list : dispatch.orderIds || [],
+      })
       onDeliveryChallan?.(dispatchForPreview)
-      scheduleMissingOrderDcPdfs(list)
     } catch (error) {
       Toast.error(
-        error?.response?.data?.message || error?.message || "Failed to prepare delivery challan"
+        error?.response?.data?.message || error?.message || "Failed to open delivery challan"
       )
       onDeliveryChallan?.({
         ...dispatch,

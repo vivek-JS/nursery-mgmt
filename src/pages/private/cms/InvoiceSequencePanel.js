@@ -190,8 +190,8 @@ const InvoiceSequencePanel = () => {
         </p>
         <p className="text-sm text-gray-600">
           Saving prefix or next number does <em>not</em> rewrite numbers already stored on orders.
-          Generate and regenerate print the number stored on the order. Cancelled dispatch legs do
-          not free numbers.
+          Official DC numbers are issued only when Delivery Challan is clicked on Dispatched
+          Vehicles. Cancelled numbers are not reused.
         </p>
       </div>
 

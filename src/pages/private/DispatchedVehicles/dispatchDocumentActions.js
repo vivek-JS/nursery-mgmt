@@ -156,8 +156,8 @@ export function scheduleMissingOrderDcPdfs(orders) {
 }
 
 /**
- * Same as DispatchAccordion Delivery Challan:
- * ensure DC numbers → open browser preview immediately → generate missing PDFs in background.
+ * Dispatched Vehicles → Delivery Challan only:
+ * issue R numbers → open preview → save per-order PDFs in background.
  */
 export async function runDeliveryChallanFlow(dispatch, { onOpenDcPreview, agriLoadBlocked } = {}) {
   if (agriLoadBlocked) {

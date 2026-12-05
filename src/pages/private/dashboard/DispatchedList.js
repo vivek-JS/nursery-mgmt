@@ -13,7 +13,6 @@ import {
   groupDispatchesByDate,
   resolveDatePresetRange,
 } from "../DispatchedVehicles/dispatchVehiclesUtils"
-import { ensureDispatchDcNumbers } from "../DispatchedVehicles/dispatchDocumentActions"
 import { Toast } from "helpers/toasts/toastHelper"
 import moment from "moment"
 import { applyLiveOrderPricing } from "../DispatchedVehicles/orderPricingOverlay"
@@ -632,13 +631,11 @@ const DispatchList = ({ setisDispatchtab, viewMode, refresh, hideHeader = false,
             const res = await inst.request({}, [String(dispatch._id)])
             const d = parseDispatchFromGetByIdResponse(res)
             const merged = mergeDispatchWithFreshDetail(dispatch, d || {})
-            const withDc = await ensureDispatchDcNumbers(merged)
-            setSelectedDispatch(withDc)
+            setSelectedDispatch(merged)
             setIsDCOpen(true)
           } catch (err) {
             console.error("getDispatch for delivery challan:", err)
-            const withDc = await ensureDispatchDcNumbers(dispatch)
-            setSelectedDispatch(withDc)
+            setSelectedDispatch(dispatch)
             setIsDCOpen(true)
           }
         }
