@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef, useCallback } from "react"
-import { ChevronDown, ChevronRight, Plus, Check, Trash2, Pencil, Zap, Repeat } from "lucide-react"
+import { ChevronDown, ChevronRight, Plus, Check, Trash2, Pencil, Zap, Repeat, Undo2 } from "lucide-react"
 import { API, NetworkManager } from "network/core"
 import { Toast } from "helpers/toasts/toastHelper"
 import { useHasPaymentAccess, useUserData } from "utils/roleUtils"
@@ -136,6 +136,15 @@ const displayVillage = (order) =>
 const rowKey = (order) => String(order._id ?? order.id ?? order.details?.orderid ?? "")
 
 const apiOrderId = (order) => order._id ?? order.id
+
+/** Return rows for the vehicle list (shed app + WhatsApp returns both land in shedReturns). */
+const formatReturnWhen = (value) => {
+  if (!value) return "—"
+  const d = new Date(value)
+  if (Number.isNaN(d.getTime())) return "—"
+  return d.toLocaleString("en-IN", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" })
+}
+const returnSourceLabel = (r) => (/^whatsapp/i.test(String(r?.reason || "")) ? "WhatsApp" : "Shed app")
 
 const orderForEditModal = (order) => {
   const oid = apiOrderId(order)
@@ -1976,6 +1985,15 @@ const OrderCompleteDialog = ({ open, onClose, dispatchData, onSuccess }) => {
         0
     ) || ""
 
+  const vehicleReturns = [...(vehicleReturnInfo.shedReturns || [])].sort(
+    (a, b) => new Date(b.returnedAt || 0) - new Date(a.returnedAt || 0)
+  )
+  const vehicleReturnTotal = vehicleReturns.reduce((s, r) => s + (Number(r.quantity) || 0), 0)
+  const orderNoById = new Map(
+    (localDispatch?.orderIds || []).map((o) => [String(apiOrderId(o) ?? ""), displayOrderNumber(o)])
+  )
+  const transportLabel = localDispatch?.transportId ?? dispatchData?.transportId ?? "—"
+
   return (
     <>
       {open ? (
@@ -2052,6 +2070,83 @@ const OrderCompleteDialog = ({ open, onClose, dispatchData, onSuccess }) => {
           ) : null}
 
           <div className="min-h-0 flex-1 overflow-y-auto px-2 py-2 sm:px-3 sm:py-3">
+            {vehicleReturns.length > 0 ? (
+              <div className="mb-3 overflow-hidden rounded-xl border border-amber-200 bg-white shadow-sm">
+                <div className="flex flex-wrap items-center justify-between gap-2 bg-gradient-to-r from-amber-50 to-white px-3 py-2.5">
+                  <div className="flex items-center gap-2.5">
+                    <span className="flex h-8 w-8 items-center justify-center rounded-full bg-amber-100 text-amber-800">
+                      <Undo2 className="h-4 w-4" />
+                    </span>
+                    <div>
+                      <p className="text-sm font-semibold text-gray-900">Returns on this vehicle</p>
+                      <p className="text-[11px] text-gray-500">
+                        {vehicleReturns.length} {vehicleReturns.length === 1 ? "return" : "returns"}
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="rounded-full bg-slate-800 px-2.5 py-1 font-mono text-[11px] font-semibold text-white">
+                      TID {transportLabel}
+                    </span>
+                    <span className="rounded-full bg-amber-500 px-2.5 py-1 text-[11px] font-semibold text-white">
+                      {vehicleReturnTotal} plants back
+                    </span>
+                  </div>
+                </div>
+                <ul className="divide-y divide-gray-100">
+                  {vehicleReturns.map((r, i) => {
+                    const orderNo = orderNoById.get(String(r.orderId || ""))
+                    const isWhatsApp = returnSourceLabel(r) === "WhatsApp"
+                    const restoredSowing = Boolean(r.sowBucket)
+                    return (
+                      <li
+                        key={String(r._id || i)}
+                        className="flex flex-wrap items-center gap-x-3 gap-y-2 px-3 py-2.5 transition-colors hover:bg-amber-50/50"
+                        title={r.reason || undefined}>
+                        <div className="flex h-11 w-14 shrink-0 flex-col items-center justify-center rounded-lg bg-amber-50 ring-1 ring-amber-200">
+                          <span className="text-base font-bold leading-none text-amber-900">
+                            {Number(r.quantity) || 0}
+                          </span>
+                          <span className="mt-0.5 text-[9px] font-medium uppercase tracking-wide text-amber-700">plants</span>
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="rounded bg-slate-800 px-1.5 py-0.5 font-mono text-[11px] font-semibold text-white">
+                              {orderNo ? `#${orderNo}` : "No order"}
+                            </span>
+                            <span className="text-sm font-medium text-gray-900">
+                              {r.batchNumber ? `Batch ${r.batchNumber}` : "Batch —"}
+                            </span>
+                          </div>
+                          <p className="mt-1 flex flex-wrap items-center gap-1 text-[11px] text-gray-600">
+                            <span>from</span>
+                            <span className="font-medium text-gray-800">{r.pollyhouse || "—"}</span>
+                            <span className="text-gray-400">→</span>
+                            <span
+                              className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                                restoredSowing ? "bg-emerald-100 text-emerald-800" : "bg-slate-100 text-slate-700"
+                              }`}>
+                              {restoredSowing ? "Sowing" : "Shed"}
+                            </span>
+                          </p>
+                        </div>
+                        <div className="flex shrink-0 flex-col items-end gap-1">
+                          <span
+                            className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                              isWhatsApp
+                                ? "bg-green-600 text-white"
+                                : "border border-blue-200 bg-blue-50 text-blue-800"
+                            }`}>
+                            {isWhatsApp ? "WhatsApp" : "Shed app"}
+                          </span>
+                          <span className="text-[11px] text-gray-500">{formatReturnWhen(r.returnedAt)}</span>
+                        </div>
+                      </li>
+                    )
+                  })}
+                </ul>
+              </div>
+            ) : null}
             <div
               className="space-y-2"
               key={`orders-${String(localDispatch?._id || "")}-${(localDispatch?.orderIds || []).length}-${localDispatch?.updatedAt != null ? String(localDispatch.updatedAt) : ""}`}>
