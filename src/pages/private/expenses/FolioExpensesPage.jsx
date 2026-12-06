@@ -11,6 +11,10 @@ const MUTED = "#574842"
 const LINE = "#D8CEC0"
 const CARD = "#FFFFFF"
 const PRIMARY = "#94341A"
+const OWNERS = [
+  { key: "vivek", name: "Vivek" },
+  { key: "shruti", name: "Shruti" }
+]
 
 function isSuperAdmin(user) {
   const job = String(user?.jobTitle || "").toUpperCase()
@@ -74,10 +78,13 @@ function sourceLabel(source) {
   return "Ledger"
 }
 
-async function downloadReport(month) {
+async function downloadReport(month, owner) {
   const base = String(APIConfig.BASE_URL || "").replace(/\/$/, "")
   const token = localStorage.getItem(CookieKeys.Auth)
-  const res = await fetch(`${base}/folio-expenses/report.pdf?month=${encodeURIComponent(month)}`, {
+  const person = OWNERS.find((row) => row.key === owner) || OWNERS[0]
+  const res = await fetch(
+    `${base}/folio-expenses/report.pdf?month=${encodeURIComponent(month)}&owner=${encodeURIComponent(person.key)}`,
+    {
     headers: {
       ...(token ? { [APIConfig.API_AUTH_HEADER]: `${APIConfig.AUTH_TYPE} ${token}` } : {}),
       Accept: "application/pdf"
@@ -88,7 +95,7 @@ async function downloadReport(month) {
   const url = URL.createObjectURL(blob)
   const link = document.createElement("a")
   link.href = url
-  link.download = `Folio-${month}.pdf`
+  link.download = `Folio-${person.name}-${month}.pdf`
   link.click()
   URL.revokeObjectURL(url)
 }
@@ -103,6 +110,7 @@ const fieldClass =
 
 export default function FolioExpensesPage() {
   const user = useSelector((state) => state?.userData?.userData)
+  const [owner, setOwner] = useState("vivek")
   const [month, setMonth] = useState(istYearMonth)
   const [payload, setPayload] = useState(null)
   const [loading, setLoading] = useState(true)
@@ -120,7 +128,7 @@ export default function FolioExpensesPage() {
   const load = useCallback(async () => {
     setLoading(true)
     try {
-      const res = await NetworkManager(API.FOLIO_EXPENSES.LIST).request({}, { month })
+      const res = await NetworkManager(API.FOLIO_EXPENSES.LIST).request({}, { month, owner })
       if (!res?.success) {
         Toast.error(res?.message || "Could not load expenses")
         setPayload(null)
@@ -133,7 +141,7 @@ export default function FolioExpensesPage() {
     } finally {
       setLoading(false)
     }
-  }, [month])
+  }, [month, owner])
 
   useEffect(() => {
     if (!isSuperAdmin(user)) return
@@ -143,7 +151,7 @@ export default function FolioExpensesPage() {
   useEffect(() => {
     setFilter("All")
     setQuery("")
-  }, [month])
+  }, [month, owner])
 
   if (!user) return null
 
@@ -198,6 +206,28 @@ export default function FolioExpensesPage() {
               </span>
             </div>
           </div>
+          <div className="flex items-center gap-2" role="tablist" aria-label="Ledger">
+            {OWNERS.map((person) => {
+              const active = person.key === owner
+              return (
+                <button
+                  key={person.key}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  onClick={() => setOwner(person.key)}
+                  className="rounded px-4 py-1.5 text-sm font-semibold"
+                  style={
+                    active
+                      ? { background: PRIMARY, color: "#FFFFFF" }
+                      : { background: CARD, color: INK, border: `1px solid ${LINE}` }
+                  }
+                >
+                  {person.name}
+                </button>
+              )
+            })}
+          </div>
           <div className="flex items-center gap-2">
             <label className="sr-only" htmlFor="folio-period">
               Billing period
@@ -217,7 +247,9 @@ export default function FolioExpensesPage() {
             </select>
             <button
               type="button"
-              onClick={() => downloadReport(month).catch((err) => Toast.error(err?.message || "Could not download the report"))}
+              onClick={() =>
+                downloadReport(month, owner).catch((err) => Toast.error(err?.message || "Could not download the report"))
+              }
               className="rounded border bg-white px-3 py-1.5 text-sm font-semibold"
               style={{ borderColor: LINE }}
             >
@@ -468,6 +500,7 @@ export default function FolioExpensesPage() {
 
       {logOpen && (
         <LogModal
+          owner={owner}
           categories={categories}
           onClose={() => setLogOpen(false)}
           onSaved={() => {
@@ -507,7 +540,7 @@ function FilterChip({ active, onClick, children }) {
   )
 }
 
-function LogModal({ categories, onClose, onSaved }) {
+function LogModal({ owner, categories, onClose, onSaved }) {
   const [note, setNote] = useState("")
   const [amount, setAmount] = useState("")
   const [categoryId, setCategoryId] = useState(categories[0]?._id || "")
@@ -519,6 +552,7 @@ function LogModal({ categories, onClose, onSaved }) {
     setSaving(true)
     try {
       const res = await NetworkManager(API.FOLIO_EXPENSES.CREATE).request({
+        owner,
         categoryId,
         amount: Number(amount),
         note,
