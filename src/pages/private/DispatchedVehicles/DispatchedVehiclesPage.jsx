@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { LayoutGrid, List, Package, RefreshCw, Search, Truck, User } from "lucide-react";
+import { LayoutGrid, List, Package, RefreshCw, Search, Truck, Undo2, User } from "lucide-react";
 import { NetworkManager, API } from "network/core";
 import { Toast } from "helpers/toasts/toastHelper";
 import { useIsAccountantAssistant } from "utils/roleUtils";
@@ -13,6 +13,7 @@ import InstantOrderCompleteDialog from "./InstantOrderCompleteDialog";
 import CompletedDeliveryViewDialog from "../dashboard/CompletedDeliveryViewDialog";
 import DispatchedVehiclesTable from "./DispatchedVehiclesTable";
 import ChangeFleetDialog from "./ChangeFleetDialog";
+import VehicleReturnsDialog from "./VehicleReturnsDialog";
 import DispatchedVehiclesStats from "./DispatchedVehiclesStats";
 import DispatchDateFilter from "./DispatchDateFilter";
 import { useDispatchVehicleDialogs } from "./useDispatchVehicleDialogs";
@@ -58,6 +59,7 @@ export default function DispatchedVehiclesPage() {
   const [pdfBusyId, setPdfBusyId] = useState(null);
   const [completeViewDispatch, setCompleteViewDispatch] = useState(null);
   const [fleetDispatch, setFleetDispatch] = useState(null);
+  const [returnsOpen, setReturnsOpen] = useState(false);
   const pageRef = useRef(1);
   const loadMoreInFlightRef = useRef(false);
   /** Drops a slow response after the date range or filters change. */
@@ -279,6 +281,13 @@ export default function DispatchedVehiclesPage() {
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {!isAccountantAssistant ? <ViewToggle active={viewMode} onChange={setViewMode} /> : null}
+          <button
+            type="button"
+            onClick={() => setReturnsOpen(true)}
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-sm font-semibold border border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100"
+          >
+            <Undo2 size={16} /> Returns
+          </button>
           <button
             type="button"
             onClick={() => void refreshList()}
@@ -580,6 +589,16 @@ export default function DispatchedVehiclesPage() {
         open={Boolean(completeViewDispatch)}
         onClose={() => setCompleteViewDispatch(null)}
         dispatch={completeViewDispatch}
+      />
+
+      <VehicleReturnsDialog
+        open={returnsOpen}
+        onClose={() => setReturnsOpen(false)}
+        onOpenVehicle={(row) => {
+          if (!row?.dispatchId) return;
+          setReturnsOpen(false);
+          void dialogs.openCompleteOrder({ _id: row.dispatchId, transportId: row.transportId });
+        }}
       />
 
       <ChangeFleetDialog

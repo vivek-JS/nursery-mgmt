@@ -1461,6 +1461,8 @@ export const API = {
       "laboutward/secondary/vehicle-dispatch/:dispatchId/loaded-lines",
       HTTP_METHODS.GET
     ),
+    /** All returns recorded on vehicles (shed app, complete form, WhatsApp) */
+    VEHICLE_RETURNS: new APIRouter("laboutward/vehicle-returns", HTTP_METHODS.GET),
     WHATSAPP_UNLINKED_SHED_LOADS: new APIRouter(
       "laboutward/whatsapp-unlinked-shed-loads",
       HTTP_METHODS.GET
