@@ -1805,5 +1805,10 @@ export const API = {
     CREATE: new APIRouter("/backup/create", HTTP_METHODS.POST),
     LIST: new APIRouter("/backup/list", HTTP_METHODS.GET),
     DOWNLOAD: new APIRouter("/backup/download", HTTP_METHODS.GET)
+  },
+  FOLIO_EXPENSES: {
+    LIST: new APIRouter("/folio-expenses", HTTP_METHODS.GET),
+    CREATE: new APIRouter("/folio-expenses", HTTP_METHODS.POST),
+    CREATE_CATEGORY: new APIRouter("/folio-expenses/categories", HTTP_METHODS.POST)
   }
 }

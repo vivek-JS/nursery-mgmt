@@ -48,6 +48,7 @@ export const AGRI_ALLOWED_PATH_PREFIXES = [
   "/u/inventory",
   "/u/dashboard",
   "/u/sequence-ledger",
+  "/u/expenses",
 ]
 
 /**

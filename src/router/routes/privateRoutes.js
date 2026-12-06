@@ -113,6 +113,7 @@ const AdminStatsPage = React.lazy(() => import("pages/private/adminStats/AdminSt
 const SequenceLedgerPage = React.lazy(() => import("pages/private/sequenceLedger/SequenceLedgerPage"))
 const DeliveryReportPage = React.lazy(() => import("pages/private/deliveryReport/DeliveryReportPage"))
 const NurseryAIAgentPage = React.lazy(() => import("pages/private/aiAgent/NurseryAIAgentPage"))
+const FolioExpensesPage = React.lazy(() => import("pages/private/expenses/FolioExpensesPage"))
 const FleetManagementPage = React.lazy(() => import("pages/private/fleet/FleetManagementPage"))
 const AttendanceManagementPage = React.lazy(() => import("pages/private/attendance"))
 const DosageConfigure = React.lazy(() => import("pages/private/DosageConfigure"))
@@ -230,4 +231,5 @@ export const PrivateRoutes = [
   { path: "/u/sequence-ledger/invoices", component: SequenceLedgerPage },
   { path: "/u/delivery-report", component: DeliveryReportPage },
   { path: "/u/ai-agent", component: NurseryAIAgentPage },
+  { path: "/u/expenses", component: FolioExpensesPage },
 ]
