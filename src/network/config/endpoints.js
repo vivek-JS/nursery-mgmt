@@ -1809,6 +1809,7 @@ export const API = {
   FOLIO_EXPENSES: {
     LIST: new APIRouter("/folio-expenses", HTTP_METHODS.GET),
     CREATE: new APIRouter("/folio-expenses", HTTP_METHODS.POST),
-    CREATE_CATEGORY: new APIRouter("/folio-expenses/categories", HTTP_METHODS.POST)
+    CREATE_CATEGORY: new APIRouter("/folio-expenses/categories", HTTP_METHODS.POST),
+    REPORT: new APIRouter("/folio-expenses/report.pdf", HTTP_METHODS.GET)
   }
 }

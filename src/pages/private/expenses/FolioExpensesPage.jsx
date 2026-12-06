@@ -1,6 +1,8 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react"
 import { useSelector } from "react-redux"
 import { API, NetworkManager } from "network/core"
+import { APIConfig } from "network/config/serverConfig"
+import { CookieKeys } from "constants/cookieKeys"
 import { Toast } from "helpers/toasts/toastHelper"
 
 const SURFACE = "#FAF7F2"
@@ -70,6 +72,25 @@ function sourceLabel(source) {
   if (source === "whatsapp") return "WhatsApp"
   if (source === "import") return "Import"
   return "Ledger"
+}
+
+async function downloadReport(month) {
+  const base = String(APIConfig.BASE_URL || "").replace(/\/$/, "")
+  const token = localStorage.getItem(CookieKeys.Auth)
+  const res = await fetch(`${base}/folio-expenses/report.pdf?month=${encodeURIComponent(month)}`, {
+    headers: {
+      ...(token ? { [APIConfig.API_AUTH_HEADER]: `${APIConfig.AUTH_TYPE} ${token}` } : {}),
+      Accept: "application/pdf"
+    }
+  })
+  if (!res.ok) throw new Error("Could not download the report")
+  const blob = await res.blob()
+  const url = URL.createObjectURL(blob)
+  const link = document.createElement("a")
+  link.href = url
+  link.download = `Folio-${month}.pdf`
+  link.click()
+  URL.revokeObjectURL(url)
 }
 
 function spentAtFromDay(day) {
@@ -194,6 +215,14 @@ export default function FolioExpensesPage() {
                 </option>
               ))}
             </select>
+            <button
+              type="button"
+              onClick={() => downloadReport(month).catch((err) => Toast.error(err?.message || "Could not download the report"))}
+              className="rounded border bg-white px-3 py-1.5 text-sm font-semibold"
+              style={{ borderColor: LINE }}
+            >
+              Report PDF
+            </button>
             <button
               type="button"
               onClick={() => setCategoryOpen(true)}
