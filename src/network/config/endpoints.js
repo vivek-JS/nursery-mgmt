@@ -1616,6 +1616,8 @@ export const API = {
     GET_ALL_PLANTS_AVAILABILITY: new APIRouter("/sowing/all-plants-availability", HTTP_METHODS.GET, OFFLINE.PROFILE),
     GET_PLANTS_GAP_SUMMARY: new APIRouter("/sowing/plants-gap-summary", HTTP_METHODS.GET, OFFLINE.PROFILE),
     GET_CAPACITY_BOARD: new APIRouter("/sowing/capacity-sheet/board", HTTP_METHODS.GET, OFFLINE.PROFILE),
+    GET_DISPATCH_SCHEDULE: new APIRouter("/sowing/dispatch-schedule", HTTP_METHODS.GET, OFFLINE.PROFILE),
+    GET_DISPATCH_SLOT: new APIRouter("/sowing/dispatch-lagwad/slot", HTTP_METHODS.GET, OFFLINE.PROFILE),
     GET_CAPACITY_SHED_STOCK: new APIRouter("/sowing/capacity-sheet/shed-stock", HTTP_METHODS.GET),
     GET_SMART_SHED: new APIRouter("/sowing/capacity-sheet/smart-shed", HTTP_METHODS.GET),
     GET_VIRTUAL_COVER: new APIRouter("/sowing/capacity-sheet/virtual-cover", HTTP_METHODS.GET, OFFLINE.PROFILE),

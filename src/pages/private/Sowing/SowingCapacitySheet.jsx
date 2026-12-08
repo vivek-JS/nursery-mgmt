@@ -29,6 +29,7 @@ import UnfoldMoreIcon from "@mui/icons-material/UnfoldMore"
 import UnfoldLessIcon from "@mui/icons-material/UnfoldLess"
 import WhatsAppIcon from "@mui/icons-material/WhatsApp"
 import Inventory2OutlinedIcon from "@mui/icons-material/Inventory2Outlined"
+import LocalShippingOutlinedIcon from "@mui/icons-material/LocalShippingOutlined"
 import { useSearchParams } from "react-router-dom"
 import { NetworkManager, API } from "network/core"
 import SowingCapacityDrawer from "./components/SowingCapacityDrawer"
@@ -36,6 +37,7 @@ import SowingCapacityAsk from "./components/SowingCapacityAsk"
 import SowingShedStockTab from "./components/SowingShedStockTab"
 import SmartShedTab from "./components/SmartShedTab"
 import CapacityBoardTable from "./components/CapacityBoardTable"
+import DispatchSchedule from "./components/DispatchSchedule"
 import CapacityBoardSummary from "./components/CapacityBoardSummary"
 import StockOnlyTable from "./components/StockOnlyTable"
 import ReadyPlantsMessageDialog from "./components/ReadyPlantsMessageDialog"
@@ -66,6 +68,7 @@ function tabIcon(days) {
 }
 
 const ASK_RANGE_DAYS = 30
+const SCHEDULE_TAB = "schedule"
 
 function plusDays(ymd, days) {
   const [y, m, d] = String(ymd).split("-").map(Number)
@@ -135,7 +138,10 @@ export default function SowingCapacitySheet() {
   const tabs = useMemo(() => slotTabs(board.rows), [board.rows])
   const requested = searchParams.get("tab")
   let tab =
-    requested === SHED_TAB || requested === SMART_TAB || tabs.some((t) => t.key === requested)
+    requested === SHED_TAB ||
+    requested === SMART_TAB ||
+    requested === SCHEDULE_TAB ||
+    tabs.some((t) => t.key === requested)
       ? requested
       : tabs[0]?.key
   if (!tab) tab = loading ? "" : SHED_TAB
@@ -323,15 +329,22 @@ export default function SowingCapacitySheet() {
               label={`${t.label} (${t.count})`}
             />
           ))}
+          <Tab
+            value={SCHEDULE_TAB}
+            icon={<LocalShippingOutlinedIcon sx={{ fontSize: 18 }} />}
+            iconPosition="start"
+            label="Dispatch schedule"
+          />
           <Tab value={SHED_TAB} icon={<WarehouseOutlinedIcon sx={{ fontSize: 18 }} />} iconPosition="start" label="Shed-wise stock" />
           <Tab value={SMART_TAB} icon={<YardOutlinedIcon sx={{ fontSize: 18 }} />} iconPosition="start" label="Smart shed" />
         </Tabs>
       </Box>
 
+      {tab === SCHEDULE_TAB ? <DispatchSchedule /> : null}
       {tab === SHED_TAB ? <SowingShedStockTab /> : null}
       {tab === SMART_TAB ? <SmartShedTab /> : null}
 
-      {tab !== SHED_TAB && tab !== SMART_TAB && !stockOnly && board.summary ? (
+      {tab !== SHED_TAB && tab !== SMART_TAB && tab !== SCHEDULE_TAB && !stockOnly && board.summary ? (
         <CapacityBoardSummary
           summary={board.summary}
           onOpen={(slotIds, focus) => setDetail({ slotIds, focus })}
@@ -339,7 +352,7 @@ export default function SowingCapacitySheet() {
         />
       ) : null}
 
-      {tab !== SHED_TAB && tab !== SMART_TAB ? (
+      {tab !== SHED_TAB && tab !== SMART_TAB && tab !== SCHEDULE_TAB ? (
         <Box sx={{ bgcolor: "#fff", border: "1px solid #e2e8f0", borderRadius: 3, overflow: "hidden", boxShadow: "0 8px 24px rgba(15,23,42,0.04)" }}>
           <Stack
             direction={{ xs: "column", md: "row" }}
