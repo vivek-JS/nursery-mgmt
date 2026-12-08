@@ -304,7 +304,7 @@ export default function DispatchSchedule() {
         <Stack spacing={0.4} sx={{ px: 2, py: 1.5, borderBottom: `1px solid ${LINE}`, bgcolor: "#f8fafc" }}>
           <Typography sx={{ fontWeight: 900, fontSize: 16, color: INK }}>Dispatch schedule</Typography>
           <Typography sx={{ fontSize: 12.5, color: MUTED, fontWeight: 600, maxWidth: 720 }}>
-            Delivery is what still has to go out in that period. Stock is lagwad already ready, or batches that become ready then. Excess is safe. Short is the danger.
+            Delivery is what still has to go out in that period. A sowing crop’s stock is the plants still expected from its sowings, after mortality. Other crops use lagwad. Excess is safe. Short is the danger.
           </Typography>
         </Stack>
 
