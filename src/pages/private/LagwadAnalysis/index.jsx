@@ -6,7 +6,6 @@ import { API, NetworkManager } from "network/core"
 import RollExpiredAvailableModal from "../SlotsView/RollExpiredAvailableModal"
 import { openSlotManageTab } from "../SlotsView/slotMetrics"
 import SecondaryDirectLagwadWizard from "../plantPipeline/dialogs/SecondaryDirectLagwadWizard"
-import WhatsAppPendingLagwadDialog from "../plantPipeline/dialogs/WhatsAppPendingLagwadDialog"
 import PasteLagwadMessageDialog from "../plantPipeline/dialogs/PasteLagwadMessageDialog"
 import { useLagwadMasterData } from "../plantPipeline/hooks/useLagwadMasterData"
 import { refId } from "../plantPipeline/utils/lagwadWizardHelpers"
@@ -42,7 +41,6 @@ const LagwadAnalysis = () => {
   const [rollExpiredSlot, setRollExpiredSlot] = useState(null)
   const [lagwadOpen, setLagwadOpen] = useState(false)
   const [pasteOpen, setPasteOpen] = useState(false)
-  const [waRefresh, setWaRefresh] = useState(0)
 
   const hasSelection = Boolean(plantId && subtypeId)
   const { dispatchBatches, locations, trays } = useLagwadMasterData(hasSelection)
@@ -270,14 +268,13 @@ const LagwadAnalysis = () => {
         onSuccess={refetch}
       />
 
-      <WhatsAppPendingLagwadDialog
-        refreshToken={waRefresh}
-        onApproved={refetch}
-      />
       <PasteLagwadMessageDialog
         open={pasteOpen}
         onClose={() => setPasteOpen(false)}
-        onParsed={() => setWaRefresh((n) => n + 1)}
+        onParsed={() => {
+          refetch()
+          window.dispatchEvent(new Event("whatsapp-pending-refresh"))
+        }}
       />
 
       <SecondaryDirectLagwadWizard

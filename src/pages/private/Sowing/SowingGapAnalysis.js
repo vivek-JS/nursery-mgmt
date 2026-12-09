@@ -13,7 +13,6 @@ import SowingPageTabs from "./components/SowingPageTabs"
 import ReadyPlantsSowModal from "./components/ReadyPlantsSowModal"
 import { SowHorizonProvider } from "./components/SowHorizonContext"
 import SowAllTable from "./components/SowAllTable"
-import WhatsAppPendingSowingDialog from "./components/WhatsAppPendingSowingDialog"
 import PasteSowingMessageDialog from "./components/PasteSowingMessageDialog"
 import { useIsOfficeAdmin, useIsSuperAdmin } from "utils/roleUtils"
 
@@ -154,16 +153,13 @@ export default function SowingGapAnalysis() {
         }}
       />
 
-      <WhatsAppPendingSowingDialog
-        canSow={canSow}
-        refreshToken={refreshToken}
-        onApproved={bumpRefresh}
-      />
-
       <PasteSowingMessageDialog
         open={pasteMessageOpen}
         onClose={() => setPasteMessageOpen(false)}
-        onParsed={bumpRefresh}
+        onParsed={() => {
+          bumpRefresh()
+          window.dispatchEvent(new Event("whatsapp-pending-refresh"))
+        }}
       />
     </Box>
   )

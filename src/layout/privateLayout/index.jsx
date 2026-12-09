@@ -20,6 +20,7 @@ import { useSelector } from "react-redux"
 import PasswordChangeModal from "components/Modals/PasswordChangeModal"
 import MotivationalQuoteModal from "components/Modals/MotivationalQuoteModal"
 import DailyNoteFab from "components/dailyNote/DailyNoteFab"
+import WhatsAppPendingApprovalsGate from "components/WhatsAppPendingApprovalsGate"
 import { useUserRole } from "utils/roleUtils"
 import { useWorkspace } from "workspace/WorkspaceContext"
 import AgriModeChrome from "workspace/AgriModeChrome"
@@ -661,6 +662,9 @@ export default function PrivateLayout(props) {
       {!showPasswordModal && (
         <DailyNoteFab bottomOffset={hideSidebar ? 96 : 24} />
       )}
+
+      {/* WhatsApp sowing + lagwad approvals — block Office Admin until handled */}
+      {!showPasswordModal && <WhatsAppPendingApprovalsGate />}
     </Box>
   )
 }

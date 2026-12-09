@@ -53,7 +53,12 @@ export default function WhatsAppPendingLagwadDialog({ refreshToken = 0, onApprov
   useEffect(() => {
     loadPending();
     const t = setInterval(loadPending, POLL_MS);
-    return () => clearInterval(t);
+    const onBump = () => loadPending();
+    window.addEventListener("whatsapp-pending-refresh", onBump);
+    return () => {
+      clearInterval(t);
+      window.removeEventListener("whatsapp-pending-refresh", onBump);
+    };
   }, [loadPending, refreshToken]);
 
   const activeSlip = slips[activeIdx] || null;
@@ -194,7 +199,14 @@ export default function WhatsAppPendingLagwadDialog({ refreshToken = 0, onApprov
   );
 
   return (
-    <Dialog open disableEscapeKeyDown onClose={() => {}} maxWidth="md" fullWidth>
+    <Dialog
+      open
+      disableEscapeKeyDown
+      onClose={() => {}}
+      maxWidth="md"
+      fullWidth
+      sx={{ zIndex: 200000 }}
+    >
       <DialogTitle sx={{ bgcolor: "#ecfdf5", borderBottom: "1px solid #a7f3d0" }}>
         <Stack direction="row" alignItems="center" justifyContent="space-between">
           <Stack direction="row" alignItems="center" spacing={1}>

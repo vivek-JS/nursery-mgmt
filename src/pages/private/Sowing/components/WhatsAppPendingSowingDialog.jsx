@@ -127,7 +127,12 @@ export default function WhatsAppPendingSowingDialog({ canSow, refreshToken, onAp
     loadPending()
     if (!canSow) return undefined
     const timer = setInterval(loadPending, 30000)
-    return () => clearInterval(timer)
+    const onBump = () => loadPending()
+    window.addEventListener("whatsapp-pending-refresh", onBump)
+    return () => {
+      clearInterval(timer)
+      window.removeEventListener("whatsapp-pending-refresh", onBump)
+    }
   }, [loadPending, refreshToken, canSow])
 
   useEffect(() => {
@@ -333,6 +338,7 @@ export default function WhatsAppPendingSowingDialog({ canSow, refreshToken, onAp
       }}
       maxWidth="lg"
       fullWidth
+      sx={{ zIndex: 200000 }}
     >
       <DialogTitle sx={{ bgcolor: "#ecfdf5", borderBottom: "1px solid #a7f3d0", py: 1.5 }}>
         <Stack direction="row" alignItems="center" justifyContent="space-between" spacing={1}>
