@@ -36,12 +36,17 @@ export async function refreshAuthToken(refreshToken) {
       body: JSON.stringify({ refreshToken: refreshToken })
     }).then((res) => res.json())
 
-    if (response.success && response.data) {
-      // Store new tokens from the backend response
-      localStorage.setItem(CookieKeys.Auth, response.data.accessToken)
-      localStorage.setItem(CookieKeys.REFRESH_TOKEN, response.data.refreshToken)
+    // Backend body is { status: "Success", data }, not { success: true }.
+    const ok =
+      response?.success === true ||
+      String(response?.status || "").trim().toLowerCase() === "success"
+    const accessToken = response?.data?.accessToken
+    const nextRefresh = response?.data?.refreshToken
+    if (ok && accessToken) {
+      localStorage.setItem(CookieKeys.Auth, accessToken)
+      if (nextRefresh) localStorage.setItem(CookieKeys.REFRESH_TOKEN, nextRefresh)
     }
-    return response.success
+    return Boolean(ok && accessToken)
   } catch (err) {
     console.error("Token refresh failed:", err)
     return false

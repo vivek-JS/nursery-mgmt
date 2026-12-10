@@ -33,6 +33,19 @@ import { UserState } from "redux/dispatcher/UserState"
 // Optional third argument to request: { signal } — when set, that signal is used instead of per-route auto-abort.
 // ********************
 
+function isSessionAuthRejection(err) {
+  const message = String(
+    err?.response?.data?.message || err?.response?.data?.error || ""
+  ).toLowerCase()
+  return (
+    message.includes("token") ||
+    message.includes("log in") ||
+    message.includes("login again") ||
+    message.includes("unauthorized") ||
+    message.includes("authentication required")
+  )
+}
+
 /** Axios merges relative URLs against baseURL; strip trailing /api/v1 so paths like /api/v1/laboutward/… never double-prefix. */
 function stripTrailingApiV1FromOrigin(baseURL) {
   const fallback = String(APIConfig.BASE_URL || "")
@@ -188,16 +201,18 @@ export default function networkManager(router, withFile = false, nmOptions = {})
         return offlineManager(router.offlineJson)
       }
 
-      // ⛔ For completely public endpoints, NEVER attempt auth refresh
-      if (err.response?.status === 401 && !isCompletelyPublicEndpoint) {
+      // Only an auth 401 should refresh or end the session. Other 401s stay on the page.
+      const authRejected = isSessionAuthRejection(err)
+      if (err.response?.status === 401 && authRejected && !isCompletelyPublicEndpoint) {
         if (refreshCount < APIConfig.MAX_REFRESH_ATTEMPTS) {
           const refreshToken = localStorage.getItem(CookieKeys.REFRESH_TOKEN)
-          await refreshAuthToken(refreshToken)
+          const refreshed = await refreshAuthToken(refreshToken)
           refreshCount++
-          return await request(body, params, requestOptions)
-        } else {
-          UserState.observeLogout()
+          if (refreshed) {
+            return await request(body, params, requestOptions)
+          }
         }
+        UserState.observeLogout()
       } else if (isNetworkError) {
         apiError("Internal server error!")
       }

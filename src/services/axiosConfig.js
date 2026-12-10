@@ -74,15 +74,9 @@ axiosInstance.interceptors.response.use(
     return response;
   },
   (error) => {
-    if (error.response) {
-      // Handle 401 Unauthorized
-      if (error.response.status === 401) {
-        // Clear token and redirect to login
-        localStorage.removeItem(CookieKeys.Auth);
-        localStorage.removeItem(CookieKeys.REFRESH_TOKEN);
-        window.location.href = '/auth/login';
-      }
-    }
+    // Do not clear the session here. A 401 from one call (payment status,
+    // a public page, a permission check) was sending the whole app to login.
+    // Session expiry is handled by NetworkManager after a refresh attempt.
     return Promise.reject(error);
   }
 );
