@@ -142,6 +142,7 @@ export function OrderCoverCard({ order, sowLabel, sowDate = null, compact = fals
   const status = statusMeta(b)
   const state = orderStateChip(order)
   const del = dayLabel(order.deliveryDate)
+  const dispatchedDay = dayLabel(order.dispatchedAt)
   const sowDay = dayLabel(sowDate)
 
   return (
@@ -205,6 +206,7 @@ export function OrderCoverCard({ order, sowLabel, sowDate = null, compact = fals
       <Typography sx={{ fontSize: 11, fontWeight: 700, color: "#78716c" }}>
         {[
           del ? `Delivery ${del}` : null,
+          dispatchedDay ? `Dispatched ${dispatchedDay}` : null,
           sowDay ? `Sown ${sowDay}` : null,
           b.others.length
             ? `Also ${b.others.map((s) => `${fmt(s.plants)} ${s.requestNumber}`).join(", ")}`
