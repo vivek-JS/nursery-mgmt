@@ -4,6 +4,7 @@ import { NetworkManager } from "network/core"
 import ExcessBatchCoverDialog, {
   autoFillPicks,
   fetchExcessWithFallback,
+  futureDaysThroughNextMonth,
   groupExcessEntries,
   picksMapToList,
   summarizePicks,
@@ -22,8 +23,13 @@ function mockWindows(freeByWindow) {
   return request
 }
 
-test("papaya excess uses ±40 days in one request", async () => {
-  const request = mockWindows({ 40: 8000 })
+test("10 Dec excess reaches the last day of January", () => {
+  expect(futureDaysThroughNextMonth("2026-12-10")).toBe(52)
+})
+
+test("papaya excess reaches the end of the next month", async () => {
+  const future = futureDaysThroughNextMonth("2026-11-10")
+  const request = mockWindows({ [future]: 8000 })
   const res = await fetchExcessWithFallback({
     plantId: "p",
     subtypeId: "s",
@@ -31,24 +37,18 @@ test("papaya excess uses ±40 days in one request", async () => {
     need: 10000,
     plantName: "Papaya",
   })
-  expect(res).toMatchObject({ windowDays: 40, widened: false, nearFree: 8000 })
+  expect(res).toMatchObject({ windowDays: future, pastWindowDays: 40, widened: false, nearFree: 8000 })
   expect(request).toHaveBeenCalledTimes(1)
-  expect(request.mock.calls[0][1]).toMatchObject({ windowDays: 40 })
+  expect(request.mock.calls[0][1]).toMatchObject({ windowDays: future, pastWindowDays: 40 })
 })
 
-test("fallback stays at −12/+3 days when that covers the order", async () => {
-  const request = mockWindows({ 3: 12000, 15: 40000 })
+test("excess list includes sowings ready through the end of the next month", async () => {
+  const future = futureDaysThroughNextMonth("2026-11-10")
+  const request = mockWindows({ [future]: 40000 })
   const res = await fetchExcessWithFallback({ plantId: "p", subtypeId: "s", deliveryDate: "2026-11-10", need: 10000 })
-  expect(res).toMatchObject({ windowDays: 3, pastWindowDays: 12, widened: false, nearFree: 12000 })
+  expect(res).toMatchObject({ windowDays: future, pastWindowDays: 12, widened: false, nearFree: 40000 })
   expect(request).toHaveBeenCalledTimes(1)
-  expect(request.mock.calls[0][1]).toMatchObject({ windowDays: 3, pastWindowDays: 12 })
-})
-
-test("fallback widens future to +15 when −12/+3 is not enough", async () => {
-  mockWindows({ 3: 3000, 15: 40000 })
-  const res = await fetchExcessWithFallback({ plantId: "p", subtypeId: "s", deliveryDate: "2026-11-10", need: 10000 })
-  expect(res).toMatchObject({ windowDays: 15, pastWindowDays: 12, widened: true, nearFree: 3000 })
-  expect(res.preview.totalFree).toBe(40000)
+  expect(request.mock.calls[0][1]).toMatchObject({ windowDays: future, pastWindowDays: 12 })
 })
 
 test("own sowing within tolerance skips the wide call and sends releaseOrderId", async () => {
@@ -66,7 +66,7 @@ test("own sowing within tolerance skips the wide call and sends releaseOrderId",
   expect(request).toHaveBeenCalledTimes(1)
   expect(request.mock.calls[0][1]).toMatchObject({
     releaseOrderId: "o1",
-    windowDays: 3,
+    windowDays: futureDaysThroughNextMonth("2026-11-10"),
     pastWindowDays: 12,
   })
   expect(res.preview.ownSow.withinTolerance).toBe(true)

@@ -1,4 +1,4 @@
-/** Pandurang is the booked variety. Excess cover can come from GH 15 or Pandurang. */
+/** Pandurang and Taiwan are the booked varieties. Excess cover can come from GH 15 or GH Taiwan. */
 
 export const NEAR_PAST_DAYS = 12
 export const NEAR_FUTURE_DAYS = 3
@@ -19,6 +19,20 @@ export function isGh15Name(name) {
   return varietyKey(name) === "gh15"
 }
 
+export function isTaiwanName(name) {
+  return varietyKey(name) === "taiwan"
+}
+
+export function isGhTaiwanName(name) {
+  return varietyKey(name) === "ghtaiwan"
+}
+
+/** Booked variety, then the ready-plants variety hidden from the order form. */
+const VARIETY_PAIRS = [
+  { booked: "pandurang", ready: "gh15", readyLabel: "GH 15" },
+  { booked: "taiwan", ready: "ghtaiwan", readyLabel: "GH Taiwan" },
+]
+
 function subtypeLabel(subtype) {
   return subtype?.label || subtype?.name || subtype?.subtypeName || ""
 }
@@ -28,32 +42,56 @@ function subtypeValue(subtype) {
   return value == null || value === "" ? "" : String(value)
 }
 
-/** Both names on the same plant, or null. */
-export function complementaryPair(subtypes) {
-  const list = Array.isArray(subtypes) ? subtypes : []
-  const pandurang = list.find((row) => isPandurangName(subtypeLabel(row)))
-  const gh15 = list.find((row) => isGh15Name(subtypeLabel(row)))
-  if (!pandurang || !gh15) return null
-  return {
-    pandurang: { ...pandurang, value: subtypeValue(pandurang), label: subtypeLabel(pandurang) },
-    gh15: { ...gh15, value: subtypeValue(gh15), label: subtypeLabel(gh15) || "GH 15" },
-  }
+function pairSide(row, readyLabel) {
+  return { ...row, value: subtypeValue(row), label: subtypeLabel(row) || readyLabel }
 }
 
-/** Drop GH 15 when Pandurang is also on this plant. */
+/** Every complete booked/ready pair on this plant. */
+export function complementaryPairs(subtypes) {
+  const list = Array.isArray(subtypes) ? subtypes : []
+  const found = []
+  for (const spec of VARIETY_PAIRS) {
+    const booked = list.find((row) => varietyKey(subtypeLabel(row)) === spec.booked)
+    const ready = list.find((row) => varietyKey(subtypeLabel(row)) === spec.ready)
+    if (!booked || !ready) continue
+    found.push({
+      booked: pairSide(booked, ""),
+      ready: pairSide(ready, spec.readyLabel),
+    })
+  }
+  return found
+}
+
+/** Pandurang and GH 15, or null. Kept for the existing order and sowing screens. */
+export function complementaryPair(subtypes) {
+  const pair = complementaryPairs(subtypes).find((item) => varietyKey(item.booked.label) === "pandurang")
+  if (!pair) return null
+  return { pandurang: pair.booked, gh15: pair.ready }
+}
+
+/** Drop the ready-plants variety when its booked partner is on this plant. */
 export function visibleOrderSubtypes(subtypes) {
   const list = Array.isArray(subtypes) ? subtypes : []
-  const pair = complementaryPair(list)
-  if (!pair) return list
-  return list.filter((row) => subtypeValue(row) !== pair.gh15.value)
+  const hide = new Set(complementaryPairs(list).map((pair) => pair.ready.value))
+  if (!hide.size) return list
+  return list.filter((row) => !hide.has(subtypeValue(row)))
 }
 
-/** A GH 15 selection becomes Pandurang. Any other selection is left as it is. */
+/** A ready-plants selection becomes the booked variety. Any other selection is left as it is. */
 export function bookedSubtypeId(subtypes, selectedId) {
   if (selectedId == null || selectedId === "") return selectedId || ""
-  const pair = complementaryPair(subtypes)
-  if (!pair) return selectedId
-  if (String(selectedId) === pair.gh15.value) return pair.pandurang.value
+  for (const pair of complementaryPairs(subtypes)) {
+    if (String(selectedId) === pair.ready.value) return pair.booked.value
+  }
+  return selectedId
+}
+
+/** Excess lookup for a booked variety uses the ready-plants partner. */
+export function readyCoverSubtypeId(subtypes, selectedId) {
+  if (selectedId == null || selectedId === "") return selectedId || ""
+  for (const pair of complementaryPairs(subtypes)) {
+    if (String(selectedId) === String(pair.booked.value)) return pair.ready.value
+  }
   return selectedId
 }
 

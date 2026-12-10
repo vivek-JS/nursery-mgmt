@@ -12,6 +12,14 @@ describe("excessSowingMark", () => {
 
     expect(
       excessSowingMarks({
+        subtypeName: "GH Taiwan",
+        readyPlants: true,
+        readyPlantsReceived: true,
+      }).map((mark) => mark.label)
+    ).toEqual(["GH ready", "GH Taiwan"])
+
+    expect(
+      excessSowingMarks({
         subtypeName: "Pandurang",
         readyPlants: false,
       }).map((mark) => mark.label)

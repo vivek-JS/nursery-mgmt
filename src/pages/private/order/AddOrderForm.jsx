@@ -78,7 +78,7 @@ import {
 } from "./ExcessBatchCoverDialog"
 import LocationSelector from "components/LocationSelector"
 import SearchableSelect from "components/FormField/SearchableSelect"
-import { bookedSubtypeId, complementaryPair, visibleOrderSubtypes } from "./complementarySubtype"
+import { bookedSubtypeId, complementaryPairs, visibleOrderSubtypes } from "./complementarySubtype"
 import WhatsAppOrderPaste from "./WhatsAppOrderPaste"
 import InstantPlantLineItems, {
   validateInstantPlantLines,
@@ -3681,14 +3681,12 @@ const AddOrderForm = ({
     coverDateSource && moment(coverDateSource).isValid()
       ? moment(coverDateSource).format("YYYY-MM-DD")
       : ""
-  const varietyPair = complementaryPair(subTypes)
-  const excessCoverSubtypeId =
-    varietyPair && String(coverSubtypeSelected || "") === String(varietyPair.pandurang.value)
-      ? varietyPair.gh15.value
-      : coverSubtypeSelected || ""
-  const excessFromGh15 = Boolean(
-    varietyPair && String(excessCoverSubtypeId) !== String(coverSubtypeSelected || "")
+  const coverPair = complementaryPairs(subTypes).find(
+    (pair) => String(pair.booked.value) === String(coverSubtypeSelected || "")
   )
+  const excessCoverSubtypeId = coverPair ? coverPair.ready.value : coverSubtypeSelected || ""
+  const excessFromGh15 = Boolean(coverPair)
+  const excessPairLabel = coverPair ? `${coverPair.ready.label} + ${coverPair.booked.label}` : ""
   const orderCanPickSowing =
     !bulkOrder &&
     !formData?.productMappingId &&
@@ -3800,7 +3798,7 @@ const AddOrderForm = ({
             <CircularProgress size={14} />
             <Typography variant="caption" color="text.secondary">
               {excessFromGh15
-                ? `Checking GH 15 and Pandurang excess within ${checkingRange} days…`
+                ? `Checking ${excessPairLabel} excess within ${checkingRange} days…`
                 : `Checking excess sowing within ${checkingRange} days…`}
             </Typography>
           </Box>
@@ -3840,15 +3838,16 @@ const AddOrderForm = ({
             <Typography variant="body2" fontWeight={800} color={isFull ? "#166534" : "#92400e"}>
               {excessFromGh15
                 ? isFull
-                  ? `GH 15 + Pandurang: ${fmtCoverNum(totalFree)} excess plants ready within ${excessRange} days`
-                  : `GH 15 + Pandurang: ${fmtCoverNum(totalFree)} excess plants within ${excessRange} days (${pct}%)`
+                  ? `${excessPairLabel}: ${fmtCoverNum(totalFree)} excess plants ready within ${excessRange} days`
+                  : `${excessPairLabel}: ${fmtCoverNum(totalFree)} excess plants within ${excessRange} days (${pct}%)`
                 : isFull
                   ? `${fmtCoverNum(totalFree)} excess plants ready within ${excessRange} days`
                   : `${fmtCoverNum(totalFree)} excess plants within ${excessRange} days (${pct}%)`}
             </Typography>
             {excessFromGh15 && (
               <Typography variant="caption" color="text.secondary" sx={{ display: "block" }}>
-                This order stays Pandurang. Excess includes GH 15 and Pandurang sowings.
+                This order stays {coverPair?.booked.label}. Excess includes {coverPair?.ready.label} and{" "}
+                {coverPair?.booked.label} sowings.
               </Typography>
             )}
             {choice && (

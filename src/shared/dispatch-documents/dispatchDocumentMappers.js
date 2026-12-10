@@ -233,10 +233,44 @@ export function mapOrderToChallanPage(order, dispatch, today = formatDateMr(), p
   };
 }
 
+function linePlantQty(line) {
+  return Math.max(0, Number(line?.numberOfPlants) || 0);
+}
+
+/**
+ * Printed plant qty follows the vehicle dispatch, not the booking.
+ * A missing or zero dispatch qty keeps the booked line quantities.
+ * Several lines share the dispatch qty in proportion; the last line absorbs rounding.
+ */
+function scaleLinesToDispatchQty(lines, dispatchQty) {
+  if (!Array.isArray(lines) || lines.length === 0) return lines;
+  const target = Math.round(Number(dispatchQty) || 0);
+  if (target < 1) return lines;
+  const booked = lines.reduce((sum, line) => sum + linePlantQty(line), 0);
+  if (booked < 1 || booked === target) return lines;
+  if (lines.length === 1) {
+    return [{ ...lines[0], numberOfPlants: target }];
+  }
+  let used = 0;
+  return lines.map((line, index) => {
+    if (index === lines.length - 1) {
+      return { ...line, numberOfPlants: Math.max(0, target - used) };
+    }
+    const qty = Math.round((linePlantQty(line) * target) / booked);
+    used += qty;
+    return { ...line, numberOfPlants: qty };
+  });
+}
+
+function dispatchedPlantLines(order, dispatch) {
+  const dispatchQty = getDispatchedQty(order, dispatch?.orderDispatchDetails);
+  const { billable, nonBillable } = partitionOrderLinesByBillable(order);
+  return scaleLinesToDispatchQty([...billable, ...nonBillable], dispatchQty);
+}
+
 /** Papaya Pandurang is its own challan. Every other line stays on the farmer challan. */
 export function mapOrderToChallanPages(order, dispatch, today = formatDateMr()) {
-  const { billable, nonBillable } = partitionOrderLinesByBillable(order);
-  const all = [...billable, ...nonBillable];
+  const all = dispatchedPlantLines(order, dispatch);
   const hold = all.filter((line) => isPandurangLine(line, order));
   const rest = all.filter((line) => !isPandurangLine(line, order));
   const pages = [];
@@ -412,7 +446,9 @@ export function mapOrderToRamInvoicePage(order, dispatch, today = formatDateMr()
 
 /** One order may produce 1–2 invoice pages when billable + non-billable lines mix. */
 export function mapOrderToRamInvoicePages(order, dispatch, today = formatDateMr(), options = {}) {
-  const { billable, nonBillable } = partitionOrderLinesByBillable(order);
+  const scaled = dispatchedPlantLines(order, dispatch);
+  const billable = scaled.filter((line) => resolveLineIsBillable(line, order));
+  const nonBillable = scaled.filter((line) => !resolveLineIsBillable(line, order));
   const pages = [];
   if (billable.length > 0) {
     pages.push(

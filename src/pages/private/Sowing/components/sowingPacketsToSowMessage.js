@@ -248,6 +248,14 @@ export function buildTodoSection(bundles = [], lang = "mr") {
   return [title, "", plantBlocks.join(`\n\n${PLANT_SEPARATOR}\n\n`)].join("\n")
 }
 
+function excessPlantsOf(it) {
+  if (Number(it?.plants) > 0) return Math.round(Number(it.plants))
+  const pkt = Number(it?.packets) || 0
+  const cf = Number(it?.conversionFactor)
+  const per = Number.isFinite(cf) && cf > 1 ? cf : 1000
+  return Math.round(pkt * per)
+}
+
 function buildExcessSection(excessItems = [], lang = "mr") {
   const valid = (excessItems || []).filter((it) => Number(it?.packets) > 0)
   if (!valid.length) return ""
@@ -257,7 +265,10 @@ function buildExcessSection(excessItems = [], lang = "mr") {
     const crop = cropName(it.plantName || "Plant", lang)
     const variety = varietyName(it.subtypeName || "", lang)
     const pkt = Number(it.packets)
-    return `• ${crop}${variety ? ` — ${variety}` : ""}: *${pkt} pkt*`
+    const plants = excessPlantsOf(it)
+    const plantsLabel =
+      lang === "en" ? `${fmtNum(plants)} plants` : `${fmtNum(plants)} रोपे`
+    return `• ${crop}${variety ? ` — ${variety}` : ""}: *${pkt} pkt* · *${plantsLabel}*`
   })
   return [title, ...lines].join("\n")
 }

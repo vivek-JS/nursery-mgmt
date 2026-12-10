@@ -24,6 +24,7 @@ import {
   SOW_LABEL,
   WIDE_FUTURE_DAYS,
   fmtNum,
+  futureDaysThroughNextMonth,
   isPapayaPlantName,
   offsetChipLabel,
   windowRangeLabel,
@@ -58,27 +59,22 @@ export async function fetchCollectionExcessWithFallback({
   const needQty = Math.max(0, Math.floor(Number(need) || 0))
   const papaya = isPapayaPlantName(plantName)
   const past = papaya ? PAPAYA_WINDOW_DAYS : NEAR_PAST_DAYS
-  const nearDays = papaya ? PAPAYA_WINDOW_DAYS : NEAR_FUTURE_DAYS
-  const base = {
+  const future = Math.max(papaya ? PAPAYA_WINDOW_DAYS : WIDE_FUTURE_DAYS, futureDaysThroughNextMonth(deliveryDate))
+  const preview = await fetchCollectionExcess({
     plantId: String(plantId),
     subtypeId: String(subtypeId),
     deliveryDate: String(deliveryDate),
     need: needQty,
     pastWindowDays: past,
+    windowDays: future,
     ...(releaseOrderId ? { releaseOrderId: String(releaseOrderId) } : {}),
-  }
-  const near = await fetchCollectionExcess({ ...base, windowDays: nearDays })
-  const nearFree = Number(near?.totalFree) || 0
-  if (papaya || (needQty > 0 && nearFree >= needQty) || near?.ownSow?.withinTolerance) {
-    return { preview: near, windowDays: nearDays, pastWindowDays: past, widened: false, nearFree }
-  }
-  const wide = await fetchCollectionExcess({ ...base, windowDays: WIDE_FUTURE_DAYS })
+  })
   return {
-    preview: wide,
-    windowDays: WIDE_FUTURE_DAYS,
+    preview,
+    windowDays: future,
     pastWindowDays: past,
-    widened: true,
-    nearFree,
+    widened: false,
+    nearFree: Number(preview?.totalFree) || 0,
   }
 }
 
@@ -286,13 +282,22 @@ export default function CollectionExcessPopup({
                 : "या विंडोत जास्तीची रोपे नाहीत. "}
               {blocked
                 ? "या तारखेला डिलिव्हरी बदलता येणार नाही."
-                : requireFullCover
-                  ? "संपूर्ण order साठी रोपे तयार असतील त्याच दिवशी डिलिव्हरी बदलता येते."
-                  : `${sowLabel} निवडा, किंवा मागे जा.`}
+                : !allowNewSow
+                  ? "मागे गेल्यास बदल होणार नाही."
+                  : requireFullCover
+                    ? "संपूर्ण order साठी रोपे तयार असतील त्याच दिवशी डिलिव्हरी बदलता येते."
+                    : `${sowLabel} निवडा, किंवा मागे जा.`}
             </Alert>
           ) : (
             <Alert severity="success">
-              खालील पेरणीतून हा order पूर्ण करा (एकूण {fmtNum(needQty)} रोपे), किंवा <b>{sowLabel}</b>.
+              खालील पेरणीतून हा order पूर्ण करा (एकूण {fmtNum(needQty)} रोपे)
+              {allowNewSow ? (
+                <>
+                  , किंवा <b>{sowLabel}</b>.
+                </>
+              ) : (
+                "."
+              )}
             </Alert>
           )}
           {!loading &&
@@ -327,7 +332,11 @@ export default function CollectionExcessPopup({
                         ))}
                       </Stack>
                       <Typography variant="caption" color="text.secondary">
-                        Sow {dayLabel(row.sowingDate)} · ready {dayLabel(row.plantReadyDate)} · free {fmtNum(row.freePlants)}
+                        Sow {dayLabel(row.sowingDate)} · ready{" "}
+                        <Box component="span" sx={{ fontWeight: 800, color: "text.primary" }}>
+                          {dayLabel(row.plantReadyDate)}
+                        </Box>
+                        {" · "}free {fmtNum(row.freePlants)}
                         {row.sowingName && row.requestNumber ? ` · ${row.requestNumber}` : ""}
                         {sowingBatchLabel(row.batchNumber) ? ` · ${sowingBatchLabel(row.batchNumber)}` : ""}
                       </Typography>

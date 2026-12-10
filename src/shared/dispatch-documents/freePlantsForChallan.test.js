@@ -1,4 +1,4 @@
-import { mapOrderToChallanPage } from "./dispatchDocumentMappers"
+import { mapOrderToChallanPage, mapOrderToChallanPages } from "./dispatchDocumentMappers"
 import { renderDeliveryChallanBody } from "./deliveryChallanTemplate"
 
 test("watermelon free plants are on the order summary and are not billed", () => {
@@ -64,6 +64,39 @@ test("uses the packed count saved at calculation when bonus was not stored separ
   expect(page.freePlants).toBe(238)
   expect(page.dispatchQty).toBe(30000)
   expect(renderDeliveryChallanBody([page])).toContain("238")
+})
+
+test("partial dispatch prints the dispatched qty, not the booking", () => {
+  const order = {
+    _id: "o4694",
+    orderId: 4694,
+    rate: 10,
+    numberOfPlants: 2000,
+    plantName: { name: "Banana" },
+    farmer: { name: "Devidas", mobileNumber: "1", village: "Amode" },
+  }
+  const dispatch = {
+    driverName: "Mohit Dhake",
+    vehicleName: "MH19CY9825",
+    orderDispatchDetails: [
+      {
+        orderId: "o4694",
+        dispatchQuantity: 1800,
+        crates: [{ cavityName: "8 Cavity", crateCount: 75, plantCount: 1800 }],
+      },
+    ],
+  }
+  const pages = mapOrderToChallanPages(order, dispatch, "10/12/2026")
+  expect(pages).toHaveLength(1)
+  expect(pages[0].dispatchQty).toBe(1800)
+  expect(pages[0].plantAmount).toBe(18000)
+  expect(pages[0].orderCrates[0].plantCount).toBe(1800)
+  expect(pages[0].orderCrates[0].crateCount).toBe(75)
+  const html = renderDeliveryChallanBody(pages)
+  expect(html).toContain("1,800")
+  expect(html).toContain("8 Cavity")
+  expect(html).not.toContain("2,000")
+  expect(html).not.toContain("20,000")
 })
 
 test("papaya has no free-plant line", () => {

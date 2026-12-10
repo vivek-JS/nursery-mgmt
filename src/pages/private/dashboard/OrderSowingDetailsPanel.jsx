@@ -222,7 +222,12 @@ export default function OrderSowingDetailsPanel({
         const offLabel = off === 0 ? "delivery" : off > 0 ? `+${off}d` : `${off}d`
         return (
           <Typography key={s.key} variant="caption" sx={{ display: "block" }}>
-            Sowed {s.sowingDate || "—"} · ready {s.plantReadyDate || "—"} ({offLabel})
+            {s.requestNumber ? `${s.requestNumber} · ` : ""}
+            Sowed {s.sowingDate || "—"} · ready{" "}
+            <Box component="span" sx={{ fontWeight: 800 }}>
+              {s.plantReadyDate || "—"}
+            </Box>{" "}
+            ({offLabel})
             {s.shedName ? ` · ${s.shedName}` : ""} ·{" "}
             <strong>{fmtNum(s.plants)} plants</strong>
           </Typography>
@@ -301,9 +306,9 @@ export default function OrderSowingDetailsPanel({
             <Chip size="small" variant="outlined" label="Direct sow / slot transfer" />
           )}
         </Stack>
-        {sowEntryBlock}
+        {activeCover.length > 0 ? null : sowEntryBlock}
         {dispatchedBlock}
-        <OrderCollectionEntries orderMongoId={orderMongoId} />
+        {activeCover.length > 0 ? null : <OrderCollectionEntries orderMongoId={orderMongoId} />}
         {coverSourcesBlock}
         {movedBlock}
         <Alert severity="success" sx={{ py: 0.75 }}>
@@ -343,7 +348,7 @@ export default function OrderSowingDetailsPanel({
       </Stack>
       {coverSourcesBlock}
       {dispatchedBlock}
-      <OrderCollectionEntries orderMongoId={orderMongoId} />
+      {activeCover.length > 0 ? null : <OrderCollectionEntries orderMongoId={orderMongoId} />}
       {movedBlock}
       <OrderSowForm
         orderMongoId={orderMongoId}

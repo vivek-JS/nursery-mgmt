@@ -15,6 +15,29 @@ function isWatermelon(name) {
   return /watermelon|टरबूज/i.test(String(name || ""))
 }
 
+function plantsPerPkt(st) {
+  const tpp = Number(st?.tentativePlantsPerPacket)
+  if (Number.isFinite(tpp) && tpp > 0) return tpp
+  const cf = Number(st?.conversionFactor)
+  if (Number.isFinite(cf) && cf > 1) return cf
+  return 1000
+}
+
+function fmtPlants(n) {
+  return Math.round(Number(n) || 0).toLocaleString("en-IN")
+}
+
+function normalizeSubtype(st) {
+  const subtypeId = String(st?.subtypeId || st?._id || "")
+  const subtypeName = String(st?.subtypeName || st?.name || "").trim()
+  if (!subtypeId || !subtypeName) return null
+  return {
+    subtypeId,
+    subtypeName,
+    conversionFactor: plantsPerPkt(st),
+  }
+}
+
 function normalizePlants(raw) {
   const list = Array.isArray(raw) ? raw : []
   const byPlant = new Map()
@@ -28,19 +51,21 @@ function normalizePlants(raw) {
     const entry = byPlant.get(plantId)
     if (Array.isArray(row?.subtypes)) {
       for (const st of row.subtypes) {
-        const sid = String(st?.subtypeId || st?._id || "")
-        const sname = String(st?.subtypeName || st?.name || "").trim()
-        if (sid && sname && !entry.subtypes.some((x) => x.subtypeId === sid)) {
-          entry.subtypes.push({ subtypeId: sid, subtypeName: sname })
+        const normalized = normalizeSubtype(st)
+        if (
+          normalized &&
+          !entry.subtypes.some((x) => x.subtypeId === normalized.subtypeId)
+        ) {
+          entry.subtypes.push(normalized)
         }
       }
     } else if (row?.subtypeId && row?.subtypeName) {
-      const sid = String(row.subtypeId)
-      if (!entry.subtypes.some((x) => x.subtypeId === sid)) {
-        entry.subtypes.push({
-          subtypeId: sid,
-          subtypeName: String(row.subtypeName).trim(),
-        })
+      const normalized = normalizeSubtype(row)
+      if (
+        normalized &&
+        !entry.subtypes.some((x) => x.subtypeId === normalized.subtypeId)
+      ) {
+        entry.subtypes.push(normalized)
       }
     }
   }
@@ -103,16 +128,31 @@ export default function SowingPacketsExcessPicker({
     }
   }, [subtypes, subtypeId])
 
+  const selectedSubtype = useMemo(
+    () => subtypes.find((s) => s.subtypeId === subtypeId) || null,
+    [subtypes, subtypeId]
+  )
+  const cf = plantsPerPkt(selectedSubtype)
+  const previewPlants =
+    Number(packets) > 0 ? Math.round(Number(packets) * cf) : 0
+
   const handleAdd = () => {
     const pkt = Number(packets)
     if (!selectedPlant || !subtypeId || !Number.isFinite(pkt) || pkt <= 0) return
     const sub = subtypes.find((s) => s.subtypeId === subtypeId)
     if (!sub) return
+    const factor = plantsPerPkt(sub)
     const key = `${selectedPlant.plantId}::${sub.subtypeId}`
     const next = [...items]
     const idx = next.findIndex((x) => x.key === key)
     if (idx >= 0) {
-      next[idx] = { ...next[idx], packets: next[idx].packets + pkt }
+      const packetsTotal = next[idx].packets + pkt
+      next[idx] = {
+        ...next[idx],
+        packets: packetsTotal,
+        conversionFactor: factor,
+        plants: Math.round(packetsTotal * factor),
+      }
     } else {
       next.push({
         key,
@@ -121,6 +161,8 @@ export default function SowingPacketsExcessPicker({
         subtypeId: sub.subtypeId,
         subtypeName: sub.subtypeName,
         packets: pkt,
+        conversionFactor: factor,
+        plants: Math.round(pkt * factor),
       })
     }
     onChange?.(next)
@@ -183,7 +225,17 @@ export default function SowingPacketsExcessPicker({
           value={packets}
           onChange={(e) => setPackets(e.target.value)}
           inputProps={{ min: 0.5, step: 0.5 }}
-          sx={{ width: 110 }}
+          helperText={
+            previewPlants > 0
+              ? lang === "mr"
+                ? `≈ ${fmtPlants(previewPlants)} रोपे`
+                : `≈ ${fmtPlants(previewPlants)} plants`
+              : selectedSubtype
+                ? `1 pkt = ${fmtPlants(cf)}`
+                : " "
+          }
+          FormHelperTextProps={{ sx: { m: 0, mt: 0.25, fontWeight: 700, color: "#854d0e" } }}
+          sx={{ width: 130 }}
         />
         <Button
           size="small"
@@ -198,16 +250,23 @@ export default function SowingPacketsExcessPicker({
       </Stack>
       {items.length > 0 && (
         <Stack direction="row" spacing={0.75} flexWrap="wrap" useFlexGap sx={{ mt: 1 }}>
-          {items.map((item) => (
-            <Chip
-              key={item.key}
-              size="small"
-              color="warning"
-              variant="outlined"
-              label={`${item.plantName} / ${item.subtypeName} · ${item.packets} pkt`}
-              onDelete={() => handleRemove(item.key)}
-            />
-          ))}
+          {items.map((item) => {
+            const plants =
+              item.plants ??
+              Math.round(
+                Number(item.packets) * (Number(item.conversionFactor) || 1000)
+              )
+            return (
+              <Chip
+                key={item.key}
+                size="small"
+                color="warning"
+                variant="outlined"
+                label={`${item.plantName} / ${item.subtypeName} · ${item.packets} pkt · ${fmtPlants(plants)} plants`}
+                onDelete={() => handleRemove(item.key)}
+              />
+            )
+          })}
         </Stack>
       )}
     </Box>

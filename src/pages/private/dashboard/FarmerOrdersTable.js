@@ -7439,7 +7439,6 @@ const mapSlotForUi = (slotData) => {
       delete dataToSend.__excessChecked
       const sowDateChosen = Boolean(dataToSend.__sowDateChosen)
       delete dataToSend.__sowDateChosen
-      let subtypeChangeNeedsSowing = false
 
       if (!isAgriSalesOrder && !excessChecked && !sowDateChosen && needsDeliveryExcessCheck(row, dataToSend)) {
         const subtypeChange = isSubtypeChangePatch(row, dataToSend)
@@ -7456,15 +7455,12 @@ const mapSlotForUi = (slotData) => {
           return
         }
         if (subtypeChange) {
-          // Own sowing belongs to the old subtype, so only excess of the new subtype counts.
-          if (Number(result.preview?.totalFree) > 0) {
-            openAcceptCover(row, result, "beforeDeliveryChange", {
-              pendingPatch: patchObj,
-              subtypeChange: true
-            })
-            return
-          }
-          subtypeChangeNeedsSowing = true
+          // Old cover stays until they pick excess of the new variety. Back does not save.
+          openAcceptCover(row, result, "beforeDeliveryChange", {
+            pendingPatch: patchObj,
+            subtypeChange: true
+          })
+          return
         } else if (result.preview?.ownSow?.sowed && result.preview?.newSowingPossible) {
           setSowDateChoice({
             open: true,
@@ -7935,8 +7931,6 @@ const mapSlotForUi = (slotData) => {
               ? `Quantity saved, but cover from excess failed: ${excessCoverResult.message}. New sowing needed for the increase.`
               : `Delivery changed, but cover from excess failed: ${excessCoverResult.message}. New sowing needs to be created.`
           )
-        } else if (subtypeChangeNeedsSowing) {
-          Toast.info("Subtype changed — no excess of the new subtype nearby, new sowing needs to be created.")
         }
 
         if (!isAgriSalesOrder) {
@@ -8251,9 +8245,10 @@ const mapSlotForUi = (slotData) => {
   }
 
   const handleAcceptSow = async (totalFree) => {
-    const { row, mode, windowDays, pendingPatch, qtyDelta } = acceptCover
+    const { row, mode, windowDays, pendingPatch, qtyDelta, subtypeChange } = acceptCover
     if (!row) return
     closeAcceptCover()
+    if (mode === "beforeDeliveryChange" && subtypeChange) return
     if (mode === "beforeDeliveryChange" || mode === "beforeQtyIncrease") {
       if (mode === "beforeQtyIncrease") {
         Toast.info(
@@ -14072,7 +14067,7 @@ const mapSlotForUi = (slotData) => {
           plantName: String(acceptCover.row?.plantType || "").split(" -> ")[0] || "",
         }}
         {...(acceptCover.mode === "beforeDeliveryChange" && acceptCover.subtypeChange
-          ? { coverLabel: "Cover and change subtype" }
+          ? { coverLabel: "Cover and change subtype", allowNewSow: false }
           : acceptCover.mode === "beforeDeliveryChange"
           ? {
               coverLabel: "Cover and change date",

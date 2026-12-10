@@ -6,7 +6,8 @@ function varietyKey(name) {
 }
 
 export function isGhVarietyName(name) {
-  return varietyKey(name) === "gh15"
+  const key = varietyKey(name)
+  return key === "gh15" || key === "ghtaiwan"
 }
 
 /** Truck batch on a received ready-plants sowing. Pending numbers stay hidden. */

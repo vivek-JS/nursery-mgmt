@@ -24,23 +24,34 @@ import SowingEntryDetailDrawer from "./SowingEntryDetailDrawer"
 import CompletedSowingEntriesGrid from "./CompletedSowingEntriesGrid"
 import { printCompletionPdf } from "./sowingEntryPrint"
 import { fetchAllSowingEntries, useAppendedOldSowings } from "./fetchAllSowingEntries"
-import { complementaryPair } from "../../order/complementarySubtype"
+import { complementaryPairs } from "../../order/complementarySubtype"
 
-const PANDURANG_GH_ID = "pandurang-gh15"
+function pairChoiceId(pair) {
+  const key = String(pair?.booked?.label || "")
+    .trim()
+    .toLowerCase()
+    .replace(/[\s_-]+/g, "")
+  if (key === "pandurang") return "pandurang-gh15"
+  if (key === "taiwan") return "taiwan-ghtaiwan"
+  return `pair-${pair.booked.value}`
+}
 
-function subtypeChoices(subtypes, pair) {
-  if (!pair) return subtypes
-  const hide = new Set([pair.pandurang.value, pair.gh15.value])
+function subtypeChoices(subtypes, pairs) {
+  if (!pairs?.length) return subtypes
+  const hide = new Set(pairs.flatMap((pair) => [pair.booked.value, pair.ready.value]))
   return [
-    { _id: PANDURANG_GH_ID, name: "Pandurang + GH15" },
+    ...pairs.map((pair) => ({
+      _id: pairChoiceId(pair),
+      name: `${pair.booked.label} + ${pair.ready.label}`,
+    })),
     ...subtypes.filter((row) => !hide.has(String(row._id))),
   ]
 }
 
-function inPandurangGh(row, pair) {
+function inPair(row, pair) {
   if (!pair) return true
   const id = String(row?.subtypeId || "")
-  return id === pair.pandurang.value || id === pair.gh15.value
+  return id === pair.booked.value || id === pair.ready.value
 }
 
 const SORT_KEY = "sowDate"
@@ -116,13 +127,10 @@ export default function CollectionSowingEntries({ refreshToken = 0 }) {
       ),
     [selectedPlant]
   )
-  const pandurangGh = useMemo(() => complementaryPair(subtypes), [subtypes])
-  const subtypeOptions = useMemo(
-    () => subtypeChoices(subtypes, pandurangGh),
-    [subtypes, pandurangGh]
-  )
-  const pairOn = subtypeId === PANDURANG_GH_ID && Boolean(pandurangGh)
-  const apiSubtypeId = pairOn ? "" : subtypeId
+  const pairs = useMemo(() => complementaryPairs(subtypes), [subtypes])
+  const subtypeOptions = useMemo(() => subtypeChoices(subtypes, pairs), [subtypes, pairs])
+  const activePair = pairs.find((pair) => pairChoiceId(pair) === subtypeId) || null
+  const apiSubtypeId = activePair ? "" : subtypeId
   const selectedSubtype = subtypeOptions.find((s) => String(s._id) === String(subtypeId)) || null
 
   const fetchEntry = async (row, { fresh = false } = {}) => {
@@ -166,7 +174,7 @@ export default function CollectionSowingEntries({ refreshToken = 0 }) {
         ...(plantId && apiSubtypeId ? { subtypeId: apiSubtypeId } : {}),
       })
       if (id !== seq.current) return
-      const shown = pairOn ? rows.filter((row) => inPandurangGh(row, pandurangGh)) : rows
+      const shown = activePair ? rows.filter((row) => inPair(row, activePair)) : rows
       setItems(shown)
       setTotal(shown.length)
     } catch (err) {
@@ -177,7 +185,7 @@ export default function CollectionSowingEntries({ refreshToken = 0 }) {
     } finally {
       if (id === seq.current) setLoading(false)
     }
-  }, [qDebounced, sowFrom, sowTo, plantId, apiSubtypeId, pairOn, pandurangGh, sortKey, sortDir])
+  }, [qDebounced, sowFrom, sowTo, plantId, apiSubtypeId, activePair, sortKey, sortDir])
 
   const { oldRows, oldLoading } = useAppendedOldSowings(
     showOld,
@@ -189,7 +197,7 @@ export default function CollectionSowingEntries({ refreshToken = 0 }) {
     load()
   }, [load, refreshToken])
 
-  const visibleOld = pairOn ? oldRows.filter((row) => inPandurangGh(row, pandurangGh)) : oldRows
+  const visibleOld = activePair ? oldRows.filter((row) => inPair(row, activePair)) : oldRows
   const tableRows = showOld ? items.concat(visibleOld) : items
 
   const toggleSort = (key) => {

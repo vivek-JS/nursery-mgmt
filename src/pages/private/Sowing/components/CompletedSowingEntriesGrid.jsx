@@ -50,6 +50,8 @@ function varietyTag(name) {
   const key = String(name || "").toLowerCase().replace(/[\s_-]+/g, "")
   if (key === "pandurang") return { label: "Pandurang", bg: "#dbeafe", color: "#1d4ed8", border: "#93c5fd" }
   if (key === "gh15") return { label: "GH15", bg: "#fce7f3", color: "#9d174d", border: "#f9a8d4" }
+  if (key === "taiwan") return { label: "Taiwan", bg: "#ecfdf5", color: "#047857", border: "#6ee7b7" }
+  if (key === "ghtaiwan") return { label: "GH Taiwan", bg: "#fff7ed", color: "#c2410c", border: "#fdba74" }
   return null
 }
 

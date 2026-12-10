@@ -51,6 +51,23 @@ export const WIDE_FUTURE_DAYS = 15
 export const WIDE_WINDOW_DAYS = WIDE_FUTURE_DAYS
 export const PAPAYA_WINDOW_DAYS = 40
 
+/**
+ * Days from delivery through the last day of the next month.
+ * 10 Dec reaches 31 Jan, so a sowing ready in January stays on the excess list.
+ */
+export function futureDaysThroughNextMonth(deliveryDate) {
+  const ymd = toYmd(deliveryDate)
+  const match = String(ymd).match(/^(\d{4})-(\d{2})-(\d{2})$/)
+  if (!match) return WIDE_FUTURE_DAYS
+  const year = Number(match[1])
+  const month = Number(match[2])
+  const day = Number(match[3])
+  const start = Date.UTC(year, month - 1, day)
+  const end = Date.UTC(year, month + 1, 0)
+  const diff = Math.round((end - start) / 86400000)
+  return Math.max(WIDE_FUTURE_DAYS, diff)
+}
+
 /** Label for an asymmetric ready window, e.g. −12/+3 or ±40. */
 export function windowRangeLabel(pastDays, futureDays) {
   const past = Math.max(0, Math.floor(Number(pastDays) || 0))
@@ -91,8 +108,8 @@ export function isPapayaPlantName(name) {
 }
 
 /**
- * Excess near delivery (−12/+3); when that cannot cover the whole order, widen future to +15.
- * Returns { preview, windowDays, pastWindowDays, widened, nearFree }.
+ * Excess from 12 days before delivery through the end of the next month.
+ * Papaya also keeps its 40-day past lookback. Returns the same shape as before.
  */
 export async function fetchExcessWithFallback({
   plantId,
@@ -103,58 +120,24 @@ export async function fetchExcessWithFallback({
   plantName = ""
 }) {
   const needQty = Math.max(0, Math.floor(Number(need) || 0))
-  if (isPapayaPlantName(plantName)) {
-    const preview = await fetchExcessBatches({
-      plantId,
-      subtypeId,
-      deliveryDate,
-      need: needQty,
-      windowDays: PAPAYA_WINDOW_DAYS,
-      pastWindowDays: PAPAYA_WINDOW_DAYS,
-      releaseOrderId
-    })
-    return {
-      preview,
-      windowDays: PAPAYA_WINDOW_DAYS,
-      pastWindowDays: PAPAYA_WINDOW_DAYS,
-      widened: false,
-      nearFree: Number(preview?.totalFree) || 0
-    }
-  }
-  const near = await fetchExcessBatches({
+  const papaya = isPapayaPlantName(plantName)
+  const future = Math.max(papaya ? PAPAYA_WINDOW_DAYS : WIDE_FUTURE_DAYS, futureDaysThroughNextMonth(deliveryDate))
+  const past = papaya ? PAPAYA_WINDOW_DAYS : NEAR_PAST_DAYS
+  const preview = await fetchExcessBatches({
     plantId,
     subtypeId,
     deliveryDate,
     need: needQty,
-    windowDays: NEAR_FUTURE_DAYS,
-    pastWindowDays: NEAR_PAST_DAYS,
-    releaseOrderId
-  })
-  const nearFree = Number(near?.totalFree) || 0
-  if ((needQty > 0 && nearFree >= needQty) || near?.ownSow?.withinTolerance) {
-    return {
-      preview: near,
-      windowDays: NEAR_FUTURE_DAYS,
-      pastWindowDays: NEAR_PAST_DAYS,
-      widened: false,
-      nearFree
-    }
-  }
-  const wide = await fetchExcessBatches({
-    plantId,
-    subtypeId,
-    deliveryDate,
-    need: needQty,
-    windowDays: WIDE_FUTURE_DAYS,
-    pastWindowDays: NEAR_PAST_DAYS,
+    windowDays: future,
+    pastWindowDays: past,
     releaseOrderId
   })
   return {
-    preview: wide,
-    windowDays: WIDE_FUTURE_DAYS,
-    pastWindowDays: NEAR_PAST_DAYS,
-    widened: true,
-    nearFree
+    preview,
+    windowDays: future,
+    pastWindowDays: past,
+    widened: false,
+    nearFree: Number(preview?.totalFree) || 0
   }
 }
 
