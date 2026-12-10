@@ -21,10 +21,15 @@ import DeleteOutlineIcon from "@mui/icons-material/DeleteOutline";
 import WarningAmberIcon from "@mui/icons-material/WarningAmber";
 import WhatsAppIcon from "@mui/icons-material/WhatsApp";
 import { API, NetworkManager } from "network/core";
+import { useIsOfficeAdmin, useIsSuperAdmin } from "utils/roleUtils";
 
 const POLL_MS = 20000;
 
 export default function WhatsAppPendingLagwadDialog({ refreshToken = 0, onApproved }) {
+  const isOfficeAdmin = useIsOfficeAdmin();
+  const isSuperAdmin = useIsSuperAdmin();
+  // Blocking approval is for office admin only. Super admin is not interrupted.
+  const shouldBlock = isOfficeAdmin && !isSuperAdmin;
   const [slips, setSlips] = useState([]);
   const [plants, setPlants] = useState([]);
   const [batches, setBatches] = useState([]);
@@ -51,6 +56,7 @@ export default function WhatsAppPendingLagwadDialog({ refreshToken = 0, onApprov
   }, []);
 
   useEffect(() => {
+    if (!shouldBlock) return undefined;
     loadPending();
     const t = setInterval(loadPending, POLL_MS);
     const onBump = () => loadPending();
@@ -59,7 +65,7 @@ export default function WhatsAppPendingLagwadDialog({ refreshToken = 0, onApprov
       clearInterval(t);
       window.removeEventListener("whatsapp-pending-refresh", onBump);
     };
-  }, [loadPending, refreshToken]);
+  }, [loadPending, refreshToken, shouldBlock]);
 
   const activeSlip = slips[activeIdx] || null;
 
@@ -86,7 +92,7 @@ export default function WhatsAppPendingLagwadDialog({ refreshToken = 0, onApprov
     setError("");
   }, [activeSlip?._id]);
 
-  if (!activeSlip || !draft) return null;
+  if (!shouldBlock || !activeSlip || !draft) return null;
 
   const updateItem = (idx, patch) => {
     setDraft((prev) => {
