@@ -34,9 +34,13 @@ export function orderRemainingForDispatch(order) {
  */
 export function getMaxDispatchQty(remainingQty, extraQty, { isEditMode = false, savedDispatchQty = 0 } = {}) {
   const base = Number(remainingQty) || 0;
-  const extra = Number(extraQty) || 0;
+  const extra = Math.max(0, Number(extraQty) || 0);
+  const saved = Math.max(0, Number(savedDispatchQty) || 0);
   if (isEditMode) {
-    return base + (Number(savedDispatchQty) || 0) + extra;
+    // Remaining can already be negative after this line was dispatched.
+    // The line may still move between the saved quantity and saved + extra.
+    const fromRemaining = base + saved + extra;
+    return Math.max(fromRemaining, saved + extra, saved, 0);
   }
-  return base + extra;
+  return Math.max(0, base) + extra;
 }

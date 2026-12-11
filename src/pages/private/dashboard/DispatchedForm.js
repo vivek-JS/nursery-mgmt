@@ -259,7 +259,7 @@ const formatCratePreviewLine = (
   return base
 }
 
-const QTY_STEP = 1000
+const QTY_DELTAS = [-300, -500, -100, 500, 1000]
 
 const freePerCrateForPlant = (plant, plantCmsById) => {
   const direct = Number(plant?.freePlantsPerCrate)
@@ -2443,21 +2443,25 @@ const DispatchForm = ({
                             </span>
                           )}
                         </label>
-                        <div className={`flex gap-2 items-center ${isMobile ? "flex-wrap" : ""}`}>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              handleOrderQuantityChange(
-                                rk,
-                                dispatchQty - QTY_STEP,
-                                maxDispatchQty,
-                                minDispatchQty
-                              )
-                            }
-                            className={`text-xs font-semibold px-2 ${isMobile ? "py-2" : "py-1"} bg-slate-100 text-slate-700 rounded hover:bg-slate-200`}
-                            title={`−${QTY_STEP}`}>
-                            −{QTY_STEP.toLocaleString("en-IN")}
-                          </button>
+                        <div className="flex flex-wrap gap-1 items-center">
+                          {QTY_DELTAS.filter((delta) => delta < 0).map((delta) => (
+                            <button
+                              key={delta}
+                              type="button"
+                              disabled={dispatchQty <= minDispatchQty}
+                              onClick={() =>
+                                handleOrderQuantityChange(
+                                  rk,
+                                  dispatchQty + delta,
+                                  maxDispatchQty,
+                                  minDispatchQty
+                                )
+                              }
+                              className={`text-xs font-semibold px-2 ${isMobile ? "py-2" : "py-1"} rounded bg-rose-50 text-rose-700 hover:bg-rose-100 disabled:opacity-40 disabled:pointer-events-none`}
+                              title={`${delta.toLocaleString("en-IN")}`}>
+                              {delta.toLocaleString("en-IN")}
+                            </button>
+                          ))}
                           <input
                             type="number"
                             min={minDispatchQty}
@@ -2471,23 +2475,27 @@ const DispatchForm = ({
                                 minDispatchQty
                               )
                             }}
-                            className={`flex-1 px-2 ${isMobile ? "py-2 text-base" : "py-1 text-sm"} border border-gray-300 rounded focus:ring-2 focus:ring-green-500 focus:border-green-500`}
-                            placeholder="Enter quantity"
+                            className={`w-24 px-2 ${isMobile ? "py-2 text-base" : "py-1 text-sm"} border border-gray-300 rounded focus:ring-2 focus:ring-green-500 focus:border-green-500`}
+                            placeholder="Qty"
                           />
-                          <button
-                            type="button"
-                            onClick={() =>
-                              handleOrderQuantityChange(
-                                rk,
-                                dispatchQty + QTY_STEP,
-                                maxDispatchQty,
-                                minDispatchQty
-                              )
-                            }
-                            className={`text-xs font-semibold px-2 ${isMobile ? "py-2" : "py-1"} bg-slate-100 text-slate-700 rounded hover:bg-slate-200`}
-                            title={`+${QTY_STEP}`}>
-                            +{QTY_STEP.toLocaleString("en-IN")}
-                          </button>
+                          {QTY_DELTAS.filter((delta) => delta > 0).map((delta) => (
+                            <button
+                              key={delta}
+                              type="button"
+                              disabled={dispatchQty >= maxDispatchQty}
+                              onClick={() =>
+                                handleOrderQuantityChange(
+                                  rk,
+                                  dispatchQty + delta,
+                                  maxDispatchQty,
+                                  minDispatchQty
+                                )
+                              }
+                              className={`text-xs font-semibold px-2 ${isMobile ? "py-2" : "py-1"} rounded bg-emerald-50 text-emerald-800 hover:bg-emerald-100 disabled:opacity-40 disabled:pointer-events-none`}
+                              title={`+${delta.toLocaleString("en-IN")}`}>
+                              +{delta.toLocaleString("en-IN")}
+                            </button>
+                          ))}
                           {!isViewMode && (
                             <button
                               type="button"
