@@ -652,6 +652,9 @@ const QuickOrderDialog = ({
           ? `Quick order placed and added to ${linkedOrder.vehicleName}!`
           : "Quick order placed and added to dispatch!"
       )
+      if (typeof window !== "undefined") {
+        window.dispatchEvent(new CustomEvent("dispatchCreated"))
+      }
       onSuccess?.()
       onClose()
     } catch (err) {

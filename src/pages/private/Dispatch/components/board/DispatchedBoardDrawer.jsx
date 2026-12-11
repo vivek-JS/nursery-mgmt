@@ -119,6 +119,13 @@ export default function DispatchedBoardDrawer({ open, onClose, embedded = false,
     load();
   }, [open, load]);
 
+  useEffect(() => {
+    if (!open) return undefined;
+    const onDispatchChanged = () => load();
+    window.addEventListener("dispatchCreated", onDispatchChanged);
+    return () => window.removeEventListener("dispatchCreated", onDispatchChanged);
+  }, [open, load]);
+
   const loadMore = async () => {
     if (!hasMore || loadingMore) return;
     const seq = loadGen.current;

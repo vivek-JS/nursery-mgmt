@@ -73,6 +73,7 @@ export default function DispatchPlantAdjustDialog({
   onQuickOrder,
 }) {
   const [loading, setLoading] = useState(false);
+  const [reloadKey, setReloadKey] = useState(0);
   const [saving, setSaving] = useState(false);
   const [rows, setRows] = useState([]);
   const [deltas, setDeltas] = useState({});
@@ -108,7 +109,14 @@ export default function DispatchPlantAdjustDialog({
     return () => {
       cancelled = true;
     };
-  }, [open, dispatchId, dispatch]);
+  }, [open, dispatchId, dispatch, reloadKey]);
+
+  useEffect(() => {
+    if (!open) return undefined;
+    const onDispatchChanged = () => setReloadKey((key) => key + 1);
+    window.addEventListener("dispatchCreated", onDispatchChanged);
+    return () => window.removeEventListener("dispatchCreated", onDispatchChanged);
+  }, [open]);
 
   const title = useMemo(() => {
     const vehicle = String(dispatch?.vehicleName || dispatch?.vehicleNumber || "Vehicle").trim();
