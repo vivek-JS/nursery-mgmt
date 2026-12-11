@@ -1475,6 +1475,10 @@ export const API = {
       "laboutward/whatsapp-stock-log/edit",
       HTTP_METHODS.POST
     ),
+    WHATSAPP_STOCK_LOG_DELETE: new APIRouter(
+      "laboutward/whatsapp-stock-log/delete",
+      HTTP_METHODS.POST
+    ),
     WHATSAPP_UNLINKED_SHED_LOADS: new APIRouter(
       "laboutward/whatsapp-unlinked-shed-loads",
       HTTP_METHODS.GET

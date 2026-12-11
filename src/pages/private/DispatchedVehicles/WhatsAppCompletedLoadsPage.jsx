@@ -145,10 +145,14 @@ export default function WhatsAppCompletedLoadsPage() {
           nextQty: next,
         })
         Toast.success(next === 0 ? "Load removed. Plants returned to stock." : "Quantity lowered. Difference returned to stock.")
+      } else if (next === 0) {
+        const inst = NetworkManager(API.PLANT_OUTWARD.WHATSAPP_STOCK_LOG_DELETE)
+        await inst.request({ id: edit.source.id })
+        Toast.success("Move reversed and removed")
       } else {
         const inst = NetworkManager(API.PLANT_OUTWARD.WHATSAPP_STOCK_LOG_EDIT)
         await inst.request({ id: edit.source.id, nextQty: next })
-        Toast.success("Stock move updated")
+        Toast.success("Quantity updated and stock adjusted")
       }
       setEdit(null)
       load()
@@ -160,13 +164,15 @@ export default function WhatsAppCompletedLoadsPage() {
   }
 
   const loadEdit = edit?.kind === "load"
-  const stockHelp = loadEdit
-    ? "Same or less than what is on the vehicle. The difference goes back into stock. 0 removes the line."
-    : edit?.kind === "mortality"
-      ? "Lowering mortality puts plants back into stock. Raising it destroys more on this sowing."
-      : edit?.kind === "excess"
-        ? "Raising excess adds plants. Lowering it takes them back off the sowing."
-        : "This vehicle move is corrected from its load row. Lowering that load returns plants to stock."
+  const stockHelp = {
+    load: "Lowering or deleting returns those plants to stock. A higher number is a new load.",
+    mortality: "A lower number puts plants back into stock. A higher number destroys more. Delete restores all of them.",
+    excess: "A higher number adds plants. A lower number, or Delete, takes them back off the sowing.",
+    old: "A higher number moves more to Old. A lower number, or Delete, moves them back onto the original sowing.",
+    gap_minus: "A higher number takes more off the vehicle into stock. A lower number, or Delete, puts them back on the vehicle.",
+    edit: "A higher number takes more off the vehicle into stock. A lower number, or Delete, puts them back on the vehicle.",
+    gap_add: "A higher number takes more from excess onto the vehicle. A lower number, or Delete, returns them to stock.",
+  }[edit?.kind] || "Delete reverses this move and puts the plants back."
 
   return (
     <Box className="p-4" sx={{ background: "#f6f7f4", minHeight: "100%" }}>
@@ -176,8 +182,8 @@ export default function WhatsAppCompletedLoadsPage() {
             WhatsApp activity
           </Typography>
           <Typography variant="body2" color="text.secondary">
-            Loads, mortality, excess, and vehicle increases or decreases from the last 14 days.
-            A decrease returns plants to stock. An increase releases them from excess.
+            Loads, mortality, excess, move-to-old, and vehicle increases or decreases from the last 14 days.
+            Edit changes the quantity. Delete reverses the move: stock, excess, the Old sowing, and the vehicle all follow.
           </Typography>
         </Box>
         <Stack direction="row" spacing={1}>
@@ -282,26 +288,19 @@ export default function WhatsAppCompletedLoadsPage() {
               onChange={(event) => setNextQty(event.target.value)}
               inputProps={{ min: 0, max: loadEdit ? edit?.qty || 0 : undefined }}
               helperText={stockHelp}
-              disabled={!loadEdit && !edit?.editable}
               fullWidth
             />
           </Stack>
         </DialogContent>
         <DialogActions sx={{ px: 3, pb: 2 }}>
-          {loadEdit && (
-            <Button color="error" disabled={saving} onClick={() => saveQty(0)}>
-              Remove load
-            </Button>
-          )}
+          <Button color="error" disabled={saving} onClick={() => saveQty(0)}>
+            {loadEdit ? "Remove load" : "Delete"}
+          </Button>
           <Box sx={{ flex: 1 }} />
           <Button disabled={saving} onClick={() => setEdit(null)}>
             Cancel
           </Button>
-          <Button
-            variant="contained"
-            disabled={saving || (!loadEdit && !edit?.editable)}
-            onClick={() => saveQty(nextQty)}
-          >
+          <Button variant="contained" disabled={saving} onClick={() => saveQty(nextQty)}>
             {saving ? "Saving" : "Save"}
           </Button>
         </DialogActions>
