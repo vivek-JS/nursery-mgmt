@@ -3,6 +3,7 @@ import { Box, Button, CircularProgress, Drawer, IconButton, TextField, ToggleBut
 import { Close, FlashOn } from "@mui/icons-material";
 import { API, NetworkManager } from "network/core";
 import DispatchForm from "../../../dashboard/DispatchedForm";
+import DispatchPlantAdjustDialog from "./DispatchPlantAdjustDialog";
 import { useDispatchVehicleDialogs } from "../../../DispatchedVehicles/useDispatchVehicleDialogs";
 import {
   LOAD_STATE_LABEL,
@@ -111,6 +112,7 @@ export default function DispatchedBoardDrawer({ open, onClose, embedded = false,
   }, [dayYmd]);
 
   const dialogs = useDispatchVehicleDialogs({ onRefresh: load });
+  const [plantDispatch, setPlantDispatch] = useState(null);
 
   useEffect(() => {
     if (!open) return;
@@ -269,6 +271,25 @@ export default function DispatchedBoardDrawer({ open, onClose, embedded = false,
                     >
                       {LOAD_STATE_LABEL[row.loadState] || "Not loaded"}
                     </Box>
+                    <Button
+                      size="small"
+                      variant="outlined"
+                      onClick={() => setPlantDispatch(dispatch)}
+                      sx={{
+                        textTransform: "none",
+                        fontWeight: 800,
+                        borderRadius: 2,
+                        fontSize: "0.72rem",
+                        minWidth: 0,
+                        px: 0.9,
+                        py: 0.2,
+                        color: "#166534",
+                        borderColor: "#86efac",
+                        "&:hover": { borderColor: "#16a34a", bgcolor: "#f0fdf4" },
+                      }}
+                    >
+                      रोपे
+                    </Button>
                     {typeof onQuickOrder === "function" ? (
                       <Button
                         size="small"
@@ -350,6 +371,13 @@ export default function DispatchedBoardDrawer({ open, onClose, embedded = false,
         {list}
       </Drawer>
       )}
+      <DispatchPlantAdjustDialog
+        open={Boolean(plantDispatch)}
+        dispatch={plantDispatch}
+        onClose={() => setPlantDispatch(null)}
+        onSaved={load}
+        onQuickOrder={onQuickOrder}
+      />
       {dialogs.isFormOpen && dialogs.selectedDispatch ? (
         <DispatchForm
           open
