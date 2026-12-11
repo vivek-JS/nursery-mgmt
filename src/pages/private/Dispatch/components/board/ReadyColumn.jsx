@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { Box, Button, Checkbox, CircularProgress, IconButton, TextField, ToggleButton, ToggleButtonGroup, Typography } from "@mui/material";
+import { Box, Button, Checkbox, CircularProgress, IconButton, TextField, ToggleButton, ToggleButtonGroup, Tooltip, Typography } from "@mui/material";
 import { Edit, Search } from "@mui/icons-material";
 import { DayChip, OrderMeta, orderRowSx } from "./boardOrderBits";
 import {
@@ -15,6 +15,7 @@ import {
   orderTaluka,
   orderVariety,
   orderVillage,
+  varietyTotals,
   canSplitBoardOrder,
 } from "./orderBoardUtils";
 
@@ -53,6 +54,20 @@ export default function ReadyColumn({ orders, loading, stagedIds, selectedIds, o
     });
     return [...counts.entries()].sort((a, b) => a[0].localeCompare(b[0]));
   }, [available]);
+
+  const varietiesByVillage = useMemo(() => {
+    const grouped = new Map();
+    available.forEach((order) => {
+      const name = orderVillage(order);
+      if (!grouped.has(name)) grouped.set(name, []);
+      grouped.get(name).push(order);
+    });
+    const totals = new Map();
+    grouped.forEach((list, name) => totals.set(name, varietyTotals(list)));
+    return totals;
+  }, [available]);
+
+  const allVarieties = useMemo(() => varietyTotals(available), [available]);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -148,13 +163,20 @@ export default function ReadyColumn({ orders, loading, stagedIds, selectedIds, o
             "&::-webkit-scrollbar-thumb": { bgcolor: "#94a3b8", borderRadius: 99 },
           }}
         >
-          <VillageChip name="All" count={available.length} active={village === "all"} onClick={() => setVillage("all")} />
+          <VillageChip
+            name="All"
+            count={available.length}
+            active={village === "all"}
+            varieties={allVarieties}
+            onClick={() => setVillage("all")}
+          />
           {villageCounts.map(([name, count]) => (
             <VillageChip
               key={name}
               name={name}
               count={count}
               active={village === name}
+              varieties={varietiesByVillage.get(name) || []}
               onClick={() => setVillage(name)}
             />
           ))}
@@ -332,11 +354,10 @@ export default function ReadyColumn({ orders, loading, stagedIds, selectedIds, o
   );
 }
 
-function VillageChip({ name, count, active, onClick }) {
-  return (
+function VillageChip({ name, count, active, varieties, onClick }) {
+  const chip = (
     <Button
       size="small"
-      title={name}
       onClick={onClick}
       sx={{
         flex: "0 0 auto",
@@ -376,5 +397,53 @@ function VillageChip({ name, count, active, onClick }) {
         {count}
       </Box>
     </Button>
+  );
+  if (!varieties?.length) return chip;
+  return (
+    <Tooltip
+      placement="bottom-start"
+      enterDelay={0}
+      enterNextDelay={0}
+      TransitionProps={{ timeout: 0 }}
+      componentsProps={{
+        tooltip: {
+          sx: {
+            bgcolor: "#0f172a",
+            maxWidth: 280,
+            px: 1.1,
+            py: 0.9,
+          },
+        },
+      }}
+      title={<VarietyHover name={name} varieties={varieties} />}
+    >
+      {chip}
+    </Tooltip>
+  );
+}
+
+function VarietyHover({ name, varieties }) {
+  const plants = varieties.reduce((sum, row) => sum + row.plants, 0);
+  const orders = varieties.reduce((sum, row) => sum + row.orders, 0);
+  return (
+    <Box>
+      <Typography sx={{ fontSize: "0.72rem", fontWeight: 800, color: "#e2e8f0", mb: 0.45 }}>{name}</Typography>
+      {varieties.map((row) => (
+        <Box key={row.name} sx={{ display: "flex", alignItems: "baseline", gap: 1, py: 0.15 }}>
+          <Typography sx={{ flex: 1, fontSize: "0.72rem", fontWeight: 700, color: "#fff" }} noWrap>
+            {row.name}
+          </Typography>
+          <Typography sx={{ fontSize: "0.72rem", fontWeight: 800, color: "#a5b4fc", whiteSpace: "nowrap" }}>
+            {row.plants.toLocaleString()}
+          </Typography>
+          <Typography sx={{ fontSize: "0.64rem", fontWeight: 700, color: "#94a3b8", whiteSpace: "nowrap" }}>
+            {row.orders} {row.orders === 1 ? "order" : "orders"}
+          </Typography>
+        </Box>
+      ))}
+      <Typography sx={{ mt: 0.45, pt: 0.4, borderTop: "1px solid #334155", fontSize: "0.66rem", fontWeight: 800, color: "#cbd5e1" }}>
+        {plants.toLocaleString()} plants · {orders} {orders === 1 ? "order" : "orders"}
+      </Typography>
+    </Box>
   );
 }

@@ -81,7 +81,7 @@ test("calling rows show variety, count, highlighted place, and Aaj without the d
   expect(onReady).toHaveBeenCalledTimes(1);
 });
 
-test("selecting a ready order moves it, and Aaj stays a word while other dates show the date", () => {
+test("selecting a ready order moves it, and Aaj stays a word while other dates show the date", async () => {
   const onToggle = jest.fn();
   const onToggleGroup = jest.fn();
   const columnProps = {
@@ -100,6 +100,13 @@ test("selecting a ready order moves it, and Aaj stays a word while other dates s
   expect(screen.getByText("Raver → Abit Khind")).toBeInTheDocument();
   expect(screen.getAllByText("05/01").length).toBeGreaterThan(0);
   expect(screen.queryByText(moment().format("DD/MM"))).not.toBeInTheDocument();
+
+  fireEvent.mouseOver(screen.getByRole("button", { name: /Abit Khind/ }));
+  const tip = await screen.findByRole("tooltip");
+  expect(tip).toHaveTextContent("Grand Naine");
+  expect(tip).toHaveTextContent((1200).toLocaleString());
+  expect(tip).toHaveTextContent("Robusta");
+  expect(tip).toHaveTextContent((800).toLocaleString());
 
   fireEvent.click(screen.getAllByRole("checkbox")[0]);
   expect(onToggle).toHaveBeenCalledWith("a1");
@@ -120,7 +127,7 @@ test("selecting a ready order moves it, and Aaj stays a word while other dates s
   expect(screen.getByText("Old farmer")).toBeInTheDocument();
 });
 
-test("the vehicle column accepts a drop anywhere and does not show a capacity limit", () => {
+test("the vehicle column accepts a drop anywhere and does not show a capacity limit", async () => {
   const onAssignIds = jest.fn();
   render(
     <VehiclesColumn
@@ -141,7 +148,11 @@ test("the vehicle column accepts a drop anywhere and does not show a capacity li
   expect(screen.queryByText(/staged/i)).not.toBeInTheDocument();
   expect(screen.queryByRole("progressbar")).not.toBeInTheDocument();
 
-  const column = screen.getByText("3. Vehicles").parentElement.parentElement;
+  const column = screen.getByText("3. Vehicles").closest("div");
   fireEvent.drop(column, { dataTransfer: { getData: () => "a1" } });
   expect(onAssignIds).toHaveBeenCalledWith(["a1"]);
+
+  fireEvent.click(screen.getByRole("button", { name: "Dispatched" }));
+  expect(screen.getByText(/Loads already sent/i)).toBeInTheDocument();
+  expect(screen.queryByText(/No plant limit/i)).not.toBeInTheDocument();
 });

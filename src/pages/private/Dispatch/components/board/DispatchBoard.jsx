@@ -1,7 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { Box, Button, IconButton, Typography } from "@mui/material";
+import { Box, IconButton, Typography } from "@mui/material";
 import { Refresh } from "@mui/icons-material";
-import DispatchForm from "../../../dashboard/DispatchedForm";
+import { API, NetworkManager } from "network/core";
+import { isApiErrorResponse } from "network/core/responseParser";
 import QuickOrderDialog from "../QuickOrderDialog";
 import EditOrderModal from "../EditOrderModal";
 import SplitOrderDialog from "../SplitOrderDialog";
@@ -12,8 +13,8 @@ import DispatchedBoardDrawer from "./DispatchedBoardDrawer";
 import useDispatchBoardData from "./useDispatchBoardData";
 import {
   dispatchMatchesVehicle,
+  buildBoardDispatchPayload,
   dispatchPlantTotal,
-  mapOrderToDispatchRow,
   orderDayLabel,
   orderFarmerName,
   orderMongoId,
@@ -57,12 +58,10 @@ export default function DispatchBoard() {
   const [fleetAssignment, setFleetAssignment] = useState(emptyFleetAssignment);
   const [ownerFleet, setOwnerFleet] = useState({ drivers: [], vehicles: [] });
   const [stagedByVehicle, setStagedByVehicle] = useState({});
-  const [dispatchTarget, setDispatchTarget] = useState(null);
+  const [dispatching, setDispatching] = useState(false);
   const [quickTarget, setQuickTarget] = useState(null);
   const [editTarget, setEditTarget] = useState(null);
   const [splitOrder, setSplitOrder] = useState(null);
-  const [dispatchedOpen, setDispatchedOpen] = useState(false);
-
   const readyById = useMemo(() => {
     const map = new Map();
     readyOrders.forEach((order) => {
@@ -207,51 +206,54 @@ export default function DispatchBoard() {
     });
   };
 
-  const openDispatchForm = () => {
+  const submitDispatch = async () => {
+    if (dispatching) return;
     if (!fleetAssignment.ownerId || !fleetAssignment.driverId || !fleetAssignment.vehicleId) {
       Toast.error("Select an owner, driver, and vehicle");
       return;
     }
     const ids = stagedOrders.map((row) => row.id);
-    if (!ids.length) {
-      Toast.error("Assign orders to this vehicle first");
+    const orders = ids.map((id) => readyById.get(id)).filter(Boolean);
+    if (!orders.length) {
+      Toast.error(ids.length ? "Those orders are no longer ready" : "Assign orders to this vehicle first");
       return;
     }
-    const selectedOrders = new Map();
-    ids.forEach((id) => {
-      const order = readyById.get(id);
-      if (!order) return;
-      const row = mapOrderToDispatchRow(order);
-      const key = String(row.details.orderid || "");
-      if (key) selectedOrders.set(key, row);
-    });
-    if (!selectedOrders.size) {
-      Toast.error("Those orders are no longer ready");
-      return;
-    }
-    setDispatchTarget({
-      vehicleId: fleetAssignment.vehicleId,
-      selectedOrders,
+    const vehicleId = fleetAssignment.vehicleId;
+    const payload = buildBoardDispatchPayload({
+      orders,
       fleet: {
         ownerId: fleetAssignment.ownerId,
         driverId: fleetAssignment.driverId,
-        vehicleId: fleetAssignment.vehicleId,
+        vehicleId,
         routeNotes: fleetAssignment.routeNotes || "",
         driverRemark: fleetAssignment.driverRemark || "",
         vehicleRemark: fleetAssignment.vehicleRemark || "",
         driverName: driverLabel,
-        vehicleName: selectedVehicle?.name || selectedVehicle?.number || "",
+        driverMobile: String(selectedDriver?.mobile ?? selectedDriver?.phoneNumber ?? "").trim(),
+        vehicleName: selectedVehicle?.name || "",
+        vehicleNumber: String(selectedVehicle?.number || selectedVehicle?.vehicleNumber || "").trim(),
       },
     });
-  };
-
-  const closeDispatchForm = async (didDispatch) => {
-    const vehicleId = dispatchTarget?.vehicleId;
-    setDispatchTarget(null);
-    if (didDispatch && vehicleId) {
-      setStagedByVehicle((prev) => ({ ...prev, [vehicleId]: [] }));
+    if (!payload.orderIds.length) {
+      Toast.error("Those orders have no plants left to dispatch");
+      return;
     }
-    await refresh();
+    setDispatching(true);
+    try {
+      const response = await NetworkManager(API.DISPATCHED.CREATE_TRAY).request(payload);
+      if (isApiErrorResponse(response) || response?.success === false) return;
+      const created = response?.data?.data || response?.data || {};
+      const transportId = created?.transportId;
+      Toast.success(transportId ? `Dispatched #${transportId}` : "Dispatched");
+      setStagedByVehicle((prev) => ({ ...prev, [vehicleId]: [] }));
+      if (typeof window !== "undefined") window.dispatchEvent(new CustomEvent("dispatchCreated"));
+      await refresh();
+    } catch (error) {
+      if (error?.code === "ERR_CANCELED" || error?.name === "CanceledError") return;
+      console.error("[DispatchBoard] create dispatch failed", error);
+    } finally {
+      setDispatching(false);
+    }
   };
 
   return (
@@ -260,14 +262,6 @@ export default function DispatchBoard() {
         <Typography sx={{ flex: 1, color: "#475569", fontSize: "0.78rem", fontWeight: 700 }}>
           Tick ready orders first, then pick a vehicle. They move onto it.
         </Typography>
-        <Button
-          size="small"
-          variant="outlined"
-          onClick={() => setDispatchedOpen(true)}
-          sx={{ textTransform: "none", fontWeight: 800, borderRadius: 2, mr: 0.5 }}
-        >
-          Dispatched
-        </Button>
         <IconButton size="small" title="Refresh" onClick={refresh}>
           <Refresh sx={{ fontSize: 18 }} />
         </IconButton>
@@ -337,7 +331,9 @@ export default function DispatchBoard() {
               [vehicleId]: (prev[vehicleId] || []).filter((id) => id !== orderId),
             }));
           }}
-          onDispatch={openDispatchForm}
+          onDispatch={submitDispatch}
+          dispatching={dispatching}
+          dispatchedPanel={<DispatchedBoardDrawer embedded open onClose={() => {}} />}
           onInstant={() => {
             if (!openDispatch) return;
             const title = selectedVehicle?.number || selectedVehicle?.name || "Vehicle";
@@ -359,17 +355,6 @@ export default function DispatchBoard() {
         />
       </Box>
 
-      {dispatchTarget && (
-        <DispatchForm
-          open
-          mode="create"
-          selectedOrders={dispatchTarget.selectedOrders}
-          initialFleet={dispatchTarget.fleet}
-          onClose={() => closeDispatchForm(false)}
-          onDispatchSuccess={() => closeDispatchForm(true)}
-        />
-      )}
-
       <EditOrderModal
         open={Boolean(editTarget)}
         order={editTarget?.order || null}
@@ -390,8 +375,6 @@ export default function DispatchBoard() {
           refresh();
         }}
       />
-      <DispatchedBoardDrawer open={dispatchedOpen} onClose={() => setDispatchedOpen(false)} />
-
       <QuickOrderDialog
         open={Boolean(quickTarget)}
         onClose={() => setQuickTarget(null)}

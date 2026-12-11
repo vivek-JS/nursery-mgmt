@@ -18,7 +18,7 @@ async function fetchDispatchPage(page) {
   return { rows, more };
 }
 
-export default function DispatchedBoardDrawer({ open, onClose }) {
+export default function DispatchedBoardDrawer({ open, onClose, embedded = false }) {
   const [rows, setRows] = useState([]);
   const [page, setPage] = useState(1);
   const [hasMore, setHasMore] = useState(false);
@@ -58,29 +58,13 @@ export default function DispatchedBoardDrawer({ open, onClose }) {
     }
   };
 
-  return (
-    <>
-      <Drawer
-        anchor="right"
-        open={open}
-        onClose={onClose}
-        PaperProps={{ sx: { width: { xs: "100%", sm: 420 }, display: "flex", flexDirection: "column" } }}
-      >
-        <Box sx={{ display: "flex", alignItems: "center", gap: 1, px: 2, py: 1.25, borderBottom: "1px solid #e2e8f0" }}>
-          <Box sx={{ flex: 1 }}>
-            <Typography sx={{ fontWeight: 800, fontSize: "1rem" }}>Dispatched</Typography>
-            <Typography sx={{ fontSize: "0.72rem", color: "#64748b" }}>All delivery dates. Edit opens the dispatch form.</Typography>
-          </Box>
-          <IconButton size="small" onClick={onClose} title="Close">
-            <Close fontSize="small" />
-          </IconButton>
-        </Box>
+  const list = (
         <Box
           onScroll={(event) => {
             const el = event.currentTarget;
             if (el.scrollHeight - el.scrollTop - el.clientHeight < 80) loadMore();
           }}
-          sx={{ flex: 1, minHeight: 0, overflow: "auto", px: 1.5, py: 1.25 }}
+          sx={{ flex: 1, minHeight: 0, overflow: "auto", px: embedded ? 1.1 : 1.5, py: 1.1 }}
         >
           {loading ? (
             <Box sx={{ display: "flex", justifyContent: "center", py: 4 }}>
@@ -127,7 +111,31 @@ export default function DispatchedBoardDrawer({ open, onClose }) {
             </Box>
           ) : null}
         </Box>
+  );
+
+  return (
+    <>
+      {embedded ? (
+        <Box sx={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column", overflow: "hidden" }}>{list}</Box>
+      ) : (
+      <Drawer
+        anchor="right"
+        open={open}
+        onClose={onClose}
+        PaperProps={{ sx: { width: { xs: "100%", sm: 420 }, display: "flex", flexDirection: "column" } }}
+      >
+        <Box sx={{ display: "flex", alignItems: "center", gap: 1, px: 2, py: 1.25, borderBottom: "1px solid #e2e8f0" }}>
+          <Box sx={{ flex: 1 }}>
+            <Typography sx={{ fontWeight: 800, fontSize: "1rem" }}>Dispatched</Typography>
+            <Typography sx={{ fontSize: "0.72rem", color: "#64748b" }}>All delivery dates. Edit opens the dispatch form.</Typography>
+          </Box>
+          <IconButton size="small" onClick={onClose} title="Close">
+            <Close fontSize="small" />
+          </IconButton>
+        </Box>
+        {list}
       </Drawer>
+      )}
       {dialogs.isFormOpen && dialogs.selectedDispatch ? (
         <DispatchForm
           open

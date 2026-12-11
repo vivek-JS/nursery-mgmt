@@ -1,5 +1,5 @@
 import moment from "moment";
-import { orderDayBucket, orderDayLabel, orderDeliveryDayLabel } from "./orderBoardUtils";
+import { buildBoardDispatchPayload, orderDayBucket, orderDayLabel, orderDeliveryDayLabel, varietyTotals } from "./orderBoardUtils";
 
 test("today is Aaj only", () => {
   const order = { deliveryDate: moment().format("YYYY-MM-DD") };
@@ -27,6 +27,45 @@ test("dispatch day wins over the delivery date", () => {
   };
   expect(orderDayLabel(order)).toBe("Udya");
   expect(orderDeliveryDayLabel(order)).toBe(moment().add(10, "days").format("DD/MM"));
+});
+
+test("variety totals group plants and order counts", () => {
+  const rows = varietyTotals([
+    { numberOfPlants: 500, plantSubtype: { name: "Robusta" } },
+    { numberOfPlants: 1200, plantSubtype: { name: "Grand Naine" } },
+    { numberOfPlants: 300, plantSubtype: { name: "Grand Naine" } },
+  ]);
+  expect(rows).toEqual([
+    { name: "Grand Naine", plants: 1500, orders: 2 },
+    { name: "Robusta", plants: 500, orders: 1 },
+  ]);
+});
+
+test("board dispatch sends the assigned vehicle and the remaining quantity", () => {
+  const payload = buildBoardDispatchPayload({
+    orders: [{ _id: "abc", numberOfPlants: 1000, remainingPlants: 800 }],
+    fleet: {
+      ownerId: "o",
+      driverId: "d",
+      vehicleId: "v",
+      driverName: "Ramesh (99999)",
+      driverMobile: "99999",
+      vehicleName: "Tata",
+      vehicleNumber: "MH 19",
+      routeNotes: "east",
+    },
+  });
+  expect(payload.vehicleId).toBe("v");
+  expect(payload.vehicleNumber).toBe("MH 19");
+  expect(payload.orderIds).toEqual(["abc"]);
+  expect(payload.orderDispatchDetails[0]).toMatchObject({
+    orderId: "abc",
+    dispatchQuantity: 800,
+    remainingAfterDispatch: 0,
+    isPartialDispatch: false,
+    driverName: "Ramesh (99999)",
+  });
+  expect(payload.plantsDetails).toBeUndefined();
 });
 
 test("a saved target date of today stays Aaj", () => {

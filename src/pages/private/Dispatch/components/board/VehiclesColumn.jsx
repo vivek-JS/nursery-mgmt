@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from "react";
-import { Box, Button, Typography } from "@mui/material";
+import { Box, Button, ToggleButton, ToggleButtonGroup, Typography } from "@mui/material";
 import { Close, FlashOn } from "@mui/icons-material";
 import FleetAssignmentPanel from "components/fleet/FleetAssignmentPanel";
 import { DayChip, OrderMeta } from "./boardOrderBits";
@@ -17,8 +17,11 @@ export default function VehiclesColumn({
   onDispatch,
   onQuickOrder,
   onInstant,
+  dispatching = false,
+  dispatchedPanel = null,
 }) {
   const [over, setOver] = useState(false);
+  const [tab, setTab] = useState("new");
   const vehicleId = assignment?.vehicleId || "";
   const readyToDispatch = Boolean(assignment?.ownerId && assignment?.driverId && vehicleId);
 
@@ -37,6 +40,7 @@ export default function VehiclesColumn({
     event.preventDefault();
     setOver(false);
     const id = event.dataTransfer.getData("text/plain");
+    setTab("new");
     if (id) onAssignIds([id]);
   };
 
@@ -67,30 +71,55 @@ export default function VehiclesColumn({
       }}
     >
       <Box sx={{ px: 1.15, pt: 1, pb: 0.4, flexShrink: 0 }}>
-        <Typography sx={{ fontWeight: 800, fontSize: "0.92rem", color: "#0f172a" }}>3. Vehicles</Typography>
-        <Box sx={{ display: "flex", alignItems: "center", gap: 0.6 }}>
-          <Typography sx={{ flex: 1, fontSize: "0.68rem", fontWeight: 700, color: over ? "#2563eb" : "#94a3b8" }}>
-            {over
-              ? vehicleId
-                ? "Release to add to this vehicle"
-                : "Release to select. The vehicle can wait."
-              : vehicleId
-                ? "Drop anywhere in this column"
-                : "Select orders first. The vehicle can be chosen later."}
-          </Typography>
-          <Button
+        <Box sx={{ display: "flex", alignItems: "center", gap: 0.75 }}>
+          <Typography sx={{ fontWeight: 800, fontSize: "0.92rem", color: "#0f172a", flex: 1 }}>3. Vehicles</Typography>
+          <ToggleButtonGroup
+            exclusive
             size="small"
-            variant="outlined"
-            startIcon={<FlashOn sx={{ fontSize: 14 }} />}
-            disabled={!openDispatch}
-            title={openDispatch ? "Add an instant order on this dispatch" : "Dispatch a load, then add an instant order"}
-            onClick={onInstant}
-            sx={{ textTransform: "none", fontWeight: 800, borderRadius: 2, fontSize: "0.68rem", px: 0.8, py: 0.1 }}
+            value={tab}
+            onChange={(_, value) => {
+              if (value) setTab(value);
+            }}
+            sx={{ "& .MuiToggleButton-root": { textTransform: "none", fontWeight: 800, fontSize: "0.72rem", px: 1, py: 0.15 } }}
           >
-            Instant
-          </Button>
+            <ToggleButton value="new">New</ToggleButton>
+            <ToggleButton value="dispatched">Dispatched</ToggleButton>
+          </ToggleButtonGroup>
         </Box>
+        {tab === "new" ? (
+          <Box sx={{ display: "flex", alignItems: "center", gap: 0.6 }}>
+            <Typography sx={{ flex: 1, fontSize: "0.68rem", fontWeight: 700, color: over ? "#2563eb" : "#94a3b8" }}>
+              {over
+                ? vehicleId
+                  ? "Release to add to this vehicle"
+                  : "Release to select. The vehicle can wait."
+                : vehicleId
+                  ? "Drop anywhere in this column"
+                  : "Select orders first. The vehicle can be chosen later."}
+            </Typography>
+            <Button
+              size="small"
+              variant="outlined"
+              startIcon={<FlashOn sx={{ fontSize: 14 }} />}
+              disabled={!openDispatch}
+              title={openDispatch ? "Add an instant order on this dispatch" : "Dispatch a load, then add an instant order"}
+              onClick={onInstant}
+              sx={{ textTransform: "none", fontWeight: 800, borderRadius: 2, fontSize: "0.68rem", px: 0.8, py: 0.1 }}
+            >
+              Instant
+            </Button>
+          </Box>
+        ) : (
+          <Typography sx={{ fontSize: "0.68rem", fontWeight: 700, color: "#94a3b8" }}>
+            Loads already sent. Edit still opens the form.
+          </Typography>
+        )}
       </Box>
+      {tab === "dispatched" ? (
+        <Box sx={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column", overflow: "hidden" }}>
+          {dispatchedPanel}
+        </Box>
+      ) : (
       <Box sx={{ flex: 1, minHeight: 0, overflow: "auto", px: 1.1, pb: 1.1 }}>
         <FleetAssignmentPanel
           compact
@@ -125,7 +154,7 @@ export default function VehiclesColumn({
               <Button
                 size="small"
                 variant="contained"
-                disabled={!readyToDispatch || !stagedOrders.length}
+                disabled={!readyToDispatch || !stagedOrders.length || dispatching}
                 onClick={onDispatch}
                 sx={{
                   textTransform: "none",
@@ -137,7 +166,7 @@ export default function VehiclesColumn({
                   "&:hover": { bgcolor: "#4338ca", boxShadow: "none" },
                 }}
               >
-                Dispatch
+                {dispatching ? "Dispatching…" : "Dispatch"}
               </Button>
             </Box>
 
@@ -197,6 +226,7 @@ export default function VehiclesColumn({
           </Box>
         )}
       </Box>
+      )}
     </Box>
   );
 }

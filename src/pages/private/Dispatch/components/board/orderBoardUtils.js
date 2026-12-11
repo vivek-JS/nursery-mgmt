@@ -69,6 +69,70 @@ export function orderPlantCount(order) {
   return Number.isFinite(n) ? n : 0;
 }
 
+/** Plants still to send. Falls back to the order size when remaining is not set. */
+export function orderDispatchQuantity(order) {
+  const remaining = Number(order?.remainingPlants);
+  if (Number.isFinite(remaining) && remaining > 0) return remaining;
+  return orderPlantCount(order);
+}
+
+/** Variety name → plant and order totals, largest plant count first. */
+export function varietyTotals(orders) {
+  const map = new Map();
+  (orders || []).forEach((order) => {
+    const name = orderVariety(order) || "Variety";
+    const row = map.get(name) || { name, plants: 0, orders: 0 };
+    row.plants += orderPlantCount(order);
+    row.orders += 1;
+    map.set(name, row);
+  });
+  return [...map.values()].sort((a, b) => b.plants - a.plants || a.name.localeCompare(b.name));
+}
+
+/**
+ * Create-dispatch body for a load whose vehicle is already chosen on the board.
+ * Crates and plant rows are rebuilt on the server from these orders.
+ */
+export function buildBoardDispatchPayload({ orders, fleet }) {
+  const driverName = String(fleet?.driverName || "").trim();
+  const driverMobile = String(fleet?.driverMobile || "").trim();
+  const vehicleName = String(fleet?.vehicleName || "").trim();
+  const orderIds = [];
+  const orderDispatchDetails = [];
+  (orders || []).forEach((order) => {
+    const orderId = orderMongoId(order);
+    const dispatchQuantity = orderDispatchQuantity(order);
+    if (!orderId || dispatchQuantity <= 0) return;
+    const remaining = Number(order?.remainingPlants);
+    const base = Number.isFinite(remaining) && remaining > 0 ? remaining : dispatchQuantity;
+    orderIds.push(orderId);
+    orderDispatchDetails.push({
+      orderId,
+      dispatchQuantity,
+      remainingAfterDispatch: Math.max(0, base - dispatchQuantity),
+      isPartialDispatch: dispatchQuantity < base,
+      driverName,
+      driverMobile,
+      vehicleName,
+    });
+  });
+  return {
+    name: "",
+    driverName,
+    driverMobile,
+    vehicleName,
+    vehicleNumber: String(fleet?.vehicleNumber || "").trim(),
+    vehicleId: fleet?.vehicleId || null,
+    driverId: fleet?.driverId || null,
+    ownerId: fleet?.ownerId || null,
+    routeNotes: fleet?.routeNotes || "",
+    driverRemark: fleet?.driverRemark || "",
+    vehicleRemark: fleet?.vehicleRemark || "",
+    orderIds,
+    orderDispatchDetails,
+  };
+}
+
 export function orderDeliveryMoment(order) {
   return parseOrderDate(order?.deliveryDate || order?.orderBookingDate);
 }
