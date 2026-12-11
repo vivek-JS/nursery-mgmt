@@ -169,6 +169,7 @@ export default function DispatchPlantAdjustDialog({
     const orderDispatchDetails = planned.map((row) => ({
       orderId: row.orderId,
       dispatchQuantity: row.next,
+      orderTotal: row.next,
       driverName: row.driverName,
       driverMobile: row.driverMobile,
       vehicleName: row.vehicleName,
