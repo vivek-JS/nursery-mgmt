@@ -278,25 +278,6 @@ export default function DispatchedBoardDrawer({ open, onClose, embedded = false,
                     >
                       {LOAD_STATE_LABEL[row.loadState] || "Not loaded"}
                     </Box>
-                    <Button
-                      size="small"
-                      variant="outlined"
-                      onClick={() => setPlantDispatch(dispatch)}
-                      sx={{
-                        textTransform: "none",
-                        fontWeight: 800,
-                        borderRadius: 2,
-                        fontSize: "0.72rem",
-                        minWidth: 0,
-                        px: 0.9,
-                        py: 0.2,
-                        color: "#166534",
-                        borderColor: "#86efac",
-                        "&:hover": { borderColor: "#16a34a", bgcolor: "#f0fdf4" },
-                      }}
-                    >
-                      रोपे
-                    </Button>
                     {typeof onQuickOrder === "function" ? (
                       <Button
                         size="small"
@@ -322,7 +303,7 @@ export default function DispatchedBoardDrawer({ open, onClose, embedded = false,
                     <Button
                       size="small"
                       variant="contained"
-                      onClick={() => dialogs.openForm(dispatch)}
+                      onClick={() => setPlantDispatch(dispatch)}
                       sx={{
                         textTransform: "none",
                         fontWeight: 800,

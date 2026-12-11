@@ -24,8 +24,20 @@ function idOf(value) {
   return String(value);
 }
 
-function orderTotal(order) {
-  return Math.max(0, Number(order?.numberOfPlants || 0) + Number(order?.additionalPlants || 0));
+function orderTotalOf(order) {
+  const booked = Number(order?.numberOfPlants ?? order?.quantity ?? 0);
+  const extra = Number(order?.additionalPlants || 0);
+  return Math.max(0, (Number.isFinite(booked) ? booked : 0) + (Number.isFinite(extra) ? extra : 0));
+}
+
+function orderNumberOf(order) {
+  const raw = order?.order ?? order?.orderId;
+  if (raw == null || typeof raw === "object") return "";
+  return String(raw);
+}
+
+function farmerOf(order) {
+  return order?.farmer?.name || order?.farmerName || order?.details?.farmer?.name || "Order";
 }
 
 function plantLabel(order) {
@@ -49,12 +61,15 @@ function buildRows(doc) {
       const orderId = idOf(row?.orderId);
       if (!orderId) return null;
       const order = orderById.get(orderId) || {};
+      const plantFromList = [order?.plantDetails?.name, order?.plantDetails?.subtypeName || order?.plantSubtype?.name]
+        .filter(Boolean)
+        .join(" → ");
       return {
         orderId,
-        orderNo: order.orderId || "",
-        farmerName: order.farmer?.name || "Order",
-        plant: plantLabel(order),
-        totalQty: orderTotal(order),
+        orderNo: orderNumberOf(order),
+        farmerName: farmerOf(order),
+        plant: order?.plantName?.name ? plantLabel(order) : plantFromList || "Plant",
+        totalQty: orderTotalOf(order),
         dispatchQty: Math.max(0, Number(row.dispatchQuantity) || 0),
         shedLoaded: Math.max(0, Number(row.shedLoadedQuantity) || 0),
         driverName: row.driverName || doc.driverName || "",
@@ -117,6 +132,9 @@ export default function DispatchPlantAdjustDialog({
     window.addEventListener("dispatchCreated", onDispatchChanged);
     return () => window.removeEventListener("dispatchCreated", onDispatchChanged);
   }, [open]);
+
+  const orderTotalSum = rows.reduce((sum, row) => sum + row.totalQty, 0);
+  const vehicleQtySum = rows.reduce((sum, row) => sum + row.dispatchQty + (deltas[row.orderId] || 0), 0);
 
   const title = useMemo(() => {
     const vehicle = String(dispatch?.vehicleName || dispatch?.vehicleNumber || "Vehicle").trim();
@@ -187,6 +205,11 @@ export default function DispatchPlantAdjustDialog({
           <Typography sx={{ fontSize: "0.78rem", color: "#64748b" }} noWrap>
             {title}
           </Typography>
+          {rows.length > 0 ? (
+            <Typography sx={{ fontSize: "0.75rem", fontWeight: 800, color: "#166534", mt: 0.25 }}>
+              {rows.length} {rows.length === 1 ? "order" : "orders"} · order total {orderTotalSum.toLocaleString()} · on vehicle {vehicleQtySum.toLocaleString()}
+            </Typography>
+          ) : null}
         </Box>
         {typeof onQuickOrder === "function" ? (
           <Button
@@ -229,8 +252,11 @@ export default function DispatchPlantAdjustDialog({
                     <Typography sx={{ fontSize: "0.75rem", color: "#475569" }} noWrap>
                       {row.plant}
                     </Typography>
-                    <Typography sx={{ fontSize: "0.75rem", color: "#0f766e", fontWeight: 700, mt: 0.35 }}>
-                      Dispatch {row.dispatchQty.toLocaleString()}
+                    <Typography sx={{ fontSize: "0.78rem", fontWeight: 800, color: "#9a3412", mt: 0.45 }}>
+                      Order total: {row.totalQty.toLocaleString()}
+                    </Typography>
+                    <Typography sx={{ fontSize: "0.75rem", color: "#0f766e", fontWeight: 700 }}>
+                      On this vehicle: {row.dispatchQty.toLocaleString()}
                       {delta !== 0 ? ` → ${nextQty.toLocaleString()}` : ""}
                       {row.shedLoaded > 0 ? ` · loaded ${row.shedLoaded.toLocaleString()}` : ""}
                     </Typography>
@@ -267,7 +293,7 @@ export default function DispatchPlantAdjustDialog({
                     </ToggleButtonGroup>
                     {mode === "sub" ? (
                       <Typography sx={{ fontSize: "0.8rem", fontWeight: 800, color: "#9a3412" }}>
-                        ऑर्डर एकूण: {row.totalQty.toLocaleString()} रोपे
+                        कमी करताना ऑर्डर एकूण {row.totalQty.toLocaleString()} रोपे
                       </Typography>
                     ) : null}
                     <Box sx={{ display: "flex", gap: 0.8, alignItems: "center" }}>
