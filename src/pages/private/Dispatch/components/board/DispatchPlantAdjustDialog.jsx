@@ -8,6 +8,12 @@ import {
   DialogContent,
   DialogTitle,
   IconButton,
+  Table,
+  TableBody,
+  TableCell,
+  TableContainer,
+  TableHead,
+  TableRow,
   TextField,
   Typography,
 } from "@mui/material";
@@ -189,7 +195,7 @@ export default function DispatchPlantAdjustDialog({
   };
 
   return (
-    <Dialog open={open} onClose={saving ? undefined : onClose} fullWidth maxWidth="sm">
+    <Dialog open={open} onClose={saving ? undefined : onClose} fullWidth maxWidth="md">
       <DialogTitle sx={{ display: "flex", alignItems: "flex-start", gap: 1, pr: 1 }}>
         <Box sx={{ flex: 1, minWidth: 0 }}>
           <Typography sx={{ fontWeight: 800, fontSize: "1.05rem" }}>रोपे वाढवा / कमी करा</Typography>
@@ -225,63 +231,79 @@ export default function DispatchPlantAdjustDialog({
         ) : rows.length === 0 ? (
           <Typography sx={{ fontSize: "0.85rem", color: "#64748b", py: 2 }}>No orders on this vehicle.</Typography>
         ) : (
-          rows.map((row) => {
-            const raw = drafts[row.orderId] ?? "";
-            const change = typedChange(row);
-            const result = change == null ? null : row.totalQty + change;
-            return (
-              <Box
-                key={row.orderId}
-                sx={{ bgcolor: "#fff", border: "1px solid #e2e8f0", borderRadius: 2, p: 1.1 }}
-              >
-                <Typography sx={{ fontWeight: 800, fontSize: "0.88rem" }} noWrap>
-                  {row.farmerName}
-                  {row.orderNo ? ` · #${row.orderNo}` : ""}
-                </Typography>
-                <Typography sx={{ fontSize: "0.75rem", color: "#475569" }} noWrap>
-                  {row.plant}
-                </Typography>
-                <Typography sx={{ fontSize: "0.78rem", fontWeight: 800, color: "#9a3412", mt: 0.45 }}>
-                  Order total: {row.totalQty.toLocaleString()}
-                </Typography>
-                {row.shedLoaded > 0 ? (
-                  <Typography sx={{ fontSize: "0.75rem", color: "#0f766e", fontWeight: 700 }}>
-                    Loaded: {row.shedLoaded.toLocaleString()}
-                  </Typography>
-                ) : null}
-                <Box sx={{ display: "flex", alignItems: "center", gap: 1, mt: 0.8 }}>
-                  <TextField
-                    size="small"
-                    value={raw}
-                    placeholder="किती रोपे"
-                    inputMode="numeric"
-                    autoFocus={rows.length === 1}
-                    onChange={(event) => {
-                      let text = event.target.value.replace(/[^\d+-]/g, "");
-                      const negative = text.includes("-");
-                      text = text.replace(/[+-]/g, "");
-                      setDrafts((prev) => ({ ...prev, [row.orderId]: negative ? `-${text}` : text }));
-                    }}
-                    sx={{ width: 140 }}
-                  />
-                  {change != null && change !== 0 && result != null ? (
-                    <Box sx={{ minWidth: 0 }}>
-                      <Typography sx={{ fontWeight: 800, fontSize: "0.85rem", color: change > 0 && result >= row.shedLoaded ? "#166534" : "#9a3412" }}>
-                        {row.totalQty.toLocaleString()} {change > 0 ? "+" : "−"} {Math.abs(change).toLocaleString()} = {result.toLocaleString()}
-                      </Typography>
-                      <Typography sx={{ fontSize: "0.75rem", fontWeight: 800, color: change > 0 && result >= row.shedLoaded ? "#166534" : "#9a3412" }}>
-                        {change < 0 || result < row.shedLoaded
-                          ? result < row.shedLoaded
-                            ? `कमी · ${(row.shedLoaded - result).toLocaleString()} below loaded ${row.shedLoaded.toLocaleString()}`
-                            : `कमी · ${(result - row.shedLoaded).toLocaleString()} remaining after loaded ${row.shedLoaded.toLocaleString()}`
-                          : `वाढवणे · ${(result - row.shedLoaded).toLocaleString()} remaining after loaded ${row.shedLoaded.toLocaleString()}`}
-                      </Typography>
-                    </Box>
-                  ) : null}
-                </Box>
-              </Box>
-            );
-          })
+          <TableContainer sx={{ bgcolor: "#fff", border: "1px solid #e2e8f0", borderRadius: 2 }}>
+            <Table size="small">
+              <TableHead>
+                <TableRow sx={{ bgcolor: "#f1f5f9" }}>
+                  {["Order", "Plant", "Order total", "Loaded", "किती", "New", ""].map((label) => (
+                    <TableCell
+                      key={label || "status"}
+                      align={["Order total", "Loaded", "New"].includes(label) ? "right" : "left"}
+                      sx={{ fontWeight: 800, fontSize: "0.72rem", color: "#475569", whiteSpace: "nowrap", py: 1 }}
+                    >
+                      {label}
+                    </TableCell>
+                  ))}
+                </TableRow>
+              </TableHead>
+              <TableBody>
+                {rows.map((row) => {
+                  const raw = drafts[row.orderId] ?? "";
+                  const change = typedChange(row);
+                  const result = change == null ? null : row.totalQty + change;
+                  const reducing = change != null && (change < 0 || (result != null && result < row.shedLoaded));
+                  const gap = result == null ? 0 : result - row.shedLoaded;
+                  const status =
+                    change == null || change === 0 || result == null
+                      ? ""
+                      : result < row.shedLoaded
+                        ? `कमी ${Math.abs(gap).toLocaleString()}`
+                        : result > row.shedLoaded
+                          ? `${reducing ? "कमी" : "वाढवणे"} ${gap.toLocaleString()}`
+                          : reducing
+                            ? "कमी"
+                            : "loaded";
+                  return (
+                    <TableRow key={row.orderId}>
+                      <TableCell sx={{ fontWeight: 800, fontSize: "0.82rem", maxWidth: 180 }}>
+                        {row.farmerName}
+                        {row.orderNo ? ` · #${row.orderNo}` : ""}
+                      </TableCell>
+                      <TableCell sx={{ fontSize: "0.78rem", color: "#475569" }}>{row.plant}</TableCell>
+                      <TableCell align="right" sx={{ fontWeight: 800, color: "#9a3412" }}>
+                        {row.totalQty.toLocaleString()}
+                      </TableCell>
+                      <TableCell align="right" sx={{ fontWeight: 700, color: "#0f766e" }}>
+                        {row.shedLoaded.toLocaleString()}
+                      </TableCell>
+                      <TableCell sx={{ py: 0.6 }}>
+                        <TextField
+                          size="small"
+                          value={raw}
+                          placeholder="+ / −"
+                          inputMode="numeric"
+                          autoFocus={rows.length === 1}
+                          onChange={(event) => {
+                            let text = event.target.value.replace(/[^\d+-]/g, "");
+                            const negative = text.includes("-");
+                            text = text.replace(/[+-]/g, "");
+                            setDrafts((prev) => ({ ...prev, [row.orderId]: negative ? `-${text}` : text }));
+                          }}
+                          sx={{ width: 88, "& input": { fontWeight: 800, py: 0.6 } }}
+                        />
+                      </TableCell>
+                      <TableCell align="right" sx={{ fontWeight: 800, fontSize: "0.9rem" }}>
+                        {result == null || change === 0 ? "—" : result.toLocaleString()}
+                      </TableCell>
+                      <TableCell sx={{ fontWeight: 800, fontSize: "0.75rem", color: reducing ? "#9a3412" : "#166534", whiteSpace: "nowrap" }}>
+                        {status}
+                      </TableCell>
+                    </TableRow>
+                  );
+                })}
+              </TableBody>
+            </Table>
+          </TableContainer>
         )}
       </DialogContent>
       <DialogActions sx={{ px: 2, py: 1.25 }}>
