@@ -1056,12 +1056,6 @@ const DispatchForm = ({
           isEditMode: true,
           savedDispatchQty: savedDispatchQtyRef.current.get(orderId) ?? 0,
         })
-        const minLoaded = orderShedLoadedMap.get(orderId) ?? 0
-        if (dispatchQty < minLoaded) {
-          throw new Error(
-            `Dispatch quantity (${dispatchQty}) is below ${minLoaded} plants already loaded from shed for order #${order.order}`
-          )
-        }
         if (dispatchQty > maxAllowed) {
           throw new Error(
             `Dispatch quantity (${dispatchQty}) exceeds allowed quantity (${maxAllowed}) for order #${order.order}`
@@ -2362,8 +2356,9 @@ const DispatchForm = ({
               savedDispatchQtyRef.current
             )
             const isPartialDispatch = dispatchQty < remainingQty
-            const minDispatchQty =
+            const shedLoadedQty =
               isViewMode && isEditing ? orderShedLoadedMap.get(rk) ?? 0 : 0
+            const minDispatchQty = isViewMode && isEditing ? 1 : 0
             const maxDispatchQty = getMaxDispatchQty(remainingQty, dispatchExtraQty, {
               isEditMode: isViewMode && isEditing,
               savedDispatchQty: savedDispatchQtyRef.current.get(rk) ?? 0,
@@ -2622,9 +2617,9 @@ const DispatchForm = ({
                             Up to +{dispatchExtraQty.toLocaleString("en-IN")} extra plants per order (slot may go negative).
                           </p>
                         )}
-                        {minDispatchQty > 0 && (
+                        {shedLoadedQty > 0 && (
                           <p className="text-xs text-amber-700 mt-1">
-                            Min {minDispatchQty.toLocaleString("en-IN")} — already loaded from shed
+                            Loaded from shed: {shedLoadedQty.toLocaleString("en-IN")}. A lower quantity is allowed.
                           </p>
                         )}
                         <p className="text-xs text-teal-800 mt-1 font-medium">

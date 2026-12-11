@@ -143,11 +143,6 @@ export default function DispatchPlantAdjustDialog({
 
   const save = async () => {
     const planned = rows.map((row) => ({ ...row, next: typedQty(row) }));
-    const belowLoaded = planned.find((row) => row.next < row.shedLoaded);
-    if (belowLoaded) {
-      Toast.error(`Cannot go below ${belowLoaded.shedLoaded} plants already loaded`);
-      return;
-    }
     const empty = planned.find((row) => row.next < 1);
     if (empty) {
       Toast.error("Dispatch quantity must stay at least 1");
