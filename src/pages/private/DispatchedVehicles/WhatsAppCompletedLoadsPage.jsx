@@ -39,6 +39,7 @@ function fmtWhen(value) {
 
 export default function WhatsAppCompletedLoadsPage() {
   const [rows, setRows] = useState([])
+  const [logs, setLogs] = useState([])
   const [loading, setLoading] = useState(true)
   const [source, setSource] = useState("whatsapp")
   const [edit, setEdit] = useState(null)
@@ -52,6 +53,7 @@ export default function WhatsAppCompletedLoadsPage() {
       const res = await inst.request({}, { source, days: 14 })
       const data = res?.data?.data || res?.data || {}
       setRows(Array.isArray(data.rows) ? data.rows : [])
+      setLogs(Array.isArray(data.logs) ? data.logs : [])
     } catch (err) {
       Toast.error(err?.message || "Could not load WhatsApp entries")
       setRows([])
@@ -185,6 +187,47 @@ export default function WhatsAppCompletedLoadsPage() {
         )}
       </Paper>
 
+      <Typography variant="h6" fontWeight={700} className="mt-4 mb-1">
+        Stock log
+      </Typography>
+      <Typography variant="body2" color="text.secondary" className="mb-2">
+        A vehicle decrease puts that many plants back into stock. A vehicle increase takes them off excess and releases that excess.
+      </Typography>
+      <Paper sx={{ borderRadius: 2, overflow: "hidden", mb: 2 }}>
+        <Table size="small">
+          <TableHead>
+            <TableRow>
+              <TableCell>When</TableCell>
+              <TableCell>What</TableCell>
+              <TableCell>Where</TableCell>
+              <TableCell align="right">Qty</TableCell>
+              <TableCell align="right">Stock</TableCell>
+              <TableCell align="right">Excess</TableCell>
+            </TableRow>
+          </TableHead>
+          <TableBody>
+            {logs.length === 0 ? (
+              <TableRow>
+                <TableCell colSpan={6}>No stock moves in this period.</TableCell>
+              </TableRow>
+            ) : (
+              logs.map((row) => (
+                <TableRow key={row.id}>
+                  <TableCell>{fmtWhen(row.at)}</TableCell>
+                  <TableCell>{row.action}</TableCell>
+                  <TableCell>
+                    {[row.transportId ? `TID ${row.transportId}` : "", row.label].filter(Boolean).join(" · ") || "—"}
+                  </TableCell>
+                  <TableCell align="right">{fmtQty(row.qty)}</TableCell>
+                  <TableCell align="right">{row.stockChange ? fmtQty(row.stockChange) : "—"}</TableCell>
+                  <TableCell align="right">{row.excessChange ? fmtQty(row.excessChange) : "—"}</TableCell>
+                </TableRow>
+              ))
+            )}
+          </TableBody>
+        </Table>
+      </Paper>
+
       <Dialog open={Boolean(edit)} onClose={() => !saving && setEdit(null)} fullWidth maxWidth="xs">
         <DialogTitle sx={{ fontWeight: 700 }}>
           TID {edit?.transportId || "—"}
@@ -212,7 +255,7 @@ export default function WhatsAppCompletedLoadsPage() {
               value={nextQty}
               onChange={(event) => setNextQty(event.target.value)}
               inputProps={{ min: 0, max: edit?.plants || 0 }}
-              helperText="Same or less than what is on the vehicle. 0 removes the line and returns the plants."
+              helperText="Same or less than what is on the vehicle. The difference goes back into stock. 0 removes the line."
               fullWidth
             />
           </Stack>
