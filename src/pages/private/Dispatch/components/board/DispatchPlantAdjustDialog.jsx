@@ -220,8 +220,6 @@ export default function DispatchPlantAdjustDialog({
         ) : (
           rows.map((row) => {
             const raw = drafts[row.orderId] ?? "";
-            const nextQty = typedQty(row);
-            const diff = raw === "" ? 0 : nextQty - row.dispatchQty;
             return (
               <Box
                 key={row.orderId}
@@ -237,30 +235,23 @@ export default function DispatchPlantAdjustDialog({
                 <Typography sx={{ fontSize: "0.78rem", fontWeight: 800, color: "#9a3412", mt: 0.45 }}>
                   Order total: {row.totalQty.toLocaleString()}
                 </Typography>
-                <Typography sx={{ fontSize: "0.75rem", color: "#0f766e", fontWeight: 700 }}>
-                  On this vehicle: {row.dispatchQty.toLocaleString()}
-                  {row.shedLoaded > 0 ? ` · loaded ${row.shedLoaded.toLocaleString()}` : ""}
-                </Typography>
-                <Box sx={{ display: "flex", alignItems: "center", gap: 1, mt: 0.8 }}>
-                  <TextField
-                    size="small"
-                    value={raw}
-                    placeholder="किती रोपे"
-                    inputMode="numeric"
-                    autoFocus={rows.length === 1}
-                    onChange={(event) => {
-                      const digits = event.target.value.replace(/\D/g, "");
-                      setDrafts((prev) => ({ ...prev, [row.orderId]: digits }));
-                    }}
-                    sx={{ width: 140 }}
-                  />
-                  {raw !== "" && diff !== 0 ? (
-                    <Typography sx={{ fontWeight: 800, fontSize: "0.85rem", color: diff < 0 ? "#9a3412" : "#166534" }}>
-                      {diff < 0 ? `−${Math.abs(diff).toLocaleString()}` : `+${diff.toLocaleString()}`}
-                      {diff < 0 ? ` · order total ${row.totalQty.toLocaleString()}` : ""}
-                    </Typography>
-                  ) : null}
-                </Box>
+                {row.shedLoaded > 0 ? (
+                  <Typography sx={{ fontSize: "0.75rem", color: "#0f766e", fontWeight: 700 }}>
+                    Loaded: {row.shedLoaded.toLocaleString()}
+                  </Typography>
+                ) : null}
+                <TextField
+                  size="small"
+                  value={raw}
+                  placeholder="किती रोपे"
+                  inputMode="numeric"
+                  autoFocus={rows.length === 1}
+                  onChange={(event) => {
+                    const digits = event.target.value.replace(/\D/g, "");
+                    setDrafts((prev) => ({ ...prev, [row.orderId]: digits }));
+                  }}
+                  sx={{ width: 140, mt: 0.8 }}
+                />
               </Box>
             );
           })
