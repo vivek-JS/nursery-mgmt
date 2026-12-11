@@ -332,6 +332,7 @@ export default function DispatchedBoardDrawer({ open, onClose, embedded = false 
         <DispatchForm
           open
           mode="view"
+          startInEdit
           dispatchData={dialogs.selectedDispatch}
           selectedOrders={dialogs.selectedOrders}
           onClose={() => {

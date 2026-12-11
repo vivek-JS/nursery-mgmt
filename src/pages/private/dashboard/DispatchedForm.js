@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useMemo } from "react"
+import React, { useState, useEffect, useLayoutEffect, useRef, useMemo } from "react"
 import {
   Dialog,
   DialogTitle,
@@ -427,6 +427,7 @@ const DispatchForm = ({
   dispatchData = null,
   readyDispatchGroupId = null,
   initialFleet = null,
+  startInEdit = false,
 }) => {
   const theme = useTheme()
   const isMobile = useMediaQuery(theme.breakpoints.down("sm"))
@@ -473,6 +474,11 @@ const DispatchForm = ({
   // Track dispatch quantities per order (orderId -> quantity to dispatch)
   const [orderQuantities, setOrderQuantities] = useState(new Map())
   const [orderShedLoadedMap, setOrderShedLoadedMap] = useState(new Map())
+  /** Raw digits while a quantity box is focused, so min/max do not rewrite each keystroke. */
+  const [qtyDrafts, setQtyDrafts] = useState({})
+  const qtyDraftsRef = useRef({})
+  const qtyTouchedRef = useRef(false)
+  const startInEditBootRef = useRef("")
   const orderQuantitiesRef = useRef(new Map())
   const initialViewSnapshotRef = useRef(null)
   /** Avoid re-init create form when parent passes a new Map ref for the same orders. */
@@ -524,7 +530,7 @@ const DispatchForm = ({
   } = useDispatchOrderGifts({ open, orderKeys: dispatchOrderKeys })
 
   const applyDispatchDataToForm = (dispatchDoc) => {
-    if (!dispatchDoc) return
+    if (!dispatchDoc || qtyTouchedRef.current) return
     const plantSource = dispatchDoc.plants || dispatchDoc.plantsDetails || []
     const transformedPlants = plantSource.map((plant) => {
       const cavityGroups = buildCavityGroupsFromPlantForView(plant)
@@ -639,17 +645,34 @@ const DispatchForm = ({
       dispatchExtraQty,
       docForQty?.orderDispatchDetails || []
     )
-    setEditOrdersMap(liveOrdersMap)
-    setOrderQuantities(qtyMap)
-    orderQuantitiesRef.current = qtyMap
     savedDispatchQtyRef.current = savedBeforeFill
+    if (!qtyTouchedRef.current) {
+      setEditOrdersMap(liveOrdersMap)
+      setOrderQuantities(qtyMap)
+      orderQuantitiesRef.current = qtyMap
+    }
     setIsEditing(true)
-    if (raised > 0) {
+    if (raised > 0 && !qtyTouchedRef.current) {
       Toast.info(
         `Autofilled +${raised.toLocaleString("en-IN")} remaining plants to load. Save so shed can load the extra.`
       )
     }
   }
+
+  useLayoutEffect(() => {
+    if (!open) {
+      startInEditBootRef.current = ""
+      return
+    }
+    if (!startInEdit || mode !== "view" || !canEditDispatch || !dispatchData?._id) return
+    const id = String(dispatchData._id)
+    if (startInEditBootRef.current === id) return
+    startInEditBootRef.current = id
+    applyDispatchDataToForm(dispatchData)
+    setEditOrdersMap(selectedOrders ? new Map(selectedOrders) : new Map())
+    setIsEditing(true)
+    void startDispatchEdit()
+  }, [open, startInEdit, mode, canEditDispatch, dispatchData?._id])
 
   const fetchEligibleOrdersForEditAdd = async () => {
     if (!isViewMode || !isEditing) return
@@ -1715,12 +1738,28 @@ const DispatchForm = ({
   }
 
   // Handle order quantity change
+  const rememberQtyDraft = (rowKey, raw) => {
+    const digits = String(raw ?? "").replace(/[^\d]/g, "")
+    const next = { ...qtyDraftsRef.current, [rowKey]: digits }
+    qtyDraftsRef.current = next
+    setQtyDrafts(next)
+  }
+
+  const clearQtyDraft = (rowKey) => {
+    if (!Object.prototype.hasOwnProperty.call(qtyDraftsRef.current, rowKey)) return
+    const next = { ...qtyDraftsRef.current }
+    delete next[rowKey]
+    qtyDraftsRef.current = next
+    setQtyDrafts(next)
+  }
+
   const handleOrderQuantityChange = (
     changedOrderId,
     newQuantity,
     maxQuantity,
     minQuantity = 0
   ) => {
+    qtyTouchedRef.current = true
     const chKey = String(changedOrderId ?? "")
     if (newQuantity === "" || newQuantity === undefined || newQuantity === null) {
       setOrderQuantities((prev) => {
@@ -1874,6 +1913,9 @@ const DispatchForm = ({
     if (!open) {
       setIsEditing(false)
       setEditOrdersMap(null)
+      qtyTouchedRef.current = false
+      qtyDraftsRef.current = {}
+      setQtyDrafts({})
       setEligibleAddOrders([])
       setAddOrderDialogOpen(false)
       setSelectedAddOrderIds(new Set())
@@ -2025,6 +2067,7 @@ const DispatchForm = ({
 
   useEffect(() => {
     if (mode === "view" && dispatchData && !isEditing) {
+      if (startInEdit) return
       applyDispatchDataToForm(dispatchData)
       return
     }
@@ -2095,7 +2138,7 @@ const DispatchForm = ({
   }, [mode, dispatchData, open, isEditing, createOrderIdsKey, cavities, selectedOrders, createOrdersMap?.size])
 
   useEffect(() => {
-    if (!open || mode !== "view" || !dispatchData || isEditing) return
+    if (!open || mode !== "view" || !dispatchData || isEditing || startInEdit) return
     const orders = getSelectedOrdersArray()
     if (!orders.length) return
     const { qtyMap, shedMap } = buildDispatchOrderQuantityMaps(dispatchData, orders)
@@ -2317,8 +2360,14 @@ const DispatchForm = ({
             })
             const baselineQty =
               initialViewSnapshotRef.current?.orderQuantities?.get(rk)
+            const draftRaw = qtyDrafts[rk]
+            const draftQty =
+              draftRaw != null && draftRaw !== "" && Number.isFinite(Number(draftRaw))
+                ? Number(draftRaw)
+                : null
+            const liveQty = draftQty != null ? draftQty : dispatchQty
             const sessionDelta =
-              baselineQty != null ? dispatchQty - baselineQty : 0
+              baselineQty != null ? liveQty - baselineQty : 0
             const plantForPreview = formData.plants?.find((p) =>
               p.orders?.some((o) => orderRowKey(o) === rk)
             )
@@ -2328,7 +2377,7 @@ const DispatchForm = ({
               ) || plantForPreview?.cavityGroups?.[0]
             const cratePreview = cavityGroupForPreview
               ? formatCratePreviewLine(
-                  dispatchQty,
+                  liveQty,
                   cavityGroupForPreview.cavitySize,
                   cavityGroupForPreview.numberPerCrate
                 )
@@ -2448,49 +2497,66 @@ const DispatchForm = ({
                             <button
                               key={delta}
                               type="button"
-                              disabled={dispatchQty <= minDispatchQty}
-                              onClick={() =>
+                              disabled={liveQty <= minDispatchQty}
+                              onMouseDown={(e) => e.preventDefault()}
+                              onClick={() => {
+                                clearQtyDraft(rk)
                                 handleOrderQuantityChange(
                                   rk,
-                                  dispatchQty + delta,
+                                  liveQty + delta,
                                   maxDispatchQty,
                                   minDispatchQty
                                 )
-                              }
+                              }}
                               className={`text-xs font-semibold px-2 ${isMobile ? "py-2" : "py-1"} rounded bg-rose-50 text-rose-700 hover:bg-rose-100 disabled:opacity-40 disabled:pointer-events-none`}
                               title={`${delta.toLocaleString("en-IN")}`}>
                               {delta.toLocaleString("en-IN")}
                             </button>
                           ))}
                           <input
-                            type="number"
-                            min={minDispatchQty}
-                            max={maxDispatchQty}
-                            value={dispatchQty === 0 ? "" : dispatchQty}
-                            onChange={(e) => {
+                            type="text"
+                            inputMode="numeric"
+                            autoComplete="off"
+                            value={draftRaw != null ? draftRaw : dispatchQty === 0 ? "" : String(dispatchQty)}
+                            onMouseUp={(e) => e.preventDefault()}
+                            onFocus={(e) => {
+                              rememberQtyDraft(rk, e.target.value)
+                              const el = e.target
+                              requestAnimationFrame(() => el.select())
+                            }}
+                            onChange={(e) => rememberQtyDraft(rk, e.target.value)}
+                            onBlur={() => {
+                              const raw = qtyDraftsRef.current[rk]
+                              clearQtyDraft(rk)
+                              if (raw == null) return
                               handleOrderQuantityChange(
                                 rk,
-                                e.target.value,
+                                raw === "" ? minDispatchQty : raw,
                                 maxDispatchQty,
                                 minDispatchQty
                               )
                             }}
-                            className={`w-24 px-2 ${isMobile ? "py-2 text-base" : "py-1 text-sm"} border border-gray-300 rounded focus:ring-2 focus:ring-green-500 focus:border-green-500`}
+                            onKeyDown={(e) => {
+                              if (e.key === "Enter") e.currentTarget.blur()
+                            }}
+                            className={`w-24 px-2 text-center font-semibold tabular-nums ${isMobile ? "py-2 text-base" : "py-1 text-sm"} border border-gray-300 rounded focus:ring-2 focus:ring-green-500 focus:border-green-500`}
                             placeholder="Qty"
                           />
                           {QTY_DELTAS.filter((delta) => delta > 0).map((delta) => (
                             <button
                               key={delta}
                               type="button"
-                              disabled={dispatchQty >= maxDispatchQty}
-                              onClick={() =>
+                              disabled={liveQty >= maxDispatchQty}
+                              onMouseDown={(e) => e.preventDefault()}
+                              onClick={() => {
+                                clearQtyDraft(rk)
                                 handleOrderQuantityChange(
                                   rk,
-                                  dispatchQty + delta,
+                                  liveQty + delta,
                                   maxDispatchQty,
                                   minDispatchQty
                                 )
-                              }
+                              }}
                               className={`text-xs font-semibold px-2 ${isMobile ? "py-2" : "py-1"} rounded bg-emerald-50 text-emerald-800 hover:bg-emerald-100 disabled:opacity-40 disabled:pointer-events-none`}
                               title={`+${delta.toLocaleString("en-IN")}`}>
                               +{delta.toLocaleString("en-IN")}
@@ -2499,14 +2565,16 @@ const DispatchForm = ({
                           {!isViewMode && (
                             <button
                               type="button"
-                              onClick={() =>
+                              onMouseDown={(e) => e.preventDefault()}
+                              onClick={() => {
+                                clearQtyDraft(rk)
                                 handleOrderQuantityChange(
                                   rk,
                                   remainingQty,
                                   maxDispatchQty,
                                   minDispatchQty
                                 )
-                              }
+                              }}
                               className={`text-xs px-2 ${isMobile ? "py-2 min-w-[64px]" : "py-1"} bg-green-50 text-green-600 rounded hover:bg-green-100`}
                               title="Use full quantity">
                               Full
