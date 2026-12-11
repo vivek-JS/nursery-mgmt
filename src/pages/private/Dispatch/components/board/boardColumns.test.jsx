@@ -153,6 +153,5 @@ test("the vehicle column accepts a drop anywhere and does not show a capacity li
   expect(onAssignIds).toHaveBeenCalledWith(["a1"]);
 
   fireEvent.click(screen.getByRole("button", { name: "Dispatched" }));
-  expect(screen.getByText(/Loads already sent/i)).toBeInTheDocument();
   expect(screen.queryByText(/No plant limit/i)).not.toBeInTheDocument();
 });

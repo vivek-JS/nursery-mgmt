@@ -361,6 +361,7 @@ const EditOrderModal = ({ open, onClose, order, onSuccess, openDatePicker = fals
                 { delta: 1, color: "success" },
                 { delta: 100, color: "success" },
                 { delta: 500, color: "success" },
+                { delta: 1000, color: "success" },
               ].map(({ delta, color }) => (
                 <Button
                   key={delta}

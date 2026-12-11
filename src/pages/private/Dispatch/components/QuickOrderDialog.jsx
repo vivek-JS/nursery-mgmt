@@ -1190,17 +1190,39 @@ const QuickOrderDialog = ({
 
             {/* ── Quantity + Rate ── */}
             <Box sx={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 1.5 }}>
-              <TextField
-                label="Quantity (plants)"
-                value={form.noOfPlants}
-                onChange={handleChange("noOfPlants")}
-                fullWidth
-                size="small"
-                type="number"
-                inputProps={{ min: 1 }}
-                error={!!errors.noOfPlants}
-                helperText={errors.noOfPlants}
-              />
+              <Box>
+                <TextField
+                  label="Quantity (plants)"
+                  value={form.noOfPlants}
+                  onChange={handleChange("noOfPlants")}
+                  fullWidth
+                  size="small"
+                  type="number"
+                  inputProps={{ min: 1 }}
+                  error={!!errors.noOfPlants}
+                  helperText={errors.noOfPlants}
+                />
+                <Box sx={{ display: "flex", flexWrap: "wrap", gap: 0.5, mt: 0.6 }}>
+                  {[100, 500, 1000].map((step) => (
+                    <Button
+                      key={step}
+                      size="small"
+                      variant="outlined"
+                      color="success"
+                      onClick={() => {
+                        setForm((prev) => ({
+                          ...prev,
+                          noOfPlants: String((parseInt(prev.noOfPlants, 10) || 0) + step),
+                        }))
+                        if (errors.noOfPlants) setErrors((prev) => ({ ...prev, noOfPlants: undefined }))
+                      }}
+                      sx={{ minWidth: 52, fontSize: "0.72rem", py: 0.15, px: 0.7, textTransform: "none", fontWeight: 800 }}
+                    >
+                      +{step}
+                    </Button>
+                  ))}
+                </Box>
+              </Box>
               <TextField
                 label="Rate (₹)"
                 value={form.rate}

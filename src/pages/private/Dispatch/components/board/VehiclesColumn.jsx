@@ -109,11 +109,7 @@ export default function VehiclesColumn({
               Instant
             </Button>
           </Box>
-        ) : (
-          <Typography sx={{ fontSize: "0.68rem", fontWeight: 700, color: "#94a3b8" }}>
-            Loads already sent. Edit still opens the form.
-          </Typography>
-        )}
+        ) : null}
       </Box>
       {tab === "dispatched" ? (
         <Box sx={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column", overflow: "hidden" }}>

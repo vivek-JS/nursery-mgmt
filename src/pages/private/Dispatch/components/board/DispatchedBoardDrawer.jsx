@@ -1,17 +1,39 @@
-import React, { useCallback, useEffect, useState } from "react";
-import { Box, Button, CircularProgress, Drawer, IconButton, Typography } from "@mui/material";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Box, Button, CircularProgress, Drawer, IconButton, TextField, ToggleButton, ToggleButtonGroup, Typography } from "@mui/material";
 import { Close } from "@mui/icons-material";
 import { API, NetworkManager } from "network/core";
 import DispatchForm from "../../../dashboard/DispatchedForm";
 import { useDispatchVehicleDialogs } from "../../../DispatchedVehicles/useDispatchVehicleDialogs";
-import { formatDispatchDateLabel, summarizeDispatchRow } from "../../../DispatchedVehicles/dispatchVehiclesUtils";
+import {
+  LOAD_STATE_LABEL,
+  formatDispatchDateLabel,
+  matchesLoadFilter,
+  resolveDatePresetRange,
+  summarizeDispatchRow,
+  toYmd,
+} from "../../../DispatchedVehicles/dispatchVehiclesUtils";
 import { extractList } from "./orderBoardUtils";
 
-const PAGE_SIZE = 20;
+const PAGE_SIZE = 40;
 
-async function fetchDispatchPage(page) {
+function ymdForPreset(preset) {
+  return resolveDatePresetRange(preset).startDate;
+}
+
+function presetForYmd(ymd) {
+  if (ymd === ymdForPreset("today")) return "today";
+  if (ymd === ymdForPreset("yesterday")) return "yesterday";
+  return "custom";
+}
+
+async function fetchDispatchPage(page, ymd) {
+  const query = { paged: "1", page, limit: PAGE_SIZE, ledger: "new" };
+  if (ymd) {
+    query.startDate = ymd;
+    query.endDate = ymd;
+  }
   const instance = NetworkManager(API.DISPATCHED.GET_TRAYS);
-  const response = await instance.request({}, { paged: "1", page, limit: PAGE_SIZE, ledger: "new" });
+  const response = await instance.request({}, query);
   const rows = extractList(response);
   const pages = Number(response?.data?.pagination?.pages);
   const more = Number.isFinite(pages) && pages > 0 ? page < pages : rows.length === PAGE_SIZE;
@@ -24,18 +46,25 @@ export default function DispatchedBoardDrawer({ open, onClose, embedded = false 
   const [hasMore, setHasMore] = useState(false);
   const [loading, setLoading] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
+  const [dayYmd, setDayYmd] = useState(() => toYmd(new Date()));
+  const [loadTab, setLoadTab] = useState("ALL");
+  const loadGen = useRef(0);
+  const dayPreset = presetForYmd(dayYmd);
 
   const load = useCallback(async () => {
+    const seq = loadGen.current + 1;
+    loadGen.current = seq;
     setLoading(true);
     try {
-      const first = await fetchDispatchPage(1);
+      const first = await fetchDispatchPage(1, dayYmd);
+      if (loadGen.current !== seq) return;
       setRows(first.rows);
       setPage(1);
       setHasMore(first.more);
     } finally {
-      setLoading(false);
+      if (loadGen.current === seq) setLoading(false);
     }
-  }, []);
+  }, [dayYmd]);
 
   const dialogs = useDispatchVehicleDialogs({ onRefresh: load });
 
@@ -46,17 +75,68 @@ export default function DispatchedBoardDrawer({ open, onClose, embedded = false 
 
   const loadMore = async () => {
     if (!hasMore || loadingMore) return;
+    const seq = loadGen.current;
+    const ymd = dayYmd;
     setLoadingMore(true);
     try {
       const next = page + 1;
-      const batch = await fetchDispatchPage(next);
+      const batch = await fetchDispatchPage(next, ymd);
+      if (loadGen.current !== seq) return;
       setRows((prev) => [...prev, ...batch.rows]);
       setPage(next);
       setHasMore(batch.more);
     } finally {
-      setLoadingMore(false);
+      if (loadGen.current === seq) setLoadingMore(false);
     }
   };
+
+  const summarized = useMemo(
+    () => rows.map((dispatch) => ({ dispatch, row: summarizeDispatchRow(dispatch) })),
+    [rows]
+  );
+  const loadedCount = summarized.filter(({ row }) => row.loadState === "loaded").length;
+  const visible = summarized.filter(({ row }) => matchesLoadFilter(row.loadState, loadTab));
+
+  const filters = (
+    <Box sx={{ px: embedded ? 1.1 : 1.5, pt: 0.75, pb: 0.35, flexShrink: 0, display: "flex", flexDirection: "column", gap: 0.6 }}>
+      <Box sx={{ display: "flex", alignItems: "center", gap: 0.5 }}>
+        <ToggleButtonGroup
+          exclusive
+          size="small"
+          value={dayPreset === "custom" ? null : dayPreset}
+          onChange={(_, value) => {
+            if (value) setDayYmd(ymdForPreset(value));
+          }}
+          sx={{ "& .MuiToggleButton-root": { textTransform: "none", fontWeight: 800, fontSize: "0.72rem", px: 1, py: 0.15 } }}
+        >
+          <ToggleButton value="today">Today</ToggleButton>
+          <ToggleButton value="yesterday">Yesterday</ToggleButton>
+        </ToggleButtonGroup>
+        <TextField
+          size="small"
+          type="date"
+          value={dayYmd}
+          title="Dispatch date"
+          onChange={(event) => {
+            if (event.target.value) setDayYmd(event.target.value);
+          }}
+          sx={{ flex: 1, minWidth: 0, "& .MuiOutlinedInput-root": { borderRadius: 2, fontSize: "0.75rem" }, "& .MuiOutlinedInput-input": { py: 0.55 } }}
+        />
+      </Box>
+      <ToggleButtonGroup
+        exclusive
+        size="small"
+        value={loadTab}
+        onChange={(_, value) => {
+          if (value) setLoadTab(value);
+        }}
+        sx={{ alignSelf: "flex-start", "& .MuiToggleButton-root": { textTransform: "none", fontWeight: 800, fontSize: "0.72rem", px: 1.1, py: 0.15 } }}
+      >
+        <ToggleButton value="ALL">All {rows.length ? `(${rows.length})` : ""}</ToggleButton>
+        <ToggleButton value="loaded">Loaded {rows.length ? `(${loadedCount})` : ""}</ToggleButton>
+      </ToggleButtonGroup>
+    </Box>
+  );
 
   const list = (
         <Box
@@ -70,21 +150,39 @@ export default function DispatchedBoardDrawer({ open, onClose, embedded = false 
             <Box sx={{ display: "flex", justifyContent: "center", py: 4 }}>
               <CircularProgress size={22} />
             </Box>
-          ) : rows.length === 0 ? (
-            <Typography sx={{ color: "#64748b", fontSize: "0.85rem", py: 2 }}>No dispatched loads.</Typography>
+          ) : visible.length === 0 ? (
+            <Typography sx={{ color: "#64748b", fontSize: "0.85rem", py: 2 }}>
+              {rows.length === 0 ? "No dispatches on this date." : "No loaded vehicles on this date."}
+            </Typography>
           ) : (
-            rows.map((dispatch) => {
-              const row = summarizeDispatchRow(dispatch);
+            visible.map(({ dispatch, row }) => {
+              const loaded = row.loadState === "loaded";
               return (
                 <Box key={dispatch._id} sx={{ border: "1px solid #e2e8f0", borderRadius: 2, p: 1.1, mb: 1 }}>
                   <Box sx={{ display: "flex", alignItems: "flex-start", gap: 1 }}>
                     <Box sx={{ flex: 1, minWidth: 0 }}>
-                      <Typography sx={{ fontWeight: 800, fontSize: "0.84rem" }} noWrap>
-                        {row.vehicleLabel}
-                        <Box component="span" sx={{ ml: 0.6, fontWeight: 600, color: "#94a3b8" }}>
-                          #{row.transportId}
+                      <Box sx={{ display: "flex", alignItems: "center", gap: 0.5 }}>
+                        <Typography sx={{ flex: 1, minWidth: 0, fontWeight: 800, fontSize: "0.84rem" }} noWrap>
+                          {row.vehicleLabel}
+                          <Box component="span" sx={{ ml: 0.6, fontWeight: 600, color: "#94a3b8" }}>
+                            #{row.transportId}
+                          </Box>
+                        </Typography>
+                        <Box
+                          component="span"
+                          sx={{
+                            flexShrink: 0,
+                            px: 0.6,
+                            borderRadius: 99,
+                            fontSize: "0.62rem",
+                            fontWeight: 800,
+                            bgcolor: loaded ? "#dcfce7" : row.loadState === "partial" ? "#fef3c7" : "#f1f5f9",
+                            color: loaded ? "#166534" : row.loadState === "partial" ? "#92400e" : "#64748b",
+                          }}
+                        >
+                          {LOAD_STATE_LABEL[row.loadState] || "Not loaded"}
                         </Box>
-                      </Typography>
+                      </Box>
                       <Typography sx={{ fontSize: "0.72rem", color: "#475569" }} noWrap>
                         {formatDispatchDateLabel(row.dispatchDate)} · {row.driverName}
                       </Typography>
@@ -116,7 +214,10 @@ export default function DispatchedBoardDrawer({ open, onClose, embedded = false 
   return (
     <>
       {embedded ? (
-        <Box sx={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column", overflow: "hidden" }}>{list}</Box>
+        <Box sx={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column", overflow: "hidden" }}>
+          {filters}
+          {list}
+        </Box>
       ) : (
       <Drawer
         anchor="right"
@@ -127,12 +228,13 @@ export default function DispatchedBoardDrawer({ open, onClose, embedded = false 
         <Box sx={{ display: "flex", alignItems: "center", gap: 1, px: 2, py: 1.25, borderBottom: "1px solid #e2e8f0" }}>
           <Box sx={{ flex: 1 }}>
             <Typography sx={{ fontWeight: 800, fontSize: "1rem" }}>Dispatched</Typography>
-            <Typography sx={{ fontSize: "0.72rem", color: "#64748b" }}>All delivery dates. Edit opens the dispatch form.</Typography>
+            <Typography sx={{ fontSize: "0.72rem", color: "#64748b" }}>One date at a time. Edit opens the dispatch form.</Typography>
           </Box>
           <IconButton size="small" onClick={onClose} title="Close">
             <Close fontSize="small" />
           </IconButton>
         </Box>
+        {filters}
         {list}
       </Drawer>
       )}
