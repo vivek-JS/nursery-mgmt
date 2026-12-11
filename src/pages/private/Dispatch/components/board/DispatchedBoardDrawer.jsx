@@ -7,7 +7,6 @@ import { useDispatchVehicleDialogs } from "../../../DispatchedVehicles/useDispat
 import {
   LOAD_STATE_LABEL,
   dispatchPageContinuesSameDay,
-  formatDispatchDateLabel,
   keepDispatchesCreatedOn,
   matchesLoadFilter,
   resolveDatePresetRange,
@@ -17,6 +16,46 @@ import {
 import { extractList } from "./orderBoardUtils";
 
 const PAGE_SIZE = 40;
+
+const PILL_TOGGLE_SX = {
+  "& .MuiToggleButtonGroup-grouped": { borderRadius: "8px !important", mx: 0.15, border: "1px solid #e2e8f0 !important" },
+  "& .MuiToggleButton-root": {
+    textTransform: "none",
+    fontWeight: 800,
+    fontSize: "0.72rem",
+    px: 1.05,
+    py: 0.2,
+    color: "#475569",
+    lineHeight: 1.4,
+    "&.Mui-selected": {
+      bgcolor: "#4f46e5",
+      color: "#fff",
+      borderColor: "#4f46e5 !important",
+      "&:hover": { bgcolor: "#4338ca" },
+    },
+  },
+};
+
+function vehicleHeading(label) {
+  const parts = String(label || "")
+    .split("·")
+    .map((part) => part.trim())
+    .filter(Boolean);
+  const unique = [];
+  const seen = new Set();
+  parts.forEach((part) => {
+    const key = part.replace(/\s+/g, "").toLowerCase();
+    if (seen.has(key)) return;
+    seen.add(key);
+    unique.push(part);
+  });
+  return unique.join(" · ") || "Vehicle";
+}
+
+function orderCountLabel(count) {
+  const n = Number(count) || 0;
+  return `${n} ${n === 1 ? "order" : "orders"}`;
+}
 
 function ymdForPreset(preset) {
   return resolveDatePresetRange(preset).startDate;
@@ -112,7 +151,7 @@ export default function DispatchedBoardDrawer({ open, onClose, embedded = false 
           onChange={(_, value) => {
             if (value) setDayYmd(ymdForPreset(value));
           }}
-          sx={{ "& .MuiToggleButton-root": { textTransform: "none", fontWeight: 800, fontSize: "0.72rem", px: 1, py: 0.15 } }}
+          sx={PILL_TOGGLE_SX}
         >
           <ToggleButton value="today">Today</ToggleButton>
           <ToggleButton value="yesterday">Yesterday</ToggleButton>
@@ -135,7 +174,16 @@ export default function DispatchedBoardDrawer({ open, onClose, embedded = false 
         onChange={(_, value) => {
           if (value) setLoadTab(value);
         }}
-        sx={{ alignSelf: "flex-start", "& .MuiToggleButton-root": { textTransform: "none", fontWeight: 800, fontSize: "0.72rem", px: 1.1, py: 0.15 } }}
+        sx={{
+          alignSelf: "flex-start",
+          ...PILL_TOGGLE_SX,
+          "& .MuiToggleButton-root[value='loaded'].Mui-selected": {
+            bgcolor: "#16a34a",
+            color: "#fff",
+            borderColor: "#16a34a !important",
+            "&:hover": { bgcolor: "#15803d" },
+          },
+        }}
       >
         <ToggleButton value="ALL">All {rows.length ? `(${rows.length})` : ""}</ToggleButton>
         <ToggleButton value="loaded">Loaded {rows.length ? `(${loadedCount})` : ""}</ToggleButton>
@@ -162,44 +210,81 @@ export default function DispatchedBoardDrawer({ open, onClose, embedded = false 
           ) : (
             visible.map(({ dispatch, row }) => {
               const loaded = row.loadState === "loaded";
+              const partial = row.loadState === "partial";
+              const plants = (row.plantSummary || []).slice(0, 3);
               return (
-                <Box key={dispatch._id} sx={{ border: "1px solid #e2e8f0", borderRadius: 2, p: 1.1, mb: 1 }}>
-                  <Box sx={{ display: "flex", alignItems: "flex-start", gap: 1 }}>
-                    <Box sx={{ flex: 1, minWidth: 0 }}>
-                      <Box sx={{ display: "flex", alignItems: "center", gap: 0.5 }}>
-                        <Typography sx={{ flex: 1, minWidth: 0, fontWeight: 800, fontSize: "0.84rem" }} noWrap>
-                          {row.vehicleLabel}
-                          <Box component="span" sx={{ ml: 0.6, fontWeight: 600, color: "#94a3b8" }}>
-                            #{row.transportId}
-                          </Box>
-                        </Typography>
+                <Box
+                  key={dispatch._id}
+                  sx={{
+                    border: "1px solid #e2e8f0",
+                    borderLeft: `3px solid ${loaded ? "#16a34a" : partial ? "#f59e0b" : "#cbd5e1"}`,
+                    borderRadius: 2,
+                    p: 1,
+                    mb: 0.8,
+                    bgcolor: "#fff",
+                  }}
+                >
+                  <Box sx={{ display: "flex", alignItems: "baseline", gap: 0.6, minWidth: 0 }}>
+                    <Typography sx={{ flex: 1, minWidth: 0, fontWeight: 800, fontSize: "0.86rem", color: "#0f172a" }} noWrap>
+                      {vehicleHeading(row.vehicleLabel)}
+                    </Typography>
+                    <Typography sx={{ flexShrink: 0, fontSize: "0.72rem", fontWeight: 800, color: "#64748b" }}>
+                      #{row.transportId}
+                    </Typography>
+                  </Box>
+                  <Typography sx={{ fontSize: "0.7rem", color: "#475569", fontWeight: 700 }} noWrap>
+                    {row.driverName || "No driver"}
+                    {row.dispatchTimeLabel ? ` · ${row.dispatchTimeLabel}` : ""}
+                  </Typography>
+                  {plants.length > 0 ? (
+                    <Box sx={{ display: "flex", flexWrap: "wrap", gap: 0.45, mt: 0.55 }}>
+                      {plants.map((name) => (
                         <Box
-                          component="span"
-                          sx={{
-                            flexShrink: 0,
-                            px: 0.6,
-                            borderRadius: 99,
-                            fontSize: "0.62rem",
-                            fontWeight: 800,
-                            bgcolor: loaded ? "#dcfce7" : row.loadState === "partial" ? "#fef3c7" : "#f1f5f9",
-                            color: loaded ? "#166534" : row.loadState === "partial" ? "#92400e" : "#64748b",
-                          }}
+                          key={name}
+                          sx={{ px: 0.7, py: 0.2, borderRadius: 1.5, border: "1px solid #a7f3d0", bgcolor: "#ecfdf5", maxWidth: "100%" }}
                         >
-                          {LOAD_STATE_LABEL[row.loadState] || "Not loaded"}
+                          <Typography sx={{ fontSize: "0.66rem", fontWeight: 800, color: "#064e3b" }} noWrap>
+                            {name}
+                          </Typography>
                         </Box>
-                      </Box>
-                      <Typography sx={{ fontSize: "0.72rem", color: "#475569" }} noWrap>
-                        {formatDispatchDateLabel(row.dispatchDate)} · {row.driverName}
-                      </Typography>
-                      <Typography sx={{ fontSize: "0.72rem", color: "#64748b" }}>
-                        {row.orderCount} orders · {Number(row.plantTotal || 0).toLocaleString()} plants
-                      </Typography>
+                      ))}
+                    </Box>
+                  ) : null}
+                  <Box sx={{ display: "flex", alignItems: "center", gap: 0.6, mt: 0.7 }}>
+                    <Typography sx={{ flex: 1, minWidth: 0, fontSize: "0.7rem", fontWeight: 700, color: "#64748b" }} noWrap>
+                      {orderCountLabel(row.orderCount)} · {Number(row.plantTotal || 0).toLocaleString()} plants
+                    </Typography>
+                    <Box
+                      component="span"
+                      sx={{
+                        flexShrink: 0,
+                        px: 0.7,
+                        py: 0.15,
+                        borderRadius: 99,
+                        fontSize: "0.62rem",
+                        fontWeight: 800,
+                        bgcolor: loaded ? "#dcfce7" : partial ? "#fef3c7" : "#f1f5f9",
+                        color: loaded ? "#166534" : partial ? "#92400e" : "#64748b",
+                      }}
+                    >
+                      {LOAD_STATE_LABEL[row.loadState] || "Not loaded"}
                     </Box>
                     <Button
                       size="small"
                       variant="contained"
                       onClick={() => dialogs.openForm(dispatch)}
-                      sx={{ textTransform: "none", fontWeight: 800, boxShadow: "none", bgcolor: "#2563eb" }}
+                      sx={{
+                        textTransform: "none",
+                        fontWeight: 800,
+                        borderRadius: 2,
+                        fontSize: "0.72rem",
+                        minWidth: 52,
+                        px: 1.1,
+                        py: 0.25,
+                        bgcolor: "#4f46e5",
+                        boxShadow: "none",
+                        "&:hover": { bgcolor: "#4338ca", boxShadow: "none" },
+                      }}
                     >
                       Edit
                     </Button>
