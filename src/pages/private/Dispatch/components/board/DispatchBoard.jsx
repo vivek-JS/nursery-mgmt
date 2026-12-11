@@ -333,7 +333,21 @@ export default function DispatchBoard() {
           }}
           onDispatch={submitDispatch}
           dispatching={dispatching}
-          dispatchedPanel={<DispatchedBoardDrawer embedded open onClose={() => {}} />}
+          dispatchedPanel={
+            <DispatchedBoardDrawer
+              embedded
+              open
+              onClose={() => {}}
+              onQuickOrder={(dispatch) => {
+                const title = dispatch?.vehicleNumber || dispatch?.vehicleName || "Vehicle";
+                setQuickTarget({
+                  dispatchId: String(dispatch?._id || dispatch?.id || ""),
+                  label: `${title}${dispatch?.transportId ? ` · #${dispatch.transportId}` : ""}`,
+                  snapshot: dispatch,
+                });
+              }}
+            />
+          }
           onInstant={() => {
             if (!openDispatch) return;
             const title = selectedVehicle?.number || selectedVehicle?.name || "Vehicle";

@@ -80,7 +80,33 @@ export default function VehiclesColumn({
             onChange={(_, value) => {
               if (value) setTab(value);
             }}
-            sx={{ "& .MuiToggleButton-root": { textTransform: "none", fontWeight: 800, fontSize: "0.72rem", px: 1, py: 0.15 } }}
+            sx={{
+              bgcolor: "#eef2ff",
+              borderRadius: "10px",
+              p: "3px",
+              gap: "3px",
+              "& .MuiToggleButtonGroup-grouped": { border: 0, borderRadius: "8px !important", mx: 0 },
+              "& .MuiToggleButton-root": {
+                textTransform: "none",
+                fontWeight: 800,
+                fontSize: "0.78rem",
+                px: 1.35,
+                py: 0.45,
+                color: "#4338ca",
+                lineHeight: 1.2,
+                "&.Mui-selected": {
+                  bgcolor: "#4f46e5",
+                  color: "#fff",
+                  boxShadow: "0 1px 2px rgba(79, 70, 229, 0.35)",
+                  "&:hover": { bgcolor: "#4338ca" },
+                },
+              },
+              "& .MuiToggleButton-root[value='dispatched'].Mui-selected": {
+                bgcolor: "#16a34a",
+                boxShadow: "0 1px 2px rgba(22, 163, 74, 0.35)",
+                "&:hover": { bgcolor: "#15803d" },
+              },
+            }}
           >
             <ToggleButton value="new">New</ToggleButton>
             <ToggleButton value="dispatched">Dispatched</ToggleButton>

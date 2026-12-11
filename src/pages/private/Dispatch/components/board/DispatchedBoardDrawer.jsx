@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Box, Button, CircularProgress, Drawer, IconButton, TextField, ToggleButton, ToggleButtonGroup, Typography } from "@mui/material";
-import { Close } from "@mui/icons-material";
+import { Close, FlashOn } from "@mui/icons-material";
 import { API, NetworkManager } from "network/core";
 import DispatchForm from "../../../dashboard/DispatchedForm";
 import { useDispatchVehicleDialogs } from "../../../DispatchedVehicles/useDispatchVehicleDialogs";
@@ -84,7 +84,7 @@ async function fetchDispatchPage(page, ymd) {
   };
 }
 
-export default function DispatchedBoardDrawer({ open, onClose, embedded = false }) {
+export default function DispatchedBoardDrawer({ open, onClose, embedded = false, onQuickOrder = null }) {
   const [rows, setRows] = useState([]);
   const [page, setPage] = useState(1);
   const [hasMore, setHasMore] = useState(false);
@@ -269,6 +269,28 @@ export default function DispatchedBoardDrawer({ open, onClose, embedded = false 
                     >
                       {LOAD_STATE_LABEL[row.loadState] || "Not loaded"}
                     </Box>
+                    {typeof onQuickOrder === "function" ? (
+                      <Button
+                        size="small"
+                        variant="outlined"
+                        startIcon={<FlashOn sx={{ fontSize: 14 }} />}
+                        onClick={() => onQuickOrder(dispatch)}
+                        sx={{
+                          textTransform: "none",
+                          fontWeight: 800,
+                          borderRadius: 2,
+                          fontSize: "0.72rem",
+                          minWidth: 0,
+                          px: 0.9,
+                          py: 0.2,
+                          color: "#4f46e5",
+                          borderColor: "#c7d2fe",
+                          "&:hover": { borderColor: "#4f46e5", bgcolor: "#eef2ff" },
+                        }}
+                      >
+                        Quick
+                      </Button>
+                    ) : null}
                     <Button
                       size="small"
                       variant="contained"
