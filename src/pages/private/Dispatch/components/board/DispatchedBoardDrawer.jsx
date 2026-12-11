@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Box, Button, CircularProgress, Drawer, IconButton, TextField, ToggleButton, ToggleButtonGroup, Typography } from "@mui/material";
-import { Close, FlashOn } from "@mui/icons-material";
+import { Close, FlashOn, Search } from "@mui/icons-material";
 import { API, NetworkManager } from "network/core";
 import DispatchForm from "../../../dashboard/DispatchedForm";
 import DispatchPlantAdjustDialog from "./DispatchPlantAdjustDialog";
@@ -68,8 +68,10 @@ function presetForYmd(ymd) {
   return "custom";
 }
 
-async function fetchDispatchPage(page, ymd) {
+async function fetchDispatchPage(page, ymd, search) {
   const query = { paged: "1", page, limit: PAGE_SIZE, ledger: "new" };
+  const term = String(search || "").trim();
+  if (term) query.search = term;
   if (ymd) {
     query.startDate = ymd;
     query.endDate = ymd;
@@ -93,15 +95,22 @@ export default function DispatchedBoardDrawer({ open, onClose, embedded = false,
   const [loadingMore, setLoadingMore] = useState(false);
   const [dayYmd, setDayYmd] = useState(() => toYmd(new Date()));
   const [loadTab, setLoadTab] = useState("ALL");
+  const [search, setSearch] = useState("");
+  const [debouncedSearch, setDebouncedSearch] = useState("");
   const loadGen = useRef(0);
   const dayPreset = presetForYmd(dayYmd);
+
+  useEffect(() => {
+    const timer = setTimeout(() => setDebouncedSearch(search.trim()), 300);
+    return () => clearTimeout(timer);
+  }, [search]);
 
   const load = useCallback(async () => {
     const seq = loadGen.current + 1;
     loadGen.current = seq;
     setLoading(true);
     try {
-      const first = await fetchDispatchPage(1, dayYmd);
+      const first = await fetchDispatchPage(1, dayYmd, debouncedSearch);
       if (loadGen.current !== seq) return;
       setRows(first.rows);
       setPage(1);
@@ -109,7 +118,7 @@ export default function DispatchedBoardDrawer({ open, onClose, embedded = false,
     } finally {
       if (loadGen.current === seq) setLoading(false);
     }
-  }, [dayYmd]);
+  }, [dayYmd, debouncedSearch]);
 
   const dialogs = useDispatchVehicleDialogs({ onRefresh: load });
   const [plantDispatch, setPlantDispatch] = useState(null);
@@ -133,7 +142,7 @@ export default function DispatchedBoardDrawer({ open, onClose, embedded = false,
     setLoadingMore(true);
     try {
       const next = page + 1;
-      const batch = await fetchDispatchPage(next, ymd);
+      const batch = await fetchDispatchPage(next, ymd, debouncedSearch);
       if (loadGen.current !== seq) return;
       setRows((prev) => [...prev, ...batch.rows]);
       setPage(next);
@@ -173,9 +182,18 @@ export default function DispatchedBoardDrawer({ open, onClose, embedded = false,
           onChange={(event) => {
             if (event.target.value) setDayYmd(event.target.value);
           }}
-          sx={{ flex: 1, minWidth: 0, "& .MuiOutlinedInput-root": { borderRadius: 2, fontSize: "0.75rem" }, "& .MuiOutlinedInput-input": { py: 0.55 } }}
+          sx={{ width: 132, flexShrink: 0, "& .MuiOutlinedInput-root": { borderRadius: 2, fontSize: "0.75rem" }, "& .MuiOutlinedInput-input": { py: 0.55 } }}
         />
       </Box>
+      <TextField
+        size="small"
+        fullWidth
+        value={search}
+        placeholder="Name or order"
+        onChange={(event) => setSearch(event.target.value)}
+        InputProps={{ startAdornment: <Search sx={{ fontSize: 15, color: "#94a3b8", mr: 0.4 }} /> }}
+        sx={{ "& .MuiOutlinedInput-root": { borderRadius: 2, fontSize: "0.78rem" }, "& .MuiOutlinedInput-input": { py: 0.55 } }}
+      />
       <ToggleButtonGroup
         exclusive
         size="small"
@@ -214,7 +232,11 @@ export default function DispatchedBoardDrawer({ open, onClose, embedded = false,
             </Box>
           ) : visible.length === 0 ? (
             <Typography sx={{ color: "#64748b", fontSize: "0.85rem", py: 2 }}>
-              {rows.length === 0 ? "No dispatches on this date." : "No loaded vehicles on this date."}
+              {debouncedSearch
+                ? "No vehicle for that name or order on this date."
+                : rows.length === 0
+                  ? "No dispatches on this date."
+                  : "No loaded vehicles on this date."}
             </Typography>
           ) : (
             visible.map(({ dispatch, row }) => {
@@ -245,6 +267,14 @@ export default function DispatchedBoardDrawer({ open, onClose, embedded = false,
                     {row.driverName || "No driver"}
                     {row.dispatchTimeLabel ? ` · ${row.dispatchTimeLabel}` : ""}
                   </Typography>
+                  {debouncedSearch && row.farmersLabel && row.farmersLabel !== "—" ? (
+                    <Typography sx={{ fontSize: "0.68rem", fontWeight: 700, color: "#0f172a" }} noWrap>
+                      {row.farmersLabel}
+                      {row.orderRows?.length
+                        ? ` · #${row.orderRows.map((order) => order.orderId).filter((id) => id && id !== "—").slice(0, 3).join(", #")}`
+                        : ""}
+                    </Typography>
+                  ) : null}
                   {plants.length > 0 ? (
                     <Box sx={{ display: "flex", flexWrap: "wrap", gap: 0.45, mt: 0.55 }}>
                       {plants.map((name) => (
