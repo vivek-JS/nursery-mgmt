@@ -477,6 +477,7 @@ const DispatchForm = ({
   /** Raw digits while a quantity box is focused, so min/max do not rewrite each keystroke. */
   const [qtyDrafts, setQtyDrafts] = useState({})
   const qtyDraftsRef = useRef({})
+  const qtySkipBlurRef = useRef({})
   const qtyTouchedRef = useRef(false)
   const startInEditBootRef = useRef("")
   const orderQuantitiesRef = useRef(new Map())
@@ -1050,7 +1051,23 @@ const DispatchForm = ({
         throw new Error(`Dispatch quantity for order #${order.order} must be greater than 0`)
       }
 
-      if (mode === "view") {
+      if (mode === "view" && isEditing) {
+        const maxAllowed = getMaxDispatchQty(remainingQty, dispatchExtraQty, {
+          isEditMode: true,
+          savedDispatchQty: savedDispatchQtyRef.current.get(orderId) ?? 0,
+        })
+        const minLoaded = orderShedLoadedMap.get(orderId) ?? 0
+        if (dispatchQty < minLoaded) {
+          throw new Error(
+            `Dispatch quantity (${dispatchQty}) is below ${minLoaded} plants already loaded from shed for order #${order.order}`
+          )
+        }
+        if (dispatchQty > maxAllowed) {
+          throw new Error(
+            `Dispatch quantity (${dispatchQty}) exceeds allowed quantity (${maxAllowed}) for order #${order.order}`
+          )
+        }
+      } else if (mode === "view") {
         if (orderTotal > 0 && dispatchQty > orderTotal) {
           throw new Error(
             `Dispatch quantity (${dispatchQty}) cannot exceed order quantity (${orderTotal}) for order #${order.order}`
@@ -1738,13 +1755,6 @@ const DispatchForm = ({
   }
 
   // Handle order quantity change
-  const rememberQtyDraft = (rowKey, raw) => {
-    const digits = String(raw ?? "").replace(/[^\d]/g, "")
-    const next = { ...qtyDraftsRef.current, [rowKey]: digits }
-    qtyDraftsRef.current = next
-    setQtyDrafts(next)
-  }
-
   const clearQtyDraft = (rowKey) => {
     if (!Object.prototype.hasOwnProperty.call(qtyDraftsRef.current, rowKey)) return
     const next = { ...qtyDraftsRef.current }
@@ -2500,10 +2510,19 @@ const DispatchForm = ({
                               disabled={liveQty <= minDispatchQty}
                               onMouseDown={(e) => e.preventDefault()}
                               onClick={() => {
-                                clearQtyDraft(rk)
+                                const raw = qtyDraftsRef.current[rk]
+                                const base =
+                                  raw != null && raw !== "" && Number.isFinite(Number(raw))
+                                    ? Number(raw)
+                                    : liveQty
+                                const nextDrafts = { ...qtyDraftsRef.current }
+                                delete nextDrafts[rk]
+                                qtyDraftsRef.current = nextDrafts
+                                setQtyDrafts(nextDrafts)
+                                qtySkipBlurRef.current[rk] = true
                                 handleOrderQuantityChange(
                                   rk,
-                                  liveQty + delta,
+                                  base + delta,
                                   maxDispatchQty,
                                   minDispatchQty
                                 )
@@ -2514,24 +2533,32 @@ const DispatchForm = ({
                             </button>
                           ))}
                           <input
+                            key={`${rk}-${dispatchQty}`}
                             type="text"
                             inputMode="numeric"
                             autoComplete="off"
-                            value={draftRaw != null ? draftRaw : dispatchQty === 0 ? "" : String(dispatchQty)}
-                            onMouseUp={(e) => e.preventDefault()}
-                            onFocus={(e) => {
-                              rememberQtyDraft(rk, e.target.value)
-                              const el = e.target
-                              requestAnimationFrame(() => el.select())
+                            defaultValue={dispatchQty === 0 ? "" : String(dispatchQty)}
+                            onChange={(e) => {
+                              const digits = e.target.value.replace(/\D/g, "")
+                              if (digits !== e.target.value) e.target.value = digits
+                              qtyTouchedRef.current = true
+                              const nextDrafts = { ...qtyDraftsRef.current, [rk]: digits }
+                              qtyDraftsRef.current = nextDrafts
+                              setQtyDrafts(nextDrafts)
                             }}
-                            onChange={(e) => rememberQtyDraft(rk, e.target.value)}
-                            onBlur={() => {
-                              const raw = qtyDraftsRef.current[rk]
-                              clearQtyDraft(rk)
-                              if (raw == null) return
+                            onBlur={(e) => {
+                              if (qtySkipBlurRef.current[rk]) {
+                                delete qtySkipBlurRef.current[rk]
+                                return
+                              }
+                              const digits = e.target.value.replace(/\D/g, "")
+                              const next = { ...qtyDraftsRef.current }
+                              delete next[rk]
+                              qtyDraftsRef.current = next
+                              setQtyDrafts(next)
                               handleOrderQuantityChange(
                                 rk,
-                                raw === "" ? minDispatchQty : raw,
+                                digits === "" ? minDispatchQty : digits,
                                 maxDispatchQty,
                                 minDispatchQty
                               )
@@ -2539,7 +2566,7 @@ const DispatchForm = ({
                             onKeyDown={(e) => {
                               if (e.key === "Enter") e.currentTarget.blur()
                             }}
-                            className={`w-24 px-2 text-center font-semibold tabular-nums ${isMobile ? "py-2 text-base" : "py-1 text-sm"} border border-gray-300 rounded focus:ring-2 focus:ring-green-500 focus:border-green-500`}
+                            className={`w-28 px-2 text-center font-semibold tabular-nums ${isMobile ? "py-2 text-base" : "py-1 text-sm"} border border-gray-300 rounded focus:ring-2 focus:ring-green-500 focus:border-green-500`}
                             placeholder="Qty"
                           />
                           {QTY_DELTAS.filter((delta) => delta > 0).map((delta) => (
@@ -2549,10 +2576,19 @@ const DispatchForm = ({
                               disabled={liveQty >= maxDispatchQty}
                               onMouseDown={(e) => e.preventDefault()}
                               onClick={() => {
-                                clearQtyDraft(rk)
+                                const raw = qtyDraftsRef.current[rk]
+                                const base =
+                                  raw != null && raw !== "" && Number.isFinite(Number(raw))
+                                    ? Number(raw)
+                                    : liveQty
+                                const nextDrafts = { ...qtyDraftsRef.current }
+                                delete nextDrafts[rk]
+                                qtyDraftsRef.current = nextDrafts
+                                setQtyDrafts(nextDrafts)
+                                qtySkipBlurRef.current[rk] = true
                                 handleOrderQuantityChange(
                                   rk,
-                                  liveQty + delta,
+                                  base + delta,
                                   maxDispatchQty,
                                   minDispatchQty
                                 )
