@@ -125,15 +125,22 @@ export default function DispatchPlantAdjustDialog({
     return () => window.removeEventListener("dispatchCreated", onDispatchChanged);
   }, [open]);
 
-  const typedQty = (row) => {
-    const raw = drafts[row.orderId];
-    if (raw == null || raw === "") return row.dispatchQty;
-    const n = Math.floor(Number(raw));
-    return Number.isFinite(n) ? n : row.dispatchQty;
+  const typedChange = (row) => {
+    const raw = String(drafts[row.orderId] ?? "").trim();
+    if (!raw || raw === "-" || raw === "+") return null;
+    const n = Number(raw);
+    return Number.isFinite(n) ? Math.trunc(n) : null;
+  };
+
+  // A positive number is added to the order total. A negative number is taken off it.
+  const nextQty = (row) => {
+    const change = typedChange(row);
+    if (change == null) return row.dispatchQty;
+    return row.totalQty + change;
   };
 
   const orderTotalSum = rows.reduce((sum, row) => sum + row.totalQty, 0);
-  const vehicleQtySum = rows.reduce((sum, row) => sum + typedQty(row), 0);
+  const vehicleQtySum = rows.reduce((sum, row) => sum + nextQty(row), 0);
 
   const title = useMemo(() => {
     const vehicle = String(dispatch?.vehicleName || dispatch?.vehicleNumber || "Vehicle").trim();
@@ -142,7 +149,7 @@ export default function DispatchPlantAdjustDialog({
   }, [dispatch]);
 
   const save = async () => {
-    const planned = rows.map((row) => ({ ...row, next: typedQty(row) }));
+    const planned = rows.map((row) => ({ ...row, next: nextQty(row) }));
     const empty = planned.find((row) => row.next < 1);
     if (empty) {
       Toast.error("Dispatch quantity must stay at least 1");
@@ -220,6 +227,8 @@ export default function DispatchPlantAdjustDialog({
         ) : (
           rows.map((row) => {
             const raw = drafts[row.orderId] ?? "";
+            const change = typedChange(row);
+            const result = change == null ? null : row.totalQty + change;
             return (
               <Box
                 key={row.orderId}
@@ -240,18 +249,27 @@ export default function DispatchPlantAdjustDialog({
                     Loaded: {row.shedLoaded.toLocaleString()}
                   </Typography>
                 ) : null}
-                <TextField
-                  size="small"
-                  value={raw}
-                  placeholder="किती रोपे"
-                  inputMode="numeric"
-                  autoFocus={rows.length === 1}
-                  onChange={(event) => {
-                    const digits = event.target.value.replace(/\D/g, "");
-                    setDrafts((prev) => ({ ...prev, [row.orderId]: digits }));
-                  }}
-                  sx={{ width: 140, mt: 0.8 }}
-                />
+                <Box sx={{ display: "flex", alignItems: "center", gap: 1, mt: 0.8 }}>
+                  <TextField
+                    size="small"
+                    value={raw}
+                    placeholder="किती रोपे"
+                    inputMode="numeric"
+                    autoFocus={rows.length === 1}
+                    onChange={(event) => {
+                      let text = event.target.value.replace(/[^\d+-]/g, "");
+                      const negative = text.includes("-");
+                      text = text.replace(/[+-]/g, "");
+                      setDrafts((prev) => ({ ...prev, [row.orderId]: negative ? `-${text}` : text }));
+                    }}
+                    sx={{ width: 140 }}
+                  />
+                  {change != null && change !== 0 && result != null ? (
+                    <Typography sx={{ fontWeight: 800, fontSize: "0.85rem", color: change > 0 ? "#166534" : "#9a3412" }}>
+                      {row.totalQty.toLocaleString()} {change > 0 ? "+" : "−"} {Math.abs(change).toLocaleString()} = {result.toLocaleString()}
+                    </Typography>
+                  ) : null}
+                </Box>
               </Box>
             );
           })
