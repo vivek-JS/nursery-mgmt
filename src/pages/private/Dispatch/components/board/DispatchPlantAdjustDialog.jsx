@@ -161,8 +161,11 @@ export default function DispatchPlantAdjustDialog({
       Toast.error("Dispatch quantity must stay at least 1");
       return;
     }
-    const changed = planned.filter((row) => row.next !== row.dispatchQty);
-    if (!changed.length) return;
+    const typed = planned.filter((row) => {
+      const change = typedChange(row);
+      return change != null && change !== 0;
+    });
+    if (!typed.length) return;
     const orderDispatchDetails = planned.map((row) => ({
       orderId: row.orderId,
       dispatchQuantity: row.next,
