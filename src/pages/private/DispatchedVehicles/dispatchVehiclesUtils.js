@@ -35,6 +35,25 @@ export function getDispatchDateKey(dispatch) {
   return toYmd(new Date(raw));
 }
 
+/** Created on this IST day. An edit does not move the vehicle onto today. */
+export function isDispatchCreatedOn(dispatch, ymd) {
+  const raw = dispatch?.createdAt;
+  if (!raw || !ymd) return false;
+  const date = new Date(raw);
+  if (Number.isNaN(date.getTime())) return false;
+  return toYmd(date) === ymd;
+}
+
+/** The list API adds yesterday's still-loaded vehicles when the day is today. */
+export function keepDispatchesCreatedOn(rows, ymd) {
+  return (rows || []).filter((dispatch) => isDispatchCreatedOn(dispatch, ymd));
+}
+
+export function dispatchPageContinuesSameDay(rows, ymd, apiMore) {
+  if (!apiMore || !rows?.length) return false;
+  return rows.every((dispatch) => isDispatchCreatedOn(dispatch, ymd));
+}
+
 export const DATE_PRESETS = [
   { id: "today", label: "Today" },
   { id: "yesterday", label: "Yesterday" },

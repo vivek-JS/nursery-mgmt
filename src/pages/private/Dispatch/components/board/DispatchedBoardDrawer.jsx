@@ -6,7 +6,9 @@ import DispatchForm from "../../../dashboard/DispatchedForm";
 import { useDispatchVehicleDialogs } from "../../../DispatchedVehicles/useDispatchVehicleDialogs";
 import {
   LOAD_STATE_LABEL,
+  dispatchPageContinuesSameDay,
   formatDispatchDateLabel,
+  keepDispatchesCreatedOn,
   matchesLoadFilter,
   resolveDatePresetRange,
   summarizeDispatchRow,
@@ -36,8 +38,11 @@ async function fetchDispatchPage(page, ymd) {
   const response = await instance.request({}, query);
   const rows = extractList(response);
   const pages = Number(response?.data?.pagination?.pages);
-  const more = Number.isFinite(pages) && pages > 0 ? page < pages : rows.length === PAGE_SIZE;
-  return { rows, more };
+  const apiMore = Number.isFinite(pages) && pages > 0 ? page < pages : rows.length === PAGE_SIZE;
+  return {
+    rows: keepDispatchesCreatedOn(rows, ymd),
+    more: dispatchPageContinuesSameDay(rows, ymd, apiMore),
+  };
 }
 
 export default function DispatchedBoardDrawer({ open, onClose, embedded = false }) {
