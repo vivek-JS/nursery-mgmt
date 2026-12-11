@@ -9,11 +9,9 @@ import {
   DialogTitle,
   IconButton,
   TextField,
-  ToggleButton,
-  ToggleButtonGroup,
   Typography,
 } from "@mui/material";
-import { Close, Edit, FlashOn } from "@mui/icons-material";
+import { Close, FlashOn } from "@mui/icons-material";
 import { API, NetworkManager } from "network/core";
 import { isApiErrorResponse } from "network/core/responseParser";
 import { Toast } from "helpers/toasts/toastHelper";
@@ -91,10 +89,7 @@ export default function DispatchPlantAdjustDialog({
   const [reloadKey, setReloadKey] = useState(0);
   const [saving, setSaving] = useState(false);
   const [rows, setRows] = useState([]);
-  const [deltas, setDeltas] = useState({});
-  const [editingId, setEditingId] = useState("");
-  const [mode, setMode] = useState("add");
-  const [amount, setAmount] = useState("");
+  const [drafts, setDrafts] = useState({});
 
   const dispatchId = idOf(dispatch);
 
@@ -102,10 +97,7 @@ export default function DispatchPlantAdjustDialog({
     if (!open || !dispatchId) return undefined;
     let cancelled = false;
     setRows([]);
-    setDeltas({});
-    setEditingId("");
-    setMode("add");
-    setAmount("");
+    setDrafts({});
     setLoading(true);
     (async () => {
       try {
@@ -133,8 +125,15 @@ export default function DispatchPlantAdjustDialog({
     return () => window.removeEventListener("dispatchCreated", onDispatchChanged);
   }, [open]);
 
+  const typedQty = (row) => {
+    const raw = drafts[row.orderId];
+    if (raw == null || raw === "") return row.dispatchQty;
+    const n = Math.floor(Number(raw));
+    return Number.isFinite(n) ? n : row.dispatchQty;
+  };
+
   const orderTotalSum = rows.reduce((sum, row) => sum + row.totalQty, 0);
-  const vehicleQtySum = rows.reduce((sum, row) => sum + row.dispatchQty + (deltas[row.orderId] || 0), 0);
+  const vehicleQtySum = rows.reduce((sum, row) => sum + typedQty(row), 0);
 
   const title = useMemo(() => {
     const vehicle = String(dispatch?.vehicleName || dispatch?.vehicleNumber || "Vehicle").trim();
@@ -142,36 +141,26 @@ export default function DispatchPlantAdjustDialog({
     return `${vehicle}${transport}`;
   }, [dispatch]);
 
-  const applyDraft = (row) => {
-    const n = Math.max(0, Math.floor(Number(String(amount).replace(/\D/g, "")) || 0));
-    if (!n) {
-      Toast.error("Enter how many plants to add or reduce");
+  const save = async () => {
+    const planned = rows.map((row) => ({ ...row, next: typedQty(row) }));
+    const belowLoaded = planned.find((row) => row.next < row.shedLoaded);
+    if (belowLoaded) {
+      Toast.error(`Cannot go below ${belowLoaded.shedLoaded} plants already loaded`);
       return;
     }
-    const delta = mode === "sub" ? -n : n;
-    const next = row.dispatchQty + (deltas[row.orderId] || 0) + delta;
-    if (next < row.shedLoaded) {
-      Toast.error(`Cannot go below ${row.shedLoaded} plants already loaded`);
-      return;
-    }
-    if (next < 1) {
+    const empty = planned.find((row) => row.next < 1);
+    if (empty) {
       Toast.error("Dispatch quantity must stay at least 1");
       return;
     }
-    setDeltas((prev) => ({ ...prev, [row.orderId]: (prev[row.orderId] || 0) + delta }));
-    setAmount("");
-    setEditingId("");
-  };
-
-  const save = async () => {
-    const changed = rows.filter((row) => (deltas[row.orderId] || 0) !== 0);
+    const changed = planned.filter((row) => row.next !== row.dispatchQty);
     if (!changed.length) {
       Toast.error("Change at least one order");
       return;
     }
-    const orderDispatchDetails = rows.map((row) => ({
+    const orderDispatchDetails = planned.map((row) => ({
       orderId: row.orderId,
-      dispatchQuantity: row.dispatchQty + (deltas[row.orderId] || 0),
+      dispatchQuantity: row.next,
       driverName: row.driverName,
       driverMobile: row.driverMobile,
       vehicleName: row.vehicleName,
@@ -235,87 +224,48 @@ export default function DispatchPlantAdjustDialog({
           <Typography sx={{ fontSize: "0.85rem", color: "#64748b", py: 2 }}>No orders on this vehicle.</Typography>
         ) : (
           rows.map((row) => {
-            const delta = deltas[row.orderId] || 0;
-            const nextQty = row.dispatchQty + delta;
-            const editing = editingId === row.orderId;
+            const raw = drafts[row.orderId] ?? "";
+            const nextQty = typedQty(row);
+            const diff = raw === "" ? 0 : nextQty - row.dispatchQty;
             return (
               <Box
                 key={row.orderId}
                 sx={{ bgcolor: "#fff", border: "1px solid #e2e8f0", borderRadius: 2, p: 1.1 }}
               >
-                <Box sx={{ display: "flex", alignItems: "flex-start", gap: 1 }}>
-                  <Box sx={{ flex: 1, minWidth: 0 }}>
-                    <Typography sx={{ fontWeight: 800, fontSize: "0.88rem" }} noWrap>
-                      {row.farmerName}
-                      {row.orderNo ? ` · #${row.orderNo}` : ""}
-                    </Typography>
-                    <Typography sx={{ fontSize: "0.75rem", color: "#475569" }} noWrap>
-                      {row.plant}
-                    </Typography>
-                    <Typography sx={{ fontSize: "0.78rem", fontWeight: 800, color: "#9a3412", mt: 0.45 }}>
-                      Order total: {row.totalQty.toLocaleString()}
-                    </Typography>
-                    <Typography sx={{ fontSize: "0.75rem", color: "#0f766e", fontWeight: 700 }}>
-                      On this vehicle: {row.dispatchQty.toLocaleString()}
-                      {delta !== 0 ? ` → ${nextQty.toLocaleString()}` : ""}
-                      {row.shedLoaded > 0 ? ` · loaded ${row.shedLoaded.toLocaleString()}` : ""}
-                    </Typography>
-                  </Box>
-                  <IconButton
+                <Typography sx={{ fontWeight: 800, fontSize: "0.88rem" }} noWrap>
+                  {row.farmerName}
+                  {row.orderNo ? ` · #${row.orderNo}` : ""}
+                </Typography>
+                <Typography sx={{ fontSize: "0.75rem", color: "#475569" }} noWrap>
+                  {row.plant}
+                </Typography>
+                <Typography sx={{ fontSize: "0.78rem", fontWeight: 800, color: "#9a3412", mt: 0.45 }}>
+                  Order total: {row.totalQty.toLocaleString()}
+                </Typography>
+                <Typography sx={{ fontSize: "0.75rem", color: "#0f766e", fontWeight: 700 }}>
+                  On this vehicle: {row.dispatchQty.toLocaleString()}
+                  {row.shedLoaded > 0 ? ` · loaded ${row.shedLoaded.toLocaleString()}` : ""}
+                </Typography>
+                <Box sx={{ display: "flex", alignItems: "center", gap: 1, mt: 0.8 }}>
+                  <TextField
                     size="small"
-                    aria-label="Change plants"
-                    onClick={() => {
-                      setEditingId(editing ? "" : row.orderId);
-                      setMode(delta < 0 ? "sub" : "add");
-                      setAmount("");
+                    value={raw}
+                    placeholder="किती रोपे"
+                    inputMode="numeric"
+                    autoFocus={rows.length === 1}
+                    onChange={(event) => {
+                      const digits = event.target.value.replace(/\D/g, "");
+                      setDrafts((prev) => ({ ...prev, [row.orderId]: digits }));
                     }}
-                    sx={{ color: "#4f46e5" }}
-                  >
-                    <Edit fontSize="small" />
-                  </IconButton>
+                    sx={{ width: 140 }}
+                  />
+                  {raw !== "" && diff !== 0 ? (
+                    <Typography sx={{ fontWeight: 800, fontSize: "0.85rem", color: diff < 0 ? "#9a3412" : "#166534" }}>
+                      {diff < 0 ? `−${Math.abs(diff).toLocaleString()}` : `+${diff.toLocaleString()}`}
+                      {diff < 0 ? ` · order total ${row.totalQty.toLocaleString()}` : ""}
+                    </Typography>
+                  ) : null}
                 </Box>
-                {editing ? (
-                  <Box sx={{ mt: 1, display: "flex", flexDirection: "column", gap: 0.8 }}>
-                    <ToggleButtonGroup
-                      exclusive
-                      size="small"
-                      value={mode}
-                      onChange={(_, value) => {
-                        if (value) setMode(value);
-                      }}
-                    >
-                      <ToggleButton value="add" sx={{ textTransform: "none", fontWeight: 800 }}>
-                        वाढवा
-                      </ToggleButton>
-                      <ToggleButton value="sub" sx={{ textTransform: "none", fontWeight: 800 }}>
-                        कमी
-                      </ToggleButton>
-                    </ToggleButtonGroup>
-                    {mode === "sub" ? (
-                      <Typography sx={{ fontSize: "0.8rem", fontWeight: 800, color: "#9a3412" }}>
-                        कमी करताना ऑर्डर एकूण {row.totalQty.toLocaleString()} रोपे
-                      </Typography>
-                    ) : null}
-                    <Box sx={{ display: "flex", gap: 0.8, alignItems: "center" }}>
-                      <TextField
-                        size="small"
-                        value={amount}
-                        placeholder="किती रोपे"
-                        inputMode="numeric"
-                        onChange={(event) => setAmount(event.target.value.replace(/\D/g, ""))}
-                        sx={{ width: 140 }}
-                      />
-                      <Button
-                        variant="contained"
-                        size="small"
-                        onClick={() => applyDraft(row)}
-                        sx={{ textTransform: "none", fontWeight: 800, bgcolor: "#16a34a", "&:hover": { bgcolor: "#15803d" } }}
-                      >
-                        Set
-                      </Button>
-                    </Box>
-                  </Box>
-                ) : null}
               </Box>
             );
           })
