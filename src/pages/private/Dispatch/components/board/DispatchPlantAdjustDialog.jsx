@@ -265,9 +265,18 @@ export default function DispatchPlantAdjustDialog({
                     sx={{ width: 140 }}
                   />
                   {change != null && change !== 0 && result != null ? (
-                    <Typography sx={{ fontWeight: 800, fontSize: "0.85rem", color: change > 0 ? "#166534" : "#9a3412" }}>
-                      {row.totalQty.toLocaleString()} {change > 0 ? "+" : "−"} {Math.abs(change).toLocaleString()} = {result.toLocaleString()}
-                    </Typography>
+                    <Box sx={{ minWidth: 0 }}>
+                      <Typography sx={{ fontWeight: 800, fontSize: "0.85rem", color: change > 0 && result >= row.shedLoaded ? "#166534" : "#9a3412" }}>
+                        {row.totalQty.toLocaleString()} {change > 0 ? "+" : "−"} {Math.abs(change).toLocaleString()} = {result.toLocaleString()}
+                      </Typography>
+                      <Typography sx={{ fontSize: "0.75rem", fontWeight: 800, color: change > 0 && result >= row.shedLoaded ? "#166534" : "#9a3412" }}>
+                        {change < 0 || result < row.shedLoaded
+                          ? result < row.shedLoaded
+                            ? `कमी · ${(row.shedLoaded - result).toLocaleString()} below loaded ${row.shedLoaded.toLocaleString()}`
+                            : `कमी · ${(result - row.shedLoaded).toLocaleString()} remaining after loaded ${row.shedLoaded.toLocaleString()}`
+                          : `वाढवणे · ${(result - row.shedLoaded).toLocaleString()} remaining after loaded ${row.shedLoaded.toLocaleString()}`}
+                      </Typography>
+                    </Box>
                   ) : null}
                 </Box>
               </Box>
