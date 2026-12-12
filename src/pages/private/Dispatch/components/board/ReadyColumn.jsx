@@ -156,7 +156,8 @@ export default function ReadyColumn({ orders, loading, stagedIds, selectedIds, o
         <PlaceVarietySummary
           rows={talukaSummary}
           activePlace={talukaFilter}
-          onPlaceClick={(place) => setTalukaFilter((prev) => (prev === place ? "" : place))}
+          allCount={available.length}
+          onPlaceClick={(place) => setTalukaFilter(place || "")}
         />
         <Box
           sx={{

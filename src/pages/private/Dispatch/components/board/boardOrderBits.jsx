@@ -60,9 +60,33 @@ export function PlaceChip({ taluka, village }) {
   );
 }
 
-/** Compact strip: "Jmane · R G9 · 2 order · 4,500" */
-export function PlaceVarietySummary({ rows, activePlace, onPlaceClick }) {
+function summaryChipSx(active) {
+  return {
+    border: "1px solid",
+    borderColor: active ? "#93c5fd" : "#e2e8f0",
+    bgcolor: active ? "#dbeafe" : "#f8fafc",
+    color: active ? "#1d4ed8" : "#334155",
+    borderRadius: 99,
+    px: 1,
+    py: 0.3,
+    fontSize: "0.68rem",
+    fontWeight: 800,
+    lineHeight: 1.25,
+    whiteSpace: "nowrap",
+    cursor: "pointer",
+    fontFamily: "inherit",
+  };
+}
+
+/** Compact strip: "Jmane · R G9 · 2 order · 4,500" — includes an All chip when onPlaceClick is set. */
+export function PlaceVarietySummary({ rows, activePlace, onPlaceClick, allCount }) {
   if (!rows?.length) return null;
+  const showAll = typeof onPlaceClick === "function";
+  const allActive = showAll && !activePlace;
+  const totalOrders =
+    allCount != null
+      ? Number(allCount) || 0
+      : rows.reduce((sum, row) => sum + (Number(row.orders) || 0), 0);
   return (
     <Box
       sx={{
@@ -77,6 +101,17 @@ export function PlaceVarietySummary({ rows, activePlace, onPlaceClick }) {
         "&::-webkit-scrollbar-thumb": { bgcolor: "#94a3b8", borderRadius: 99 },
       }}
     >
+      {showAll ? (
+        <Box
+          component="button"
+          type="button"
+          onClick={() => onPlaceClick("")}
+          title="All places"
+          sx={summaryChipSx(allActive)}
+        >
+          All{totalOrders ? ` · ${totalOrders}` : ""}
+        </Box>
+      ) : null}
       {rows.map((row) => {
         const active = Boolean(activePlace) && activePlace === row.place;
         const label = `${row.place} · ${row.variety} · ${row.orders} ${
@@ -85,25 +120,11 @@ export function PlaceVarietySummary({ rows, activePlace, onPlaceClick }) {
         return (
           <Box
             key={`${row.place}-${row.variety}`}
-            component={onPlaceClick ? "button" : "span"}
-            type={onPlaceClick ? "button" : undefined}
-            onClick={onPlaceClick ? () => onPlaceClick(row.place) : undefined}
+            component="button"
+            type="button"
+            onClick={() => onPlaceClick(row.place)}
             title={label}
-            sx={{
-              border: "1px solid",
-              borderColor: active ? "#93c5fd" : "#e2e8f0",
-              bgcolor: active ? "#dbeafe" : "#f8fafc",
-              color: active ? "#1d4ed8" : "#334155",
-              borderRadius: 99,
-              px: 1,
-              py: 0.3,
-              fontSize: "0.68rem",
-              fontWeight: 800,
-              lineHeight: 1.25,
-              whiteSpace: "nowrap",
-              cursor: onPlaceClick ? "pointer" : "default",
-              fontFamily: "inherit",
-            }}
+            sx={summaryChipSx(active)}
           >
             {label}
           </Box>

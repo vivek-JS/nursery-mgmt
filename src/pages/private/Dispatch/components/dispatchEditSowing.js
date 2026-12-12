@@ -70,10 +70,11 @@ export function sowingEditOpen(order) {
 async function previewMortalityForNeed(orderId, need) {
   if (!orderId || need < 1) return null
   try {
-    const res = await NetworkManager(API.sowing.GET_MORTALITY_COVER).request(null, {
-      pathParams: [orderId],
-      need,
-    })
+    const res = await NetworkManager(API.sowing.GET_MORTALITY_COVER).request(
+      null,
+      { pathParams: [orderId], need },
+      { silent: true }
+    )
     if (!res?.success && res?.data?.success === false) return null
     return res?.data?.data || res?.data || null
   } catch (err) {

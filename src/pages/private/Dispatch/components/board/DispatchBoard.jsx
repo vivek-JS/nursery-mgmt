@@ -55,7 +55,7 @@ export default function DispatchBoard() {
 
   const [dayKey, setDayKey] = useState("TODAY");
   const [selectedIds, setSelectedIds] = useState(() => new Set());
-  const [fleetAssignment, setFleetAssignment] = useState(emptyFleetAssignment);
+  const [fleetAssignment, setFleetAssignment] = useState(() => emptyFleetAssignment());
   const [ownerFleet, setOwnerFleet] = useState({ drivers: [], vehicles: [] });
   const [stagedByVehicle, setStagedByVehicle] = useState({});
   const [dispatching, setDispatching] = useState(false);
@@ -246,6 +246,8 @@ export default function DispatchBoard() {
       const transportId = created?.transportId;
       Toast.success(transportId ? `Dispatched #${transportId}` : "Dispatched");
       setStagedByVehicle((prev) => ({ ...prev, [vehicleId]: [] }));
+      setFleetAssignment(emptyFleetAssignment());
+      setSelectedIds(new Set());
       if (typeof window !== "undefined") window.dispatchEvent(new CustomEvent("dispatchCreated"));
       await refresh();
     } catch (error) {

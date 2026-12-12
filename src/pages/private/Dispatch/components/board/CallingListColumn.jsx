@@ -61,7 +61,8 @@ export default function CallingListColumn({
         <PlaceVarietySummary
           rows={talukaSummary}
           activePlace={talukaFilter}
-          onPlaceClick={(place) => setTalukaFilter((prev) => (prev === place ? "" : place))}
+          allCount={orders.length}
+          onPlaceClick={(place) => setTalukaFilter(place || "")}
         />
         <CallingListFilters
           filters={filters}
