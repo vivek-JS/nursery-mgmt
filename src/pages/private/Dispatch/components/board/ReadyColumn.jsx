@@ -15,6 +15,7 @@ import {
   orderTaluka,
   orderVariety,
   orderVillage,
+  orderPaymentSummary,
   varietyTotals,
   canSplitBoardOrder,
   placeVarietyTotals,
@@ -312,6 +313,7 @@ export default function ReadyColumn({ orders, loading, stagedIds, selectedIds, o
                           taluka={orderTaluka(order)}
                           village={orderVillage(order)}
                           phone={orderPhone(order)}
+                          payment={orderPaymentSummary(order)}
                         />
                       </Box>
                       <DayChip

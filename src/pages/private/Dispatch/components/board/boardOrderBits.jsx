@@ -153,11 +153,14 @@ export function formatPhoneLabel(phone) {
   return `${digits.slice(0, 5)} ${digits.slice(5)}`;
 }
 
-export function PhoneLabel({ phone, showMissing = false }) {
+export function PhoneLabel({ phone, showMissing = false, emphasize = false }) {
   if (!phone) {
     if (!showMissing) return null;
     return (
-      <Typography component="span" sx={{ fontSize: "0.7rem", fontWeight: 700, color: "#94a3b8" }}>
+      <Typography
+        component="span"
+        sx={{ fontSize: emphasize ? "0.78rem" : "0.7rem", fontWeight: 800, color: "#94a3b8" }}
+      >
         No mobile
       </Typography>
     );
@@ -170,8 +173,8 @@ export function PhoneLabel({ phone, showMissing = false }) {
         display: "inline-block",
         mt: 0.15,
         color: "#1d4ed8",
-        fontSize: "0.8rem",
-        fontWeight: 800,
+        fontSize: emphasize ? "0.92rem" : "0.8rem",
+        fontWeight: 900,
         letterSpacing: "0.01em",
         textDecoration: "none",
         whiteSpace: "nowrap",
@@ -183,23 +186,81 @@ export function PhoneLabel({ phone, showMissing = false }) {
   );
 }
 
-export function OrderMeta({ variety, count, taluka, village, phone, showMissingPhone = false }) {
+export function PaymentLine({ collected, remaining, remark }) {
+  const paid = Math.max(0, Number(collected) || 0);
+  const due = Math.max(0, Number(remaining) || 0);
+  if (paid <= 0 && due <= 0) return null;
+  const title = remark ? `Remark: ${remark}` : undefined;
   return (
-    <Box sx={{ display: "flex", flexDirection: "column", alignItems: "flex-start", gap: 0.45, mt: 0.45, minWidth: 0 }}>
-      <Box sx={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: 0.7, minWidth: 0 }}>
-        <VarietyCount variety={variety} count={count} />
-        <MetaDivider />
-        <PlaceChip taluka={taluka} village={village} />
-      </Box>
-      {phone || showMissingPhone ? <PhoneLabel phone={phone} showMissing={showMissingPhone} /> : null}
+    <Box
+      title={title}
+      sx={{
+        display: "inline-flex",
+        alignItems: "center",
+        flexWrap: "wrap",
+        gap: 0.55,
+        minWidth: 0,
+        maxWidth: "100%",
+      }}
+    >
+      <Typography component="span" sx={{ fontSize: "0.7rem", fontWeight: 800, color: "#166534", whiteSpace: "nowrap" }}>
+        Paid ₹{paid.toLocaleString("en-IN")}
+      </Typography>
+      <MetaDivider />
+      <Typography
+        component="span"
+        sx={{
+          fontSize: "0.7rem",
+          fontWeight: 800,
+          color: due > 0 ? "#9a3412" : "#64748b",
+          whiteSpace: "nowrap",
+        }}
+      >
+        Due ₹{due.toLocaleString("en-IN")}
+      </Typography>
     </Box>
   );
 }
 
-export function VarietyCount({ variety, count }) {
+export function OrderMeta({
+  variety,
+  count,
+  taluka,
+  village,
+  phone,
+  showMissingPhone = false,
+  emphasize = false,
+  payment,
+}) {
+  return (
+    <Box sx={{ display: "flex", flexDirection: "column", alignItems: "flex-start", gap: 0.45, mt: 0.45, minWidth: 0 }}>
+      <Box sx={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: 0.7, minWidth: 0 }}>
+        <VarietyCount variety={variety} count={count} emphasize={emphasize} />
+        <MetaDivider />
+        <PlaceChip taluka={taluka} village={village} />
+      </Box>
+      {phone || showMissingPhone ? (
+        <PhoneLabel phone={phone} showMissing={showMissingPhone} emphasize={emphasize} />
+      ) : null}
+      {payment ? (
+        <PaymentLine collected={payment.collected} remaining={payment.remaining} remark={payment.remark} />
+      ) : null}
+    </Box>
+  );
+}
+
+export function VarietyCount({ variety, count, emphasize = false }) {
   return (
     <Box sx={{ display: "inline-flex", alignItems: "center", gap: 0.45, minWidth: 0, maxWidth: "100%" }}>
-      <Typography component="span" sx={{ fontSize: "0.72rem", fontWeight: 700, color: "#334155" }} noWrap>
+      <Typography
+        component="span"
+        sx={{
+          fontSize: emphasize ? "0.86rem" : "0.72rem",
+          fontWeight: emphasize ? 900 : 700,
+          color: "#0f172a",
+        }}
+        noWrap
+      >
         {variety || "Variety"}
       </Typography>
       <Box
@@ -209,7 +270,7 @@ export function VarietyCount({ variety, count }) {
           borderRadius: 99,
           bgcolor: "#e0e7ff",
           color: "#3730a3",
-          fontSize: "0.68rem",
+          fontSize: emphasize ? "0.74rem" : "0.68rem",
           fontWeight: 800,
           lineHeight: 1.5,
           whiteSpace: "nowrap",

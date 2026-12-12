@@ -13,6 +13,7 @@ import {
   orderTaluka,
   orderVariety,
   orderVillage,
+  orderPaymentSummary,
   canSplitBoardOrder,
   placeVarietyTotals,
 } from "./orderBoardUtils";
@@ -98,9 +99,9 @@ export default function CallingListColumn({
             return (
               <Box key={id || orderPublicId(order)} sx={orderRowSx}>
                 <Box sx={{ flex: 1, minWidth: 0 }}>
-                  <Typography sx={{ fontWeight: 800, fontSize: "0.8rem", color: "#0f172a", lineHeight: 1.25 }} noWrap>
+                  <Typography sx={{ fontWeight: 900, fontSize: "0.95rem", color: "#0f172a", lineHeight: 1.25 }} noWrap>
                     {orderFarmerName(order)}
-                    <Box component="span" sx={{ ml: 0.6, fontWeight: 600, color: "#94a3b8", fontSize: "0.66rem" }}>
+                    <Box component="span" sx={{ ml: 0.6, fontWeight: 700, color: "#94a3b8", fontSize: "0.72rem" }}>
                       {orderPublicId(order)}
                     </Box>
                   </Typography>
@@ -111,6 +112,8 @@ export default function CallingListColumn({
                     village={orderVillage(order)}
                     phone={phone}
                     showMissingPhone
+                    emphasize
+                    payment={orderPaymentSummary(order)}
                   />
                 </Box>
                 <DayChip

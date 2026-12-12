@@ -1,5 +1,12 @@
 import moment from "moment";
-import { buildBoardDispatchPayload, orderDayBucket, orderDayLabel, orderDeliveryDayLabel, varietyTotals } from "./orderBoardUtils";
+import {
+  buildBoardDispatchPayload,
+  orderDayBucket,
+  orderDayLabel,
+  orderDeliveryDayLabel,
+  orderPaymentSummary,
+  varietyTotals,
+} from "./orderBoardUtils";
 
 test("today is Aaj only", () => {
   const order = { deliveryDate: moment().format("YYYY-MM-DD") };
@@ -66,6 +73,19 @@ test("board dispatch sends the assigned vehicle and the remaining quantity", () 
     driverName: "Ramesh (99999)",
   });
   expect(payload.plantsDetails).toBeUndefined();
+});
+
+test("payment summary prefers board API fields then falls back to payment rows", () => {
+  expect(
+    orderPaymentSummary({ paymentCollected: 1000, paymentRemaining: 500, paymentRemark: "cash" })
+  ).toEqual({ collected: 1000, remaining: 500, remark: "cash" });
+  expect(
+    orderPaymentSummary({
+      numberOfPlants: 100,
+      rate: 10,
+      payment: [{ paidAmount: 400, paymentStatus: "COLLECTED", remark: "UPI" }],
+    })
+  ).toEqual({ collected: 400, remaining: 600, remark: "UPI" });
 });
 
 test("a saved target date of today stays Aaj", () => {

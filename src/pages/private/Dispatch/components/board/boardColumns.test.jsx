@@ -27,6 +27,9 @@ function order(overrides = {}) {
     _id: "a1",
     orderId: "4195",
     numberOfPlants: 1200,
+    rate: 10,
+    paymentCollected: 5000,
+    paymentRemaining: 7000,
     deliveryDate: moment().format("YYYY-MM-DD"),
     farmer: { name: "Kiran chaudhari", village: "Abit Khind", taluka: "Raver", mobileNumber: "9876543210" },
     plantSubtype: { name: "Grand Naine" },
@@ -69,6 +72,8 @@ test("calling rows show variety, count, highlighted place, and Aaj without the d
   expect(screen.getByText((1200).toLocaleString())).toBeInTheDocument();
   expect(screen.getByText("Raver → Abit Khind")).toBeInTheDocument();
   expect(screen.getByRole("link", { name: /98765 43210/ })).toBeInTheDocument();
+  expect(screen.getByText(/Paid ₹5,000/)).toBeInTheDocument();
+  expect(screen.getByText(/Due ₹7,000/)).toBeInTheDocument();
   expect(screen.queryByText(moment().format("DD/MM"))).not.toBeInTheDocument();
   expect(screen.getByPlaceholderText("Plant")).toBeInTheDocument();
   expect(screen.getByPlaceholderText("Variety")).toBeInTheDocument();

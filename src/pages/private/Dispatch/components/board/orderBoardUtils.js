@@ -69,6 +69,40 @@ export function orderPlantCount(order) {
   return Number.isFinite(n) ? n : 0;
 }
 
+const COLLECTED_PAYMENT = new Set(["COLLECTED", "BANK_VERIFIED"]);
+
+/** Collected / remaining for board rows (uses API summary when present). */
+export function orderPaymentSummary(order) {
+  const collectedHint = Number(order?.paymentCollected);
+  const remainingHint = Number(order?.paymentRemaining);
+  if (Number.isFinite(collectedHint) && Number.isFinite(remainingHint)) {
+    return {
+      collected: Math.max(0, collectedHint),
+      remaining: Math.max(0, remainingHint),
+      remark: String(order?.paymentRemark || "").trim(),
+    };
+  }
+  const booked = Number(order?.numberOfPlants ?? order?.quantity ?? 0) || 0;
+  const extra = Number(order?.additionalPlants) || 0;
+  const rate = Number(order?.rate) || 0;
+  const total = Math.max(0, rate * (booked + extra));
+  const payments = Array.isArray(order?.payment) ? order.payment : [];
+  const collected = payments.reduce((sum, row) => {
+    const status = String(row?.paymentStatus || "").toUpperCase();
+    if (status && !COLLECTED_PAYMENT.has(status)) return sum;
+    return sum + (Number(row?.paidAmount) || 0);
+  }, 0);
+  const remark = payments
+    .map((row) => String(row?.remark || "").trim())
+    .filter(Boolean)
+    .slice(-1)[0] || "";
+  return {
+    collected: Math.max(0, collected),
+    remaining: Math.max(0, total - collected),
+    remark,
+  };
+}
+
 /** Plants still to send. Falls back to the order size when remaining is not set. */
 export function orderDispatchQuantity(order) {
   const remaining = Number(order?.remainingPlants);
