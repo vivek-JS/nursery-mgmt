@@ -60,6 +60,7 @@ export default function VehiclesColumn({
       sx={{
         bgcolor: over ? "#f8fbff" : "#fff",
         borderRadius: 3,
+        height: "100%",
         minHeight: 0,
         display: "flex",
         flexDirection: "column",

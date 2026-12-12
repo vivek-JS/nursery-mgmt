@@ -317,7 +317,7 @@ export default function DispatchBoard() {
 
   return (
     <BoardUiProvider fontScale={layoutPrefs.fontScale}>
-    <Box sx={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column" }}>
+    <Box sx={{ flex: 1, minHeight: 0, height: "100%", display: "flex", flexDirection: "column", overflow: "hidden" }}>
       <Box sx={{ display: "flex", alignItems: "center", gap: 0.5, mb: 1, px: 0.25 }}>
         <Typography sx={{ flex: 1, color: "#475569", fontSize: "0.78rem", fontWeight: 700 }}>
           Tick ready orders first, then pick a vehicle. Drag column edges to resize · A± for text size.
@@ -359,7 +359,16 @@ export default function DispatchBoard() {
           gap: { xs: 1.25, lg: 0 },
           columnGap: { lg: 0 },
           overflow: { xs: "auto", lg: "hidden" },
-          "& > .board-col": { minHeight: 0, minWidth: 0, height: { lg: "100%" }, overflow: "hidden" },
+          "& > .board-col": {
+            minHeight: 0,
+            minWidth: 0,
+            height: { lg: "100%" },
+            maxHeight: { lg: "100%" },
+            overflow: "hidden",
+            display: "flex",
+            flexDirection: "column",
+            "& > *": { flex: "1 1 0", minHeight: 0, height: "100%", maxHeight: "100%" },
+          },
         }}
       >
         <Box className="board-col">

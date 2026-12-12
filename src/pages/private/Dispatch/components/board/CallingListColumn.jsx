@@ -22,6 +22,7 @@ import {
 const columnShell = {
   bgcolor: "#fff",
   borderRadius: 3,
+  height: "100%",
   minHeight: 0,
   display: "flex",
   flexDirection: "column",
@@ -56,7 +57,18 @@ export default function CallingListColumn({
 
   return (
     <Box sx={{ ...columnShell, borderTop: "4px solid #f97316" }}>
-      <Box sx={{ flex: "0 1 auto", maxHeight: "68%", minHeight: 0, overflowY: "auto", px: 1.15, pt: 1, pb: 0.75 }}>
+      <Box
+        sx={{
+          flex: "0 0 auto",
+          maxHeight: "42%",
+          minHeight: 0,
+          overflowY: "auto",
+          px: 1.15,
+          pt: 1,
+          pb: 0.75,
+          borderBottom: "1px solid #e2e8f0",
+        }}
+      >
         <Box sx={{ display: "flex", alignItems: "center", gap: 0.75, mb: 0.7 }}>
           <Typography sx={{ fontWeight: 800, fontSize: "0.92rem", color: "#0f172a" }}>1. Calling list</Typography>
           <CountBadge value={orders.length} />
@@ -83,7 +95,15 @@ export default function CallingListColumn({
           const el = event.currentTarget;
           if (el.scrollHeight - el.scrollTop - el.clientHeight < 96) onLoadMore?.();
         }}
-        sx={{ flex: 1, minHeight: 0, overflow: "auto", px: 1, pb: 1 }}
+        sx={{
+          flex: "1 1 0",
+          minHeight: 0,
+          overflowY: "auto",
+          overflowX: "hidden",
+          WebkitOverflowScrolling: "touch",
+          px: 1,
+          pb: 1,
+        }}
       >
         {loading && !orders.length ? (
           <Box sx={{ display: "flex", justifyContent: "center", py: 4 }}>
