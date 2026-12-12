@@ -1,5 +1,14 @@
-import React, { useEffect, useState, useCallback } from "react";
-import { ChevronDown, ChevronUp, Truck } from "lucide-react";
+import React, { useEffect, useState, useCallback, useMemo } from "react";
+import {
+  Autocomplete,
+  Box,
+  CircularProgress,
+  Collapse,
+  IconButton,
+  TextField,
+  Typography,
+} from "@mui/material";
+import { ExpandLess, ExpandMore, LocalShipping } from "@mui/icons-material";
 import {
   loadFleetOwners,
   loadFleetForOwner,
@@ -8,8 +17,30 @@ import {
   emptyFleetAssignment,
 } from "./fleetPickersUtils";
 
-const inputClass =
-  "mt-1 block w-full border border-slate-300 rounded-lg shadow-sm p-2.5 bg-white text-sm disabled:bg-slate-100 disabled:text-slate-500";
+const fieldSx = {
+  "& .MuiOutlinedInput-root": {
+    borderRadius: 2,
+    bgcolor: "#fff",
+    fontSize: "0.84rem",
+    fontWeight: 700,
+  },
+  "& .MuiOutlinedInput-input": { py: 0.85 },
+  "& .MuiInputLabel-root": { fontSize: "0.78rem", fontWeight: 800 },
+};
+
+const listboxSx = {
+  maxHeight: 280,
+  "& .MuiAutocomplete-option": {
+    fontSize: "0.86rem",
+    fontWeight: 700,
+    py: 0.85,
+    minHeight: 36,
+  },
+};
+
+function optionId(row) {
+  return getFleetDriverId(row);
+}
 
 /**
  * @param {{
@@ -30,7 +61,6 @@ export default function FleetAssignmentPanel({
   compact = false,
   showRemarks = true,
   autoSelectSingle = true,
-  mui = false,
   remarksExpandedDefault = false,
 }) {
   const v = { ...emptyFleetAssignment(), ...(value || {}) };
@@ -69,7 +99,7 @@ export default function FleetAssignmentPanel({
     if (!v.ownerId) {
       setDrivers([]);
       setVehicles([]);
-      return;
+      return undefined;
     }
     let cancelled = false;
     (async () => {
@@ -93,190 +123,224 @@ export default function FleetAssignmentPanel({
     };
   }, [v.ownerId, autoSelectSingle]);
 
+  const ownerOptions = useMemo(
+    () =>
+      owners.map((o) => ({
+        id: optionId(o),
+        label: String(o.name || optionId(o)).trim() || "Owner",
+        raw: o,
+      })),
+    [owners]
+  );
+  const driverOptions = useMemo(
+    () =>
+      drivers.map((d) => ({
+        id: optionId(d),
+        label: formatFleetDriverLabel(d) || optionId(d) || "Driver",
+        raw: d,
+      })),
+    [drivers]
+  );
+  const vehicleOptions = useMemo(
+    () =>
+      vehicles.map((veh) => ({
+        id: optionId(veh),
+        label:
+          [veh.number, veh.name].filter(Boolean).join(" — ") || optionId(veh) || "Vehicle",
+        raw: veh,
+      })),
+    [vehicles]
+  );
+
+  const selectedOwner = ownerOptions.find((o) => o.id === v.ownerId) || null;
+  const selectedDriver = driverOptions.find((o) => o.id === v.driverId) || null;
+  const selectedVehicle = vehicleOptions.find((o) => o.id === v.vehicleId) || null;
+
   const onOwnerChange = (ownerId) => {
     onChange({
       ...v,
-      ownerId,
+      ownerId: ownerId || "",
       driverId: "",
       vehicleId: "",
     });
   };
 
-  const SelectField = mui
-    ? MuiSelectField
-    : ({ label, children, ...rest }) => (
-        <div>
-          <label className="block text-xs font-medium text-slate-600">{label}</label>
-          <select className={inputClass} {...rest}>
-            {children}
-          </select>
-        </div>
-      );
-
   return (
-    <div
-      className={`rounded-xl border border-slate-200 bg-slate-50/60 ${
-        compact ? "p-3 space-y-3" : "p-4 space-y-4"
-      }`}
+    <Box
+      sx={{
+        borderRadius: 2.5,
+        border: "1px solid #e2e8f0",
+        bgcolor: "#f8fafc",
+        p: compact ? 1.1 : 1.5,
+        display: "flex",
+        flexDirection: "column",
+        gap: compact ? 1 : 1.25,
+      }}
     >
-      <div className="flex items-center gap-2 text-sm font-semibold text-slate-800">
-        <Truck className="text-slate-600 shrink-0" size={18} />
-        Transport assignment
-      </div>
+      <Box sx={{ display: "flex", alignItems: "center", gap: 0.75 }}>
+        <LocalShipping sx={{ fontSize: 18, color: "#64748b" }} />
+        <Typography sx={{ fontWeight: 800, fontSize: "0.82rem", color: "#0f172a", flex: 1 }}>
+          Transport assignment
+        </Typography>
+        {loadingOwners || loadingFleet ? <CircularProgress size={14} /> : null}
+      </Box>
 
-      {(loadingOwners || loadingFleet) && (
-        <div className="h-1 w-full bg-slate-200 rounded overflow-hidden">
-          <div className="h-full bg-blue-500 animate-pulse w-1/2" />
-        </div>
-      )}
-
-      <div
-        className={`grid gap-3 ${
-          compact ? "grid-cols-1" : "grid-cols-1 sm:grid-cols-3"
-        }`}
+      <Box
+        sx={{
+          display: "grid",
+          gap: 1,
+          gridTemplateColumns: compact ? "1fr" : { xs: "1fr", sm: "1fr 1fr 1fr" },
+        }}
       >
-        <SelectField
-          label="Owner"
-          value={v.ownerId}
-          onChange={(e) => onOwnerChange(e.target.value)}
+        <Autocomplete
+          size="small"
+          options={ownerOptions}
+          value={selectedOwner}
+          loading={loadingOwners}
           disabled={disabled || loadingOwners}
-          required
-        >
-          <option value="">Select owner</option>
-          {owners.map((o) => (
-            <option key={getFleetDriverId(o)} value={getFleetDriverId(o)}>
-              {o.name || getFleetDriverId(o)}
-            </option>
-          ))}
-        </SelectField>
+          onChange={(_, option) => onOwnerChange(option?.id || "")}
+          getOptionLabel={(option) => option?.label || ""}
+          isOptionEqualToValue={(a, b) => a?.id === b?.id}
+          filterOptions={(options, state) => {
+            const q = String(state.inputValue || "")
+              .trim()
+              .toLowerCase();
+            if (!q) return options;
+            return options.filter((row) => row.label.toLowerCase().includes(q));
+          }}
+          ListboxProps={{ sx: listboxSx }}
+          renderInput={(params) => (
+            <TextField
+              {...params}
+              label="Owner"
+              placeholder="Search owner…"
+              required
+              sx={fieldSx}
+            />
+          )}
+        />
 
-        <SelectField
-          label="Driver"
-          value={v.driverId}
-          onChange={(e) => patch({ driverId: e.target.value })}
+        <Autocomplete
+          size="small"
+          options={driverOptions}
+          value={selectedDriver}
+          loading={loadingFleet}
           disabled={disabled || !v.ownerId || loadingFleet}
-          required
-        >
-          <option value="">Select driver</option>
-          {drivers.map((d) => (
-            <option key={getFleetDriverId(d)} value={getFleetDriverId(d)}>
-              {formatFleetDriverLabel(d)}
-            </option>
-          ))}
-        </SelectField>
+          onChange={(_, option) => patch({ driverId: option?.id || "" })}
+          getOptionLabel={(option) => option?.label || ""}
+          isOptionEqualToValue={(a, b) => a?.id === b?.id}
+          filterOptions={(options, state) => {
+            const q = String(state.inputValue || "")
+              .trim()
+              .toLowerCase();
+            if (!q) return options;
+            return options.filter((row) => row.label.toLowerCase().includes(q));
+          }}
+          ListboxProps={{ sx: listboxSx }}
+          renderInput={(params) => (
+            <TextField
+              {...params}
+              label="Driver"
+              placeholder={v.ownerId ? "Search driver…" : "Pick owner first"}
+              required
+              sx={fieldSx}
+            />
+          )}
+        />
 
-        <SelectField
-          label="Vehicle"
-          value={v.vehicleId}
-          onChange={(e) => patch({ vehicleId: e.target.value })}
+        <Autocomplete
+          size="small"
+          options={vehicleOptions}
+          value={selectedVehicle}
+          loading={loadingFleet}
           disabled={disabled || !v.ownerId || loadingFleet}
-          required
-        >
-          <option value="">Select vehicle</option>
-          {vehicles.map((veh) => (
-            <option key={getFleetDriverId(veh)} value={getFleetDriverId(veh)}>
-              {[veh.number, veh.name].filter(Boolean).join(" — ") || getFleetDriverId(veh)}
-            </option>
-          ))}
-        </SelectField>
-      </div>
+          onChange={(_, option) => patch({ vehicleId: option?.id || "" })}
+          getOptionLabel={(option) => option?.label || ""}
+          isOptionEqualToValue={(a, b) => a?.id === b?.id}
+          filterOptions={(options, state) => {
+            const q = String(state.inputValue || "")
+              .trim()
+              .toLowerCase();
+            if (!q) return options;
+            return options.filter((row) => row.label.toLowerCase().includes(q));
+          }}
+          ListboxProps={{ sx: listboxSx }}
+          renderInput={(params) => (
+            <TextField
+              {...params}
+              label="Vehicle"
+              placeholder={v.ownerId ? "Search vehicle…" : "Pick owner first"}
+              required
+              sx={fieldSx}
+            />
+          )}
+        />
+      </Box>
 
       {showRemarks ? (
-        <div className="border-t border-slate-200 pt-3">
-          <button
+        <Box sx={{ borderTop: "1px solid #e2e8f0", pt: 0.75 }}>
+          <Box
+            component="button"
             type="button"
-            onClick={() => setRemarksOpen((o) => !o)}
-            className="flex items-center gap-1 text-xs font-semibold text-slate-700 hover:text-slate-900"
+            onClick={() => setRemarksOpen((open) => !open)}
+            sx={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: 0.35,
+              border: 0,
+              bgcolor: "transparent",
+              cursor: "pointer",
+              p: 0,
+              fontFamily: "inherit",
+              fontSize: "0.72rem",
+              fontWeight: 800,
+              color: "#475569",
+            }}
           >
-            {remarksOpen ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
+            {remarksOpen ? <ExpandLess sx={{ fontSize: 16 }} /> : <ExpandMore sx={{ fontSize: 16 }} />}
             Transport notes (optional)
-          </button>
-          {remarksOpen ? (
-            <div className="mt-3 grid grid-cols-1 gap-3">
-              <div>
-                <label className="block text-xs font-medium text-slate-600">Route notes</label>
-                <textarea
-                  rows={2}
-                  className={inputClass}
-                  placeholder="Loading time, area, sequence…"
-                  value={v.routeNotes}
-                  onChange={(e) => patch({ routeNotes: e.target.value })}
+          </Box>
+          <Collapse in={remarksOpen}>
+            <Box sx={{ mt: 1, display: "grid", gap: 1 }}>
+              <TextField
+                size="small"
+                multiline
+                minRows={2}
+                label="Route notes"
+                placeholder="Loading time, area, sequence…"
+                value={v.routeNotes}
+                onChange={(event) => patch({ routeNotes: event.target.value })}
+                disabled={disabled}
+                sx={fieldSx}
+              />
+              <Box sx={{ display: "grid", gap: 1, gridTemplateColumns: { xs: "1fr", sm: "1fr 1fr" } }}>
+                <TextField
+                  size="small"
+                  multiline
+                  minRows={2}
+                  label="Driver remark"
+                  placeholder="Call before arrival, language…"
+                  value={v.driverRemark}
+                  onChange={(event) => patch({ driverRemark: event.target.value })}
                   disabled={disabled}
+                  sx={fieldSx}
                 />
-              </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-medium text-slate-600">Driver remark</label>
-                  <textarea
-                    rows={2}
-                    className={inputClass}
-                    placeholder="Call before arrival, language…"
-                    value={v.driverRemark}
-                    onChange={(e) => patch({ driverRemark: e.target.value })}
-                    disabled={disabled}
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-medium text-slate-600">Vehicle remark</label>
-                  <textarea
-                    rows={2}
-                    className={inputClass}
-                    placeholder="Height limit, crate type…"
-                    value={v.vehicleRemark}
-                    onChange={(e) => patch({ vehicleRemark: e.target.value })}
-                    disabled={disabled}
-                  />
-                </div>
-              </div>
-            </div>
-          ) : null}
-        </div>
+                <TextField
+                  size="small"
+                  multiline
+                  minRows={2}
+                  label="Vehicle remark"
+                  placeholder="Height limit, crate type…"
+                  value={v.vehicleRemark}
+                  onChange={(event) => patch({ vehicleRemark: event.target.value })}
+                  disabled={disabled}
+                  sx={fieldSx}
+                />
+              </Box>
+            </Box>
+          </Collapse>
+        </Box>
       ) : null}
-    </div>
-  );
-}
-
-/** Lazy MUI path — only used when mui=true */
-function MuiSelectField({ label, children, ...rest }) {
-  const [TextField, setTextField] = useState(null);
-  const [MenuItem, setMenuItem] = useState(null);
-
-  useEffect(() => {
-    import("@mui/material").then((m) => {
-      setTextField(() => m.TextField);
-      setMenuItem(() => m.MenuItem);
-    });
-  }, []);
-
-  if (!TextField || !MenuItem) {
-    return (
-      <div>
-        <label className="block text-xs font-medium text-slate-600">{label}</label>
-        <select className={inputClass} {...rest}>
-          {children}
-        </select>
-      </div>
-    );
-  }
-
-  const childArray = React.Children.toArray(children).filter(
-    (c) => c.type === "option" && c.props.value !== ""
-  );
-
-  return (
-    <TextField
-      select
-      fullWidth
-      size="small"
-      label={typeof label === "string" ? label : " "}
-      InputLabelProps={typeof label !== "string" ? { shrink: true } : undefined}
-      {...rest}
-    >
-      {childArray.map((opt) => (
-        <MenuItem key={opt.props.value} value={opt.props.value}>
-          {opt.props.children}
-        </MenuItem>
-      ))}
-    </TextField>
+    </Box>
   );
 }
