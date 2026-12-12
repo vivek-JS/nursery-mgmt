@@ -9,7 +9,7 @@ function trayRows(response) {
   return Array.isArray(raw) ? raw : [];
 }
 
-export default function EditOrderCavityField({ value, onChange, current, size = "small" }) {
+export default function EditOrderCavityField({ value, onChange, current, size = "small", sx, hideLabel = false }) {
   const [trays, setTrays] = useState([]);
   const [loading, setLoading] = useState(true);
 
@@ -49,7 +49,7 @@ export default function EditOrderCavityField({ value, onChange, current, size = 
   return (
     <TextField
       select
-      label="Cavity"
+      label={hideLabel ? undefined : "Cavity"}
       fullWidth
       size={size}
       value={value || ""}
@@ -58,6 +58,7 @@ export default function EditOrderCavityField({ value, onChange, current, size = 
       InputProps={{
         endAdornment: loading ? <CircularProgress size={16} sx={{ mr: 2 }} /> : null,
       }}
+      sx={sx}
     >
       <MenuItem value="">Not set</MenuItem>
       {extra && getTrayOptionId(extra) ? (

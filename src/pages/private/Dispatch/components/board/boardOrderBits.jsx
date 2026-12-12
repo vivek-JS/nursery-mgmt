@@ -60,6 +60,59 @@ export function PlaceChip({ taluka, village }) {
   );
 }
 
+/** Compact strip: "Jmane · R G9 · 2 order · 4,500" */
+export function PlaceVarietySummary({ rows, activePlace, onPlaceClick }) {
+  if (!rows?.length) return null;
+  return (
+    <Box
+      sx={{
+        display: "flex",
+        flexWrap: "wrap",
+        gap: 0.55,
+        maxHeight: 96,
+        overflowY: "auto",
+        mb: 0.75,
+        pr: 0.25,
+        "&::-webkit-scrollbar": { width: 6 },
+        "&::-webkit-scrollbar-thumb": { bgcolor: "#94a3b8", borderRadius: 99 },
+      }}
+    >
+      {rows.map((row) => {
+        const active = Boolean(activePlace) && activePlace === row.place;
+        const label = `${row.place} · ${row.variety} · ${row.orders} ${
+          row.orders === 1 ? "order" : "orders"
+        } · ${Number(row.plants || 0).toLocaleString()}`;
+        return (
+          <Box
+            key={`${row.place}-${row.variety}`}
+            component={onPlaceClick ? "button" : "span"}
+            type={onPlaceClick ? "button" : undefined}
+            onClick={onPlaceClick ? () => onPlaceClick(row.place) : undefined}
+            title={label}
+            sx={{
+              border: "1px solid",
+              borderColor: active ? "#93c5fd" : "#e2e8f0",
+              bgcolor: active ? "#dbeafe" : "#f8fafc",
+              color: active ? "#1d4ed8" : "#334155",
+              borderRadius: 99,
+              px: 1,
+              py: 0.3,
+              fontSize: "0.68rem",
+              fontWeight: 800,
+              lineHeight: 1.25,
+              whiteSpace: "nowrap",
+              cursor: onPlaceClick ? "pointer" : "default",
+              fontFamily: "inherit",
+            }}
+          >
+            {label}
+          </Box>
+        );
+      })}
+    </Box>
+  );
+}
+
 export const orderRowSx = {
   display: "flex",
   alignItems: "center",

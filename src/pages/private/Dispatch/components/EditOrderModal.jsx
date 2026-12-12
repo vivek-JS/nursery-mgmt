@@ -27,7 +27,7 @@ import DeliveryDateModal from "./DeliveryDateModal";
 import { useUserData } from "utils/roleUtils";
 import CollectionExcessPopup from "../../order/CollectionExcessPopup";
 import OwnSowingDateChoice from "../../order/OwnSowingDateChoice";
-import { orderSlotId, plantIds, resolveSowingChange } from "./dispatchEditSowing";
+import { orderEditQty, orderSlotId, plantIds, resolveSowingChange } from "./dispatchEditSowing";
 import EditOrderCavityField from "./EditOrderCavityField";
 import { getCavityIdString } from "utils/cavityDisplay";
 
@@ -161,20 +161,22 @@ const EditOrderModal = ({ open, onClose, order, onSuccess, openDatePicker = fals
   // Load slots when order changes
   useEffect(() => {
     if (order && open) {
-      const plantId = order.plantType?.id || order.plantType?._id || order.plantId;
-      const subtypeId = order.plantSubtype?.id || order.plantSubtype?._id || order.subtypeId;
-      
+      const ids = plantIds(order);
+      const plantId = ids.plantId;
+      const subtypeId = ids.subtypeId;
+
       sowFlags.current = null;
       setSowChoice(null);
       setCoverAsk(null);
       if (plantId && subtypeId) {
         loadSlots(plantId, subtypeId);
       }
-      
-      // Initialize form data
+
+      // Keep the real status. Dispatch board must not force READY_FOR_DISPATCH here —
+      // that transition needs dispatchDayKey (use Mark ready on the board instead).
       setFormData({
         rate: order.rate || "",
-        quantity: order.numberOfPlants || order.quantity || "",
+        quantity: String(orderEditQty(order) || ""),
         deliveryDate: (() => {
           const raw = order.deliveryDate || order.farmReadyDate;
           if (!raw) return null;
@@ -182,11 +184,11 @@ const EditOrderModal = ({ open, onClose, order, onSuccess, openDatePicker = fals
           return m?.isValid() ? m.toDate() : null;
         })(),
         bookingSlot: orderSlotId(order) || null,
-        orderStatus: dispatchManager ? "READY_FOR_DISPATCH" : order.orderStatus || "",
+        orderStatus: order.orderStatus || "",
         cavity: getCavityIdString(order.cavity),
       });
     }
-  }, [order, open, loadSlots, dispatchManager]);
+  }, [order, open, loadSlots]);
 
   useEffect(() => {
     if (!open) {
@@ -245,10 +247,14 @@ const EditOrderModal = ({ open, onClose, order, onSuccess, openDatePicker = fals
       const apiFlags = { ...decided.held };
       delete apiFlags.dateChosen;
       delete apiFlags.qtyChosen;
+      // Form quantity is booked + additional. Keep additionalPlants; only change booked.
+      const nextTotal = parseInt(formData.quantity, 10);
+      const extra = Math.max(0, Number(order.additionalPlants) || 0);
+      const nextBooked = Math.max(1, nextTotal - extra);
       const updateData = {
         id: order._id || order.id,
         rate: parseFloat(formData.rate),
-        numberOfPlants: parseInt(formData.quantity, 10),
+        numberOfPlants: nextBooked,
         ...apiFlags,
       };
       if (formData.deliveryDate) {
@@ -256,7 +262,8 @@ const EditOrderModal = ({ open, onClose, order, onSuccess, openDatePicker = fals
         if (iso) updateData.deliveryDate = iso;
       }
       if (formData.bookingSlot) updateData.bookingSlot = formData.bookingSlot;
-      if (formData.orderStatus && formData.orderStatus !== order.orderStatus) {
+      // Dispatch board edit must not change status (READY_FOR_DISPATCH needs dispatchDayKey).
+      if (!dispatchManager && formData.orderStatus && formData.orderStatus !== order.orderStatus) {
         updateData.orderStatus = formData.orderStatus;
       }
       const nextCavity = String(formData.cavity || "");
@@ -267,12 +274,17 @@ const EditOrderModal = ({ open, onClose, order, onSuccess, openDatePicker = fals
       const response = await NetworkManager(API.ORDER.UPDATE_ORDER).request(updateData);
       if (response?.data?.status === "Success") {
         const cover = response?.data?.data?.excessCover;
+        const mortCover = response?.data?.data?.mortalityCover;
         if (cover && cover.success === false) {
           Toast.error(cover.message || "Order saved, but the new sowing was not reduced");
+        } else if (mortCover && mortCover.success === false) {
+          Toast.error(mortCover.message || "Order saved, but mortality cover failed");
         } else if (apiFlags.excessCoverPicks && apiFlags.releaseOwnSowing) {
           Toast.success("Order updated. Old sowing restored, new sowing reduced.");
         } else if (apiFlags.excessCoverPicks) {
           Toast.success("Order updated. Plants taken from the selected sowing.");
+        } else if (apiFlags.mortalityCoverPlants) {
+          Toast.success("Order updated. Extra plants taken from sowing mortality.");
         } else if (apiFlags.releaseOwnSowing) {
           Toast.success("Order updated. Plants put back on the old sowing.");
         } else {
@@ -462,7 +474,8 @@ const EditOrderModal = ({ open, onClose, order, onSuccess, openDatePicker = fals
               <TextField
                 label="Order Status"
                 fullWidth
-                value="Ready for dispatch"
+                value={String(order?.orderStatus || formData.orderStatus || "—").replace(/_/g, " ")}
+                helperText="Use Mark ready on the board to move to Ready for dispatch"
                 InputProps={{ readOnly: true }}
                 size={isMobile ? "medium" : "small"}
               />
@@ -512,7 +525,7 @@ const EditOrderModal = ({ open, onClose, order, onSuccess, openDatePicker = fals
                 variant="caption"
                 sx={{ color: "#666", fontSize: isMobile ? "0.75rem" : "0.8rem", display: "block", mb: 0.5 }}
               >
-                Plant: {order?.plantType?.name || "N/A"} -{" "}
+                Plant: {order?.plantType?.name || order?.plantName?.name || "N/A"} -{" "}
                 {order?.plantSubtype?.name || "N/A"}
               </Typography>
               <Typography
@@ -596,6 +609,7 @@ const EditOrderModal = ({ open, onClose, order, onSuccess, openDatePicker = fals
         }}
         saving={loading}
         need={coverAsk?.need || 0}
+        excludeEntryIds={coverAsk?.excludeEntryIds || []}
         requireFullCover={
           coverAsk?.mode === "date" && Boolean(coverAsk?.result?.preview?.ownSow?.sowed)
         }
@@ -622,6 +636,8 @@ const EditOrderModal = ({ open, onClose, order, onSuccess, openDatePicker = fals
         onCover={(picks, _picksMap, windowDays, pastDays) => {
           const mode = coverAsk?.mode;
           const need = coverAsk?.need || 0;
+          const mortEntry = coverAsk?.mortalityCoverEntryId;
+          const mortPlants = coverAsk?.mortalityCoverPlants || 0;
           setCoverAsk(null);
           handleSave({
             excessCoverPicks: (picks || []).map((p) => ({
@@ -633,6 +649,9 @@ const EditOrderModal = ({ open, onClose, order, onSuccess, openDatePicker = fals
             dateChosen: true,
             qtyChosen: true,
             ...(mode === "qty" ? { excessCoverNeed: need } : {}),
+            ...(mode === "qty" && mortPlants > 0 && mortEntry
+              ? { mortalityCoverEntryId: mortEntry, mortalityCoverPlants: mortPlants }
+              : {}),
             ...(mode === "date" && coverAsk?.result?.preview?.ownSow?.sowed
               ? { releaseOwnSowing: true }
               : {}),
@@ -640,10 +659,18 @@ const EditOrderModal = ({ open, onClose, order, onSuccess, openDatePicker = fals
         }}
         onSow={() => {
           const mode = coverAsk?.mode;
+          const mortEntry = coverAsk?.mortalityCoverEntryId;
+          const mortPlants = coverAsk?.mortalityCoverPlants || 0;
           setCoverAsk(null);
           handleSave(
             mode === "qty"
-              ? { dateChosen: true, qtyChosen: true }
+              ? {
+                  dateChosen: true,
+                  qtyChosen: true,
+                  ...(mortPlants > 0 && mortEntry
+                    ? { mortalityCoverEntryId: mortEntry, mortalityCoverPlants: mortPlants }
+                    : {}),
+                }
               : { releaseOwnSowing: true, dateChosen: true, qtyChosen: true }
           );
         }}

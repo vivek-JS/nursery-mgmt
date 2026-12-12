@@ -113,6 +113,8 @@ export default function CollectionExcessPopup({
   requireFullCover = false,
   blockWhenNoSowing = false,
   allowNewSow = true,
+  /** Sowing entry ids that already hold this order — hide from take-sowing (use mortality instead). */
+  excludeEntryIds = [],
 }) {
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState("")
@@ -163,19 +165,26 @@ export default function CollectionExcessPopup({
     }
   }, [open, plantId, subtypeId, deliveryDate, need, plantName, releaseOrderId])
 
-  const entries = data?.entries || []
+  const excludeSet = useMemo(
+    () => new Set((excludeEntryIds || []).map(String).filter(Boolean)),
+    [excludeEntryIds]
+  )
+  const entries = useMemo(() => {
+    const rows = data?.entries || []
+    if (!excludeSet.size) return rows
+    return rows.filter((row) => !excludeSet.has(String(row.entryId || "")))
+  }, [data, excludeSet])
   const needQty = Math.max(0, Math.floor(Number(need) || 0))
-  const totalFree = Number(data?.totalFree) || 0
+  const totalFree = entries.reduce((sum, row) => sum + Math.max(0, Math.floor(Number(row.freePlants) || 0)), 0)
   const isFull = needQty > 0 && totalFree >= needQty
   const rangeLabel = windowRangeLabel(data?.pastWindowDays ?? NEAR_PAST_DAYS, data?.windowDays ?? NEAR_FUTURE_DAYS)
 
   useEffect(() => {
     if (!open || !data) return
-    const rows = data.entries || []
-    const full = needQty > 0 && (Number(data.totalFree) || 0) >= needQty
+    const full = needQty > 0 && totalFree >= needQty
     if (initialPicks && Object.keys(initialPicks).length) setPicks(initialPicks)
-    else setPicks(full ? autoFill(rows, needQty) : {})
-  }, [open, data, needQty, initialPicks])
+    else setPicks(full ? autoFill(entries, needQty) : {})
+  }, [open, data, needQty, initialPicks, entries, totalFree])
 
   const selected = useMemo(
     () => Object.values(picks).reduce((sum, n) => sum + Math.max(0, Math.floor(Number(n) || 0)), 0),

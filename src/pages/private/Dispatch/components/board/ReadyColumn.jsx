@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { Box, Button, Checkbox, CircularProgress, IconButton, TextField, ToggleButton, ToggleButtonGroup, Tooltip, Typography } from "@mui/material";
 import { Edit, Search } from "@mui/icons-material";
-import { DayChip, OrderMeta, orderRowSx } from "./boardOrderBits";
+import { DayChip, OrderMeta, PlaceVarietySummary, orderRowSx } from "./boardOrderBits";
 import {
   DISPATCH_DAY_OPTIONS,
   dispatchDayTitle,
@@ -17,6 +17,7 @@ import {
   orderVillage,
   varietyTotals,
   canSplitBoardOrder,
+  placeVarietyTotals,
 } from "./orderBoardUtils";
 
 const DOTS = ["#ef4444", "#22c55e", "#8b5cf6", "#f59e0b", "#0ea5e9", "#ec4899"];
@@ -40,11 +41,14 @@ export default function ReadyColumn({ orders, loading, stagedIds, selectedIds, o
   const [dayPick, setDayPick] = useState("");
   const [sortDir, setSortDir] = useState("asc");
   const [village, setVillage] = useState("all");
+  const [talukaFilter, setTalukaFilter] = useState("");
 
   const available = useMemo(
     () => orders.filter((order) => !stagedIds.has(orderMongoId(order))),
     [orders, stagedIds]
   );
+
+  const talukaSummary = useMemo(() => placeVarietyTotals(available, orderTaluka), [available]);
 
   const villageCounts = useMemo(() => {
     const counts = new Map();
@@ -72,13 +76,14 @@ export default function ReadyColumn({ orders, loading, stagedIds, selectedIds, o
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
     return available.filter((order) => {
+      if (talukaFilter && orderTaluka(order) !== talukaFilter) return false;
       if (village !== "all" && orderVillage(order) !== village) return false;
       if (dayPick && orderDayBucket(order) !== dayPick) return false;
       if (!q) return true;
       const hay = `${orderFarmerName(order)} ${orderPublicId(order)} ${orderVariety(order)} ${orderTaluka(order)} ${orderVillage(order)}`.toLowerCase();
       return hay.includes(q);
     });
-  }, [available, query, village, dayPick]);
+  }, [available, query, village, dayPick, talukaFilter]);
 
   const groups = useMemo(() => {
     const rank = { TODAY: 0, TOMORROW: 1, DAY_AFTER: 2 };
@@ -148,6 +153,11 @@ export default function ReadyColumn({ orders, loading, stagedIds, selectedIds, o
             {available.length}
           </Box>
         </Box>
+        <PlaceVarietySummary
+          rows={talukaSummary}
+          activePlace={talukaFilter}
+          onPlaceClick={(place) => setTalukaFilter((prev) => (prev === place ? "" : place))}
+        />
         <Box
           sx={{
             display: "flex",

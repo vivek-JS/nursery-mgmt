@@ -90,6 +90,29 @@ export function varietyTotals(orders) {
 }
 
 /**
+ * Place (taluka/village) × variety rows for board summary chips.
+ * Example: { place: "Jmane", variety: "R G9", orders: 2, plants: 4500 }
+ */
+export function placeVarietyTotals(orders, placeFn = orderTaluka) {
+  const map = new Map();
+  (orders || []).forEach((order) => {
+    const place = String(placeFn(order) || "").trim() || "Unknown";
+    const variety = orderVariety(order) || "Variety";
+    const key = `${place}\0${variety}`;
+    const row = map.get(key) || { place, variety, orders: 0, plants: 0 };
+    row.orders += 1;
+    row.plants += orderPlantCount(order);
+    map.set(key, row);
+  });
+  return [...map.values()].sort(
+    (a, b) =>
+      a.place.localeCompare(b.place) ||
+      b.plants - a.plants ||
+      a.variety.localeCompare(b.variety)
+  );
+}
+
+/**
  * Create-dispatch body for a load whose vehicle is already chosen on the board.
  * Crates and plant rows are rebuilt on the server from these orders.
  */

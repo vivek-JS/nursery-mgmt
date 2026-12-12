@@ -8,12 +8,6 @@ import {
   DialogContent,
   DialogTitle,
   IconButton,
-  Table,
-  TableBody,
-  TableCell,
-  TableContainer,
-  TableHead,
-  TableRow,
   TextField,
   Typography,
 } from "@mui/material";
@@ -21,6 +15,9 @@ import { Close, FlashOn } from "@mui/icons-material";
 import { API, NetworkManager } from "network/core";
 import { isApiErrorResponse } from "network/core/responseParser";
 import { Toast } from "helpers/toasts/toastHelper";
+import EditOrderCavityField from "../EditOrderCavityField";
+import { getCavityIdString } from "utils/cavityDisplay";
+import { buildOrderCavityPatch } from "utils/dispatchOrderCavityUtils";
 
 function idOf(value) {
   if (value == null) return "";
@@ -52,6 +49,28 @@ function plantLabel(order) {
   return sub ? `${name} → ${sub}` : name;
 }
 
+function paymentOf(order) {
+  const rate = Number(order?.rate) || 0;
+  const plants = orderTotalOf(order);
+  const total = Math.max(0, rate * plants);
+  const payments = Array.isArray(order?.payment) ? order.payment : [];
+  const collected = payments.reduce((sum, row) => sum + (Number(row?.paidAmount) || 0), 0);
+  const remaining = Math.max(0, total - collected);
+  const payRemark = payments
+    .map((row) => String(row?.remark || "").trim())
+    .filter(Boolean)
+    .join("; ");
+  const orderRemark = Array.isArray(order?.orderRemarks)
+    ? order.orderRemarks.map((r) => String(r || "").trim()).filter(Boolean).slice(-1)[0] || ""
+    : String(order?.orderRemarks || order?.remark || "").trim();
+  return {
+    rate,
+    collected,
+    remaining,
+    remark: payRemark || orderRemark || "",
+  };
+}
+
 function buildRows(doc) {
   const orders = Array.isArray(doc?.orderIds) ? doc.orderIds : [];
   const orderById = new Map();
@@ -68,6 +87,7 @@ function buildRows(doc) {
       const plantFromList = [order?.plantDetails?.name, order?.plantDetails?.subtypeName || order?.plantSubtype?.name]
         .filter(Boolean)
         .join(" → ");
+      const pay = paymentOf(order);
       return {
         orderId,
         orderNo: orderNumberOf(order),
@@ -76,12 +96,31 @@ function buildRows(doc) {
         totalQty: orderTotalOf(order),
         dispatchQty: Math.max(0, Number(row.dispatchQuantity) || 0),
         shedLoaded: Math.max(0, Number(row.shedLoadedQuantity) || 0),
+        cavityId: getCavityIdString(order?.cavity),
+        cavity: order?.cavity || null,
+        rate: pay.rate,
+        collected: pay.collected,
+        remaining: pay.remaining,
+        remark: pay.remark,
+        orderRef: order,
         driverName: row.driverName || doc.driverName || "",
         driverMobile: row.driverMobile || doc.driverMobile || "",
         vehicleName: row.vehicleName || doc.vehicleName || "",
       };
     })
     .filter(Boolean);
+}
+
+async function forceDispatchWhatsApp(orderId) {
+  if (!orderId) return;
+  try {
+    await NetworkManager(API.ORDER.SEND_DISPATCH_WHATSAPP).request(
+      {},
+      { pathParams: [orderId], forceResend: "1" }
+    );
+  } catch (error) {
+    console.error("[DispatchPlantAdjust] WhatsApp resend failed", error);
+  }
 }
 
 export default function DispatchPlantAdjustDialog({
@@ -96,6 +135,7 @@ export default function DispatchPlantAdjustDialog({
   const [saving, setSaving] = useState(false);
   const [rows, setRows] = useState([]);
   const [drafts, setDrafts] = useState({});
+  const [cavityDrafts, setCavityDrafts] = useState({});
 
   const dispatchId = idOf(dispatch);
 
@@ -104,6 +144,7 @@ export default function DispatchPlantAdjustDialog({
     let cancelled = false;
     setRows([]);
     setDrafts({});
+    setCavityDrafts({});
     setLoading(true);
     (async () => {
       try {
@@ -111,7 +152,15 @@ export default function DispatchPlantAdjustDialog({
         if (cancelled || isApiErrorResponse(res)) return;
         const raw = res?.data?.data ?? res?.data;
         const doc = raw?._id ? raw : raw?.data;
-        if (!cancelled) setRows(buildRows(doc || dispatch));
+        if (!cancelled) {
+          const next = buildRows(doc || dispatch);
+          setRows(next);
+          const cavities = {};
+          next.forEach((row) => {
+            cavities[row.orderId] = row.cavityId || "";
+          });
+          setCavityDrafts(cavities);
+        }
       } catch (error) {
         console.error(error);
         if (!cancelled) setRows(buildRows(dispatch || {}));
@@ -145,6 +194,14 @@ export default function DispatchPlantAdjustDialog({
     return row.totalQty + change;
   };
 
+  const cavityChangedIds = useMemo(
+    () =>
+      rows
+        .filter((row) => String(cavityDrafts[row.orderId] ?? "") !== String(row.cavityId || ""))
+        .map((row) => row.orderId),
+    [rows, cavityDrafts]
+  );
+
   const orderTotalSum = rows.reduce((sum, row) => sum + row.totalQty, 0);
   const vehicleQtySum = rows.reduce((sum, row) => sum + nextQty(row), 0);
 
@@ -165,7 +222,9 @@ export default function DispatchPlantAdjustDialog({
       const change = typedChange(row);
       return change != null && change !== 0;
     });
-    if (!typed.length) return;
+    const cavityChanges = planned.filter((row) => cavityChangedIds.includes(row.orderId));
+    if (!typed.length && !cavityChanges.length) return;
+
     const orderDispatchDetails = planned.map((row) => ({
       orderId: row.orderId,
       dispatchQuantity: row.next,
@@ -176,15 +235,47 @@ export default function DispatchPlantAdjustDialog({
     }));
     setSaving(true);
     try {
-      const res = await NetworkManager(API.DISPATCHED.UPDATE_DISPATCH).request(
-        {
-          orderIds: orderDispatchDetails.map((row) => row.orderId),
-          orderDispatchDetails,
-        },
-        [dispatchId]
+      if (typed.length) {
+        const res = await NetworkManager(API.DISPATCHED.UPDATE_DISPATCH).request(
+          {
+            orderIds: orderDispatchDetails.map((row) => row.orderId),
+            orderDispatchDetails,
+          },
+          [dispatchId]
+        );
+        if (isApiErrorResponse(res) || res?.success === false) return;
+      }
+
+      const waOrderIds = new Set();
+      for (const row of cavityChanges) {
+        const nextCavity = String(cavityDrafts[row.orderId] ?? "");
+        const patch = buildOrderCavityPatch(
+          {
+            _id: row.orderId,
+            numberOfPlants: row.next,
+            details: { orderid: row.orderId, remainingPlants: row.next },
+          },
+          nextCavity || null
+        );
+        const cavityRes = await NetworkManager(API.ORDER.UPDATE_ORDER).request(patch);
+        if (isApiErrorResponse(cavityRes) || cavityRes?.success === false) {
+          Toast.error(cavityRes?.message || `Could not update cavity for #${row.orderNo || row.orderId}`);
+          return;
+        }
+        waOrderIds.add(row.orderId);
+      }
+
+      // Qty changes also affect collection sheet / farmer WhatsApp — reshoot those too.
+      typed.forEach((row) => waOrderIds.add(row.orderId));
+      for (const orderId of waOrderIds) {
+        await forceDispatchWhatsApp(orderId);
+      }
+
+      Toast.success(
+        cavityChanges.length
+          ? "Dispatch updated · cavity saved · WhatsApp resent"
+          : "Dispatch plants updated"
       );
-      if (isApiErrorResponse(res) || res?.success === false) return;
-      Toast.success("Dispatch plants updated");
       if (typeof window !== "undefined") window.dispatchEvent(new CustomEvent("dispatchCreated"));
       onSaved?.();
       onClose?.();
@@ -196,8 +287,14 @@ export default function DispatchPlantAdjustDialog({
   };
 
   return (
-    <Dialog open={open} onClose={saving ? undefined : onClose} fullWidth maxWidth="md">
-      <DialogTitle sx={{ display: "flex", alignItems: "flex-start", gap: 1, pr: 1 }}>
+    <Dialog
+      open={open}
+      onClose={saving ? undefined : onClose}
+      fullWidth
+      maxWidth="md"
+      PaperProps={{ sx: { maxHeight: "92vh", overflow: "hidden" } }}
+    >
+      <DialogTitle sx={{ display: "flex", alignItems: "flex-start", gap: 1, pr: 1, pb: 1 }}>
         <Box sx={{ flex: 1, minWidth: 0 }}>
           <Typography sx={{ fontWeight: 800, fontSize: "1.05rem" }}>रोपे वाढवा / कमी करा</Typography>
           <Typography sx={{ fontSize: "0.78rem", color: "#64748b" }} noWrap>
@@ -224,7 +321,19 @@ export default function DispatchPlantAdjustDialog({
           <Close fontSize="small" />
         </IconButton>
       </DialogTitle>
-      <DialogContent dividers sx={{ display: "flex", flexDirection: "column", gap: 1, bgcolor: "#f8fafc" }}>
+      <DialogContent
+        dividers
+        sx={{
+          display: "flex",
+          flexDirection: "column",
+          gap: 1,
+          bgcolor: "#f8fafc",
+          overflowX: "hidden",
+          overflowY: "auto",
+          px: 1.5,
+          py: 1.25,
+        }}
+      >
         {loading ? (
           <Box sx={{ display: "flex", justifyContent: "center", py: 4 }}>
             <CircularProgress size={22} />
@@ -232,79 +341,147 @@ export default function DispatchPlantAdjustDialog({
         ) : rows.length === 0 ? (
           <Typography sx={{ fontSize: "0.85rem", color: "#64748b", py: 2 }}>No orders on this vehicle.</Typography>
         ) : (
-          <TableContainer sx={{ bgcolor: "#fff", border: "1px solid #e2e8f0", borderRadius: 2 }}>
-            <Table size="small">
-              <TableHead>
-                <TableRow sx={{ bgcolor: "#f1f5f9" }}>
-                  {["Order", "Plant", "Order total", "Loaded", "किती", "New", ""].map((label) => (
-                    <TableCell
-                      key={label || "status"}
-                      align={["Order total", "Loaded", "New"].includes(label) ? "right" : "left"}
-                      sx={{ fontWeight: 800, fontSize: "0.72rem", color: "#475569", whiteSpace: "nowrap", py: 1 }}
+          <Box sx={{ display: "flex", flexDirection: "column", gap: 1, minWidth: 0 }}>
+            {rows.map((row, index) => {
+              const raw = drafts[row.orderId] ?? "";
+              const change = typedChange(row);
+              const result = change == null ? null : row.totalQty + change;
+              const reducing = change != null && (change < 0 || (result != null && result < row.shedLoaded));
+              const gap = result == null ? 0 : result - row.shedLoaded;
+              const status =
+                change == null || change === 0 || result == null
+                  ? ""
+                  : result < row.shedLoaded
+                    ? `कमी ${Math.abs(gap).toLocaleString()}`
+                    : result > row.shedLoaded
+                      ? `${reducing ? "कमी" : "वाढवणे"} ${gap.toLocaleString()}`
+                      : reducing
+                        ? "कमी"
+                        : "loaded";
+              const nextTotal = result == null || change === 0 ? row.totalQty : result;
+              const nextRemaining =
+                row.rate > 0 ? Math.max(0, row.rate * nextTotal - row.collected) : row.remaining;
+              return (
+                <Box
+                  key={row.orderId}
+                  sx={{
+                    bgcolor: "#fff",
+                    border: "1px solid #e2e8f0",
+                    borderRadius: 2,
+                    px: 1.25,
+                    py: 1,
+                    minWidth: 0,
+                    display: "grid",
+                    gridTemplateColumns: { xs: "1fr", sm: "1fr 1fr" },
+                    gap: 1,
+                    alignItems: "start",
+                  }}
+                >
+                  <Box sx={{ minWidth: 0, display: "flex", flexDirection: "column", gap: 0.75 }}>
+                    <Typography sx={{ fontWeight: 800, fontSize: "0.86rem", color: "#0f172a", lineHeight: 1.25 }} noWrap>
+                      {row.farmerName}
+                      {row.orderNo ? (
+                        <Box component="span" sx={{ ml: 0.5, fontWeight: 700, color: "#94a3b8", fontSize: "0.72rem" }}>
+                          #{row.orderNo}
+                        </Box>
+                      ) : null}
+                    </Typography>
+                    <Typography sx={{ fontSize: "0.74rem", color: "#64748b", lineHeight: 1.3 }} noWrap title={row.plant}>
+                      {row.plant}
+                    </Typography>
+                    <Box sx={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) 88px", gap: 0.75, alignItems: "end" }}>
+                      <EditOrderCavityField
+                        value={cavityDrafts[row.orderId] ?? row.cavityId ?? ""}
+                        current={row.cavity}
+                        size="small"
+                        onChange={(cavity) =>
+                          setCavityDrafts((prev) => ({ ...prev, [row.orderId]: cavity }))
+                        }
+                        sx={{
+                          minWidth: 0,
+                          "& .MuiOutlinedInput-root": { borderRadius: 1.5 },
+                          "& .MuiSelect-select": { py: 0.7, fontSize: "0.78rem", fontWeight: 700 },
+                          "& .MuiInputLabel-root": { fontSize: "0.72rem", fontWeight: 800 },
+                        }}
+                      />
+                      <TextField
+                        size="small"
+                        label="किती"
+                        value={raw}
+                        placeholder="+ / −"
+                        inputMode="numeric"
+                        autoFocus={rows.length === 1 && index === 0}
+                        onChange={(event) => {
+                          let text = event.target.value.replace(/[^\d+-]/g, "");
+                          const negative = text.includes("-");
+                          text = text.replace(/[+-]/g, "");
+                          setDrafts((prev) => ({ ...prev, [row.orderId]: negative ? `-${text}` : text }));
+                        }}
+                        sx={{
+                          "& .MuiOutlinedInput-root": { borderRadius: 1.5 },
+                          "& input": { fontWeight: 800, py: 0.7, fontSize: "0.85rem" },
+                          "& .MuiInputLabel-root": { fontSize: "0.72rem", fontWeight: 800 },
+                        }}
+                      />
+                    </Box>
+                  </Box>
+
+                  <Box sx={{ minWidth: 0, display: "flex", flexDirection: "column", gap: 0.55 }}>
+                    <Box
+                      sx={{
+                        display: "grid",
+                        gridTemplateColumns: "repeat(3, minmax(0, 1fr))",
+                        gap: 0.5,
+                      }}
                     >
-                      {label}
-                    </TableCell>
-                  ))}
-                </TableRow>
-              </TableHead>
-              <TableBody>
-                {rows.map((row) => {
-                  const raw = drafts[row.orderId] ?? "";
-                  const change = typedChange(row);
-                  const result = change == null ? null : row.totalQty + change;
-                  const reducing = change != null && (change < 0 || (result != null && result < row.shedLoaded));
-                  const gap = result == null ? 0 : result - row.shedLoaded;
-                  const status =
-                    change == null || change === 0 || result == null
-                      ? ""
-                      : result < row.shedLoaded
-                        ? `कमी ${Math.abs(gap).toLocaleString()}`
-                        : result > row.shedLoaded
-                          ? `${reducing ? "कमी" : "वाढवणे"} ${gap.toLocaleString()}`
-                          : reducing
-                            ? "कमी"
-                            : "loaded";
-                  return (
-                    <TableRow key={row.orderId}>
-                      <TableCell sx={{ fontWeight: 800, fontSize: "0.82rem", maxWidth: 180 }}>
-                        {row.farmerName}
-                        {row.orderNo ? ` · #${row.orderNo}` : ""}
-                      </TableCell>
-                      <TableCell sx={{ fontSize: "0.78rem", color: "#475569" }}>{row.plant}</TableCell>
-                      <TableCell align="right" sx={{ fontWeight: 800, color: "#9a3412" }}>
-                        {row.totalQty.toLocaleString()}
-                      </TableCell>
-                      <TableCell align="right" sx={{ fontWeight: 700, color: "#0f766e" }}>
-                        {row.shedLoaded.toLocaleString()}
-                      </TableCell>
-                      <TableCell sx={{ py: 0.6 }}>
-                        <TextField
-                          size="small"
-                          value={raw}
-                          placeholder="+ / −"
-                          inputMode="numeric"
-                          autoFocus={rows.length === 1}
-                          onChange={(event) => {
-                            let text = event.target.value.replace(/[^\d+-]/g, "");
-                            const negative = text.includes("-");
-                            text = text.replace(/[+-]/g, "");
-                            setDrafts((prev) => ({ ...prev, [row.orderId]: negative ? `-${text}` : text }));
+                      <Stat label="Total" value={row.totalQty.toLocaleString()} color="#9a3412" />
+                      <Stat label="Loaded" value={row.shedLoaded.toLocaleString()} color="#0f766e" />
+                      <Stat
+                        label="New"
+                        value={result == null || change === 0 ? "—" : result.toLocaleString()}
+                        color="#0f172a"
+                      />
+                    </Box>
+                    <Box
+                      sx={{
+                        display: "grid",
+                        gridTemplateColumns: "1fr 1fr",
+                        gap: 0.5,
+                      }}
+                    >
+                      <Stat label="Collected" value={`₹${row.collected.toLocaleString("en-IN")}`} color="#166534" />
+                      <Stat label="Remaining" value={`₹${nextRemaining.toLocaleString("en-IN")}`} color="#9a3412" />
+                    </Box>
+                    <Box sx={{ display: "flex", alignItems: "baseline", gap: 0.75, minWidth: 0 }}>
+                      <Typography sx={{ fontSize: "0.68rem", fontWeight: 800, color: "#94a3b8", flexShrink: 0 }}>
+                        Remark
+                      </Typography>
+                      <Typography
+                        sx={{ fontSize: "0.72rem", color: "#64748b", minWidth: 0 }}
+                        noWrap
+                        title={row.remark || ""}
+                      >
+                        {row.remark || "—"}
+                      </Typography>
+                      {status ? (
+                        <Typography
+                          sx={{
+                            ml: "auto",
+                            flexShrink: 0,
+                            fontWeight: 800,
+                            fontSize: "0.72rem",
+                            color: reducing ? "#9a3412" : "#166534",
                           }}
-                          sx={{ width: 88, "& input": { fontWeight: 800, py: 0.6 } }}
-                        />
-                      </TableCell>
-                      <TableCell align="right" sx={{ fontWeight: 800, fontSize: "0.9rem" }}>
-                        {result == null || change === 0 ? "—" : result.toLocaleString()}
-                      </TableCell>
-                      <TableCell sx={{ fontWeight: 800, fontSize: "0.75rem", color: reducing ? "#9a3412" : "#166534", whiteSpace: "nowrap" }}>
-                        {status}
-                      </TableCell>
-                    </TableRow>
-                  );
-                })}
-              </TableBody>
-            </Table>
-          </TableContainer>
+                        >
+                          {status}
+                        </Typography>
+                      ) : null}
+                    </Box>
+                  </Box>
+                </Box>
+              );
+            })}
+          </Box>
         )}
       </DialogContent>
       <DialogActions sx={{ px: 2, py: 1.25 }}>
@@ -321,5 +498,27 @@ export default function DispatchPlantAdjustDialog({
         </Button>
       </DialogActions>
     </Dialog>
+  );
+}
+
+function Stat({ label, value, color }) {
+  return (
+    <Box
+      sx={{
+        minWidth: 0,
+        px: 0.7,
+        py: 0.45,
+        borderRadius: 1.25,
+        bgcolor: "#f8fafc",
+        border: "1px solid #e2e8f0",
+      }}
+    >
+      <Typography sx={{ fontSize: "0.62rem", fontWeight: 800, color: "#94a3b8", lineHeight: 1.1 }}>
+        {label}
+      </Typography>
+      <Typography sx={{ fontSize: "0.82rem", fontWeight: 800, color, lineHeight: 1.25 }} noWrap title={String(value)}>
+        {value}
+      </Typography>
+    </Box>
   );
 }

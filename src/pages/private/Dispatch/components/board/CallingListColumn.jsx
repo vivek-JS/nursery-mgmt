@@ -1,8 +1,8 @@
-import React from "react";
+import React, { useMemo, useState } from "react";
 import { Box, Button, CircularProgress, IconButton, Typography } from "@mui/material";
 import { Edit } from "@mui/icons-material";
 import CallingListFilters from "./CallingListFilters";
-import { DayChip, OrderMeta, orderRowSx } from "./boardOrderBits";
+import { DayChip, OrderMeta, PlaceVarietySummary, orderRowSx } from "./boardOrderBits";
 import {
   orderDeliveryDayLabel,
   orderFarmerName,
@@ -14,6 +14,7 @@ import {
   orderVariety,
   orderVillage,
   canSplitBoardOrder,
+  placeVarietyTotals,
 } from "./orderBoardUtils";
 
 const columnShell = {
@@ -42,7 +43,13 @@ export default function CallingListColumn({
   loadingMore,
   onLoadMore,
 }) {
+  const [talukaFilter, setTalukaFilter] = useState("");
   const busyAll = orders.some((order) => markingIds.has(orderMongoId(order)));
+  const talukaSummary = useMemo(() => placeVarietyTotals(orders, orderTaluka), [orders]);
+  const visibleOrders = useMemo(() => {
+    if (!talukaFilter) return orders;
+    return orders.filter((order) => orderTaluka(order) === talukaFilter);
+  }, [orders, talukaFilter]);
 
   return (
     <Box sx={{ ...columnShell, borderTop: "4px solid #f97316" }}>
@@ -51,6 +58,11 @@ export default function CallingListColumn({
           <Typography sx={{ fontWeight: 800, fontSize: "0.92rem", color: "#0f172a" }}>1. Calling list</Typography>
           <CountBadge value={orders.length} />
         </Box>
+        <PlaceVarietySummary
+          rows={talukaSummary}
+          activePlace={talukaFilter}
+          onPlaceClick={(place) => setTalukaFilter((prev) => (prev === place ? "" : place))}
+        />
         <CallingListFilters
           filters={filters}
           onFiltersChange={onFiltersChange}
@@ -73,12 +85,12 @@ export default function CallingListColumn({
           <Box sx={{ display: "flex", justifyContent: "center", py: 4 }}>
             <CircularProgress size={22} />
           </Box>
-        ) : orders.length === 0 ? (
+        ) : visibleOrders.length === 0 ? (
           <Typography sx={{ color: "#64748b", fontSize: "0.8rem", px: 0.5, py: 2 }}>
             No orders match these filters.
           </Typography>
         ) : (
-          orders.map((order) => {
+          visibleOrders.map((order) => {
             const id = orderMongoId(order);
             const phone = orderPhone(order);
             const marking = markingIds.has(id);

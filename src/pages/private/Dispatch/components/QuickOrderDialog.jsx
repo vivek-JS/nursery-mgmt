@@ -30,7 +30,6 @@ import {
   History as HistoryIcon,
   Inventory2 as InventoryIcon,
 } from "@mui/icons-material"
-import { DatePicker } from "@mui/x-date-pickers/DatePicker"
 import { LocalizationProvider } from "lib/muiLocalizationProvider"
 import { AdapterDateFns } from "@mui/x-date-pickers/AdapterDateFns"
 import { API, NetworkManager } from "network/core"
@@ -40,9 +39,6 @@ import useDebounce from "hooks/useDebounce"
 import SearchableSelect from "components/FormField/SearchableSelect"
 import LocationSelector from "components/LocationSelector"
 import moment from "moment"
-
-/** date-fns / MUI DatePicker format */
-const DATE_PICKER_FORMAT = "dd-MMMM-yyyy"
 
 const RECENT_ORDER_LIMIT = 3
 
@@ -107,8 +103,7 @@ const INITIAL_FORM = {
   subtype: "",
   noOfPlants: "",
   rate: "",
-  deliveryDate: null,
-  selectedSlotId: null, // which slot card is active
+  deliveryDate: new Date(),
   cavityId: "",
   shadeId: "",
   attributionMode: "default",
@@ -163,7 +158,6 @@ const QuickOrderDialog = ({
   dispatchId,
   dispatchLabel,
   dispatchSnapshot,
-  autoSlotSelection = false,
 }) => {
   const userData = useSelector((s) => s?.userData?.userData)
   const appUser = useSelector((s) => s?.app?.user)
@@ -246,15 +240,15 @@ const QuickOrderDialog = ({
   useEffect(() => {
     if (form.plant) {
       loadSubTypes(form.plant)
-      setForm((prev) => ({ ...prev, subtype: "", deliveryDate: null, selectedSlotId: null }))
+      setForm((prev) => ({ ...prev, subtype: "", deliveryDate: new Date() }))
       setSlots([])
     }
   }, [form.plant])
 
-  // Load slots when subtype changes
+  // Load slots when subtype changes (needed to resolve today's booking slot on submit)
   useEffect(() => {
     if (form.plant && form.subtype) {
-      setForm((prev) => ({ ...prev, deliveryDate: null, selectedSlotId: null }))
+      setForm((prev) => ({ ...prev, deliveryDate: new Date() }))
       loadSlots(form.plant, form.subtype)
     }
   }, [form.plant, form.subtype])
@@ -483,39 +477,6 @@ const QuickOrderDialog = ({
     [slots]
   )
 
-  const isDateDisabled = useCallback(
-    (date) => {
-      if (autoSlotSelection) {
-        if (slots.length === 0) return true
-        return !getSlotIdForDate(date)
-      }
-      if (!form.selectedSlotId || slots.length === 0) return false
-      const slot = slots.find((s) => s.value === form.selectedSlotId)
-      if (!slot?.startDay || !slot?.endDay) return false
-      const m = moment(date)
-      const start = moment(slot.startDay, "DD-MM-YYYY")
-      const end = moment(slot.endDay, "DD-MM-YYYY")
-      return m.isBefore(start, "day") || m.isAfter(end, "day")
-    },
-    [autoSlotSelection, form.selectedSlotId, slots, getSlotIdForDate]
-  )
-
-  // Group slots by month — same as AddOrderForm
-  const slotsByMonth = React.useMemo(() => {
-    const byMonth = {}
-    slots.forEach((slot) => {
-      if (slot.startDay && moment(slot.startDay, "DD-MM-YYYY", true).isValid()) {
-        const key = moment(slot.startDay, "DD-MM-YYYY").format("YYYY-MM")
-        const label = moment(slot.startDay, "DD-MM-YYYY").format("MMMM YYYY")
-        if (!byMonth[key]) byMonth[key] = { label, slots: [] }
-        byMonth[key].slots.push(slot)
-      }
-    })
-    return Object.entries(byMonth)
-      .sort(([a], [b]) => a.localeCompare(b))
-      .map(([, v]) => v)
-  }, [slots])
-
   // ─── Validation & submit ──────────────────────────────────────────────────────
 
   const validate = () => {
@@ -526,7 +487,6 @@ const QuickOrderDialog = ({
     if (!form.subtype) e.subtype = "Select a subtype"
     if (!form.noOfPlants || parseInt(form.noOfPlants) <= 0) e.noOfPlants = "Enter quantity"
     if (!form.rate || parseFloat(form.rate) <= 0) e.rate = "Enter rate"
-    if (!form.deliveryDate) e.deliveryDate = "Select delivery date"
     if (!form.cavityId) e.cavityId = "Select cavity (tray)"
     if (!form.shadeId) e.shadeId = "Select shade"
     if (form.attributionMode === "dealer" && !isDealerUser && !String(form.attributionId || "").trim()) {
@@ -549,9 +509,14 @@ const QuickOrderDialog = ({
       return
     }
 
-    const slotId = getSlotIdForDate(form.deliveryDate)
+    const deliveryDate = new Date()
+    const slotId = getSlotIdForDate(deliveryDate)
     if (!slotId) {
-      Toast.error("No booking slot found for the selected delivery date.")
+      Toast.error(
+        slotsLoading
+          ? "Still loading booking slots for today — try again in a moment."
+          : "No booking slot covers today for this plant/subtype."
+      )
       return
     }
 
@@ -574,8 +539,8 @@ const QuickOrderDialog = ({
         plantName: form.plant,
         plantSubtype: form.subtype,
         bookingSlot: slotId,
-        orderDate: form.deliveryDate instanceof Date ? form.deliveryDate.toISOString() : form.deliveryDate,
-        deliveryDate: form.deliveryDate instanceof Date ? form.deliveryDate.toISOString() : form.deliveryDate,
+        orderDate: deliveryDate.toISOString(),
+        deliveryDate: deliveryDate.toISOString(),
         orderBookingDate: new Date().toISOString(),
         // Created ready-to-dispatch; the add-to-dispatch call below flips it to DISPATCHED
         // once the order is actually on the vehicle.
@@ -670,8 +635,6 @@ const QuickOrderDialog = ({
     setForm((prev) => ({ ...prev, [field]: value }))
     if (errors[field]) setErrors((prev) => ({ ...prev, [field]: undefined }))
   }
-
-  const selectedSlot = slots.find((s) => s.value === form.selectedSlotId)
 
   // ─── Render ───────────────────────────────────────────────────────────────────
 
@@ -1068,128 +1031,7 @@ const QuickOrderDialog = ({
               )}
             </Box>
 
-            {/* ── Slot selection (same card style as AddOrderForm) ── */}
-            {form.subtype && !autoSlotSelection && (
-              <Box
-                sx={{
-                  p: 1.5,
-                  borderRadius: 2,
-                  bgcolor: "#f8fafc",
-                  border: "1px solid #e2e8f0",
-                }}
-              >
-                <Typography variant="subtitle2" sx={{ mb: 1, fontWeight: 700, color: "#1e293b", fontSize: "0.88rem" }}>
-                  Select Slot
-                </Typography>
-
-                {slotsLoading ? (
-                  <Box sx={{ display: "flex", alignItems: "center", gap: 1.5, py: 1.5 }}>
-                    <CircularProgress size={18} sx={{ color: "#3b82f6" }} />
-                    <Typography variant="body2" color="text.secondary">Loading slots...</Typography>
-                  </Box>
-                ) : slotsByMonth.length > 0 ? (
-                  <Box sx={{ display: "flex", flexDirection: "column", gap: 1.5 }}>
-                    {slotsByMonth.map(({ label: monthLabel, slots: monthSlots }) => (
-                      <Box key={monthLabel}>
-                        <Typography
-                          variant="caption"
-                          sx={{
-                            display: "block",
-                            mb: 0.75,
-                            fontWeight: 700,
-                            color: "#64748b",
-                            fontSize: "0.72rem",
-                            textTransform: "uppercase",
-                            letterSpacing: 0.5,
-                          }}
-                        >
-                          {monthLabel}
-                        </Typography>
-                        <Box sx={{ display: "flex", flexDirection: "column", gap: 0.6 }}>
-                          {monthSlots.map((slot) => {
-                            const isSelected = form.selectedSlotId === slot.value
-                            return (
-                              <Box
-                                key={slot.value}
-                                onClick={() => {
-                                  const deliveryDate = moment(slot.startDay, "DD-MM-YYYY").toDate()
-                                  setForm((prev) => ({
-                                    ...prev,
-                                    selectedSlotId: slot.value,
-                                    deliveryDate,
-                                  }))
-                                  if (errors.deliveryDate)
-                                    setErrors((prev) => ({ ...prev, deliveryDate: undefined }))
-                                }}
-                                sx={{
-                                  cursor: "pointer",
-                                  p: 1.1,
-                                  borderRadius: 1.5,
-                                  border: isSelected ? "2px solid #3b82f6" : "1px solid #e2e8f0",
-                                  backgroundColor: isSelected ? "#eff6ff" : "#fff",
-                                  display: "flex",
-                                  alignItems: "center",
-                                  justifyContent: "space-between",
-                                  transition: "all 0.15s",
-                                  "&:active": { transform: "scale(0.98)" },
-                                }}
-                              >
-                                <Typography sx={{ fontSize: "0.85rem", fontWeight: 600, color: "#334155" }}>
-                                  {slot.label}
-                                </Typography>
-                                <Typography sx={{ fontSize: "0.76rem", color: "#64748b", fontWeight: 500 }}>
-                                  {slot.availableQuantity ?? 0} available
-                                </Typography>
-                              </Box>
-                            )
-                          })}
-                        </Box>
-                      </Box>
-                    ))}
-                  </Box>
-                ) : (
-                  <Typography variant="body2" color="text.secondary" sx={{ py: 0.5 }}>
-                    No slots available for this plant/subtype.
-                  </Typography>
-                )}
-              </Box>
-            )}
-
-            {/* ── Delivery Date (restricted to selected slot) ── */}
-            {form.subtype && (
-              <Box>
-                <DatePicker
-                  label="Delivery Date *"
-                  format={DATE_PICKER_FORMAT}
-                  value={form.deliveryDate}
-                  onChange={(date) => {
-                    setForm((prev) => ({ ...prev, deliveryDate: date }))
-                    if (errors.deliveryDate) setErrors((prev) => ({ ...prev, deliveryDate: undefined }))
-                  }}
-                  disabled={!form.subtype}
-                  shouldDisableDate={isDateDisabled}
-                  slotProps={{
-                    textField: {
-                      fullWidth: true,
-                      size: "small",
-                      error: !!errors.deliveryDate,
-                      helperText: errors.deliveryDate ||
-                        (!form.subtype
-                          ? "Select plant and subtype first"
-                          : autoSlotSelection
-                          ? slotsLoading
-                            ? "Loading available dates..."
-                            : slots.length === 0
-                            ? "No booking slots for this plant/subtype"
-                            : "Pick any date within an available slot"
-                          : selectedSlot
-                          ? `Only dates within ${selectedSlot.label} are enabled`
-                          : "Select a slot above to pick delivery date"),
-                    },
-                  }}
-                />
-              </Box>
-            )}
+            {/* Delivery date is always today (same as nursery-mgmt-mobile quick order). */}
 
             {/* ── Quantity + Rate ── */}
             <Box sx={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 1.5 }}>
