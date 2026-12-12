@@ -136,6 +136,7 @@ export default function DispatchPlantAdjustDialog({
   const [rows, setRows] = useState([]);
   const [drafts, setDrafts] = useState({});
   const [cavityDrafts, setCavityDrafts] = useState({});
+  const [defaultCavity, setDefaultCavity] = useState("");
 
   const dispatchId = idOf(dispatch);
 
@@ -145,6 +146,7 @@ export default function DispatchPlantAdjustDialog({
     setRows([]);
     setDrafts({});
     setCavityDrafts({});
+    setDefaultCavity("");
     setLoading(true);
     (async () => {
       try {
@@ -156,10 +158,22 @@ export default function DispatchPlantAdjustDialog({
           const next = buildRows(doc || dispatch);
           setRows(next);
           const cavities = {};
+          const counts = new Map();
           next.forEach((row) => {
-            cavities[row.orderId] = row.cavityId || "";
+            const cavityId = row.cavityId || "";
+            cavities[row.orderId] = cavityId;
+            if (cavityId) counts.set(cavityId, (counts.get(cavityId) || 0) + 1);
           });
           setCavityDrafts(cavities);
+          let best = "";
+          let bestCount = 0;
+          counts.forEach((count, id) => {
+            if (count > bestCount) {
+              best = id;
+              bestCount = count;
+            }
+          });
+          setDefaultCavity(best || next.find((row) => row.cavityId)?.cavityId || "");
         }
       } catch (error) {
         console.error(error);
@@ -172,6 +186,18 @@ export default function DispatchPlantAdjustDialog({
       cancelled = true;
     };
   }, [open, dispatchId, dispatch, reloadKey]);
+
+  const applyDefaultCavityToAll = (cavityId) => {
+    const next = String(cavityId || "");
+    setDefaultCavity(next);
+    setCavityDrafts((prev) => {
+      const out = { ...prev };
+      rows.forEach((row) => {
+        out[row.orderId] = next;
+      });
+      return out;
+    });
+  };
 
   useEffect(() => {
     if (!open) return undefined;
@@ -235,17 +261,7 @@ export default function DispatchPlantAdjustDialog({
     }));
     setSaving(true);
     try {
-      if (typed.length) {
-        const res = await NetworkManager(API.DISPATCHED.UPDATE_DISPATCH).request(
-          {
-            orderIds: orderDispatchDetails.map((row) => row.orderId),
-            orderDispatchDetails,
-          },
-          [dispatchId]
-        );
-        if (isApiErrorResponse(res) || res?.success === false) return;
-      }
-
+      // Crate/cavity first so UPDATE_DISPATCH rebuilds crates from the new tray.
       const waOrderIds = new Set();
       for (const row of cavityChanges) {
         const nextCavity = String(cavityDrafts[row.orderId] ?? "");
@@ -259,13 +275,22 @@ export default function DispatchPlantAdjustDialog({
         );
         const cavityRes = await NetworkManager(API.ORDER.UPDATE_ORDER).request(patch);
         if (isApiErrorResponse(cavityRes) || cavityRes?.success === false) {
-          Toast.error(cavityRes?.message || `Could not update cavity for #${row.orderNo || row.orderId}`);
+          Toast.error(cavityRes?.message || `Could not update crate for #${row.orderNo || row.orderId}`);
           return;
         }
         waOrderIds.add(row.orderId);
       }
 
-      // Qty changes also affect collection sheet / farmer WhatsApp — reshoot those too.
+      // Always rebuild vehicle crates when qty or crate changes.
+      const res = await NetworkManager(API.DISPATCHED.UPDATE_DISPATCH).request(
+        {
+          orderIds: orderDispatchDetails.map((row) => row.orderId),
+          orderDispatchDetails,
+        },
+        [dispatchId]
+      );
+      if (isApiErrorResponse(res) || res?.success === false) return;
+
       typed.forEach((row) => waOrderIds.add(row.orderId));
       for (const orderId of waOrderIds) {
         await forceDispatchWhatsApp(orderId);
@@ -273,7 +298,7 @@ export default function DispatchPlantAdjustDialog({
 
       Toast.success(
         cavityChanges.length
-          ? "Dispatch updated · cavity saved · WhatsApp resent"
+          ? "Dispatch updated · crate saved · WhatsApp resent"
           : "Dispatch plants updated"
       );
       if (typeof window !== "undefined") window.dispatchEvent(new CustomEvent("dispatchCreated"));
@@ -342,6 +367,36 @@ export default function DispatchPlantAdjustDialog({
           <Typography sx={{ fontSize: "0.85rem", color: "#64748b", py: 2 }}>No orders on this vehicle.</Typography>
         ) : (
           <Box sx={{ display: "flex", flexDirection: "column", gap: 1, minWidth: 0 }}>
+            <Box
+              sx={{
+                display: "grid",
+                gridTemplateColumns: { xs: "1fr", sm: "minmax(0, 1fr) auto" },
+                gap: 0.75,
+                alignItems: "end",
+                bgcolor: "#fff",
+                border: "1px solid #e2e8f0",
+                borderRadius: 2,
+                px: 1.25,
+                py: 1,
+              }}
+            >
+              <EditOrderCavityField
+                label="Default crate"
+                value={defaultCavity}
+                current={rows.find((row) => row.cavityId === defaultCavity)?.cavity || rows[0]?.cavity}
+                size="small"
+                onChange={applyDefaultCavityToAll}
+                sx={{
+                  minWidth: 0,
+                  "& .MuiOutlinedInput-root": { borderRadius: 1.5 },
+                  "& .MuiSelect-select": { py: 0.7, fontSize: "0.8rem", fontWeight: 800 },
+                  "& .MuiInputLabel-root": { fontSize: "0.72rem", fontWeight: 800 },
+                }}
+              />
+              <Typography sx={{ fontSize: "0.72rem", color: "#64748b", pb: { sm: 0.9 } }}>
+                Applies to all orders · change any row below
+              </Typography>
+            </Box>
             {rows.map((row, index) => {
               const raw = drafts[row.orderId] ?? "";
               const change = typedChange(row);
@@ -391,6 +446,7 @@ export default function DispatchPlantAdjustDialog({
                     </Typography>
                     <Box sx={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) 88px", gap: 0.75, alignItems: "end" }}>
                       <EditOrderCavityField
+                        label="Crate"
                         value={cavityDrafts[row.orderId] ?? row.cavityId ?? ""}
                         current={row.cavity}
                         size="small"

@@ -9,7 +9,15 @@ function trayRows(response) {
   return Array.isArray(raw) ? raw : [];
 }
 
-export default function EditOrderCavityField({ value, onChange, current, size = "small", sx, hideLabel = false }) {
+export default function EditOrderCavityField({
+  value,
+  onChange,
+  current,
+  size = "small",
+  sx,
+  hideLabel = false,
+  label = "Crate",
+}) {
   const [trays, setTrays] = useState([]);
   const [loading, setLoading] = useState(true);
 
@@ -49,7 +57,7 @@ export default function EditOrderCavityField({ value, onChange, current, size = 
   return (
     <TextField
       select
-      label={hideLabel ? undefined : "Cavity"}
+      label={hideLabel ? undefined : label}
       fullWidth
       size={size}
       value={value || ""}
