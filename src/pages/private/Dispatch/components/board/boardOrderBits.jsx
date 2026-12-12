@@ -1,5 +1,6 @@
 import React from "react";
 import { Box, Typography } from "@mui/material";
+import { boardRem, useBoardUi } from "./BoardUiContext";
 
 const DAY_TONE = {
   Aaj: { bg: "#fee2e2", color: "#b91c1c" },
@@ -154,12 +155,17 @@ export function formatPhoneLabel(phone) {
 }
 
 export function PhoneLabel({ phone, showMissing = false, emphasize = false }) {
+  const { fontScale } = useBoardUi();
   if (!phone) {
     if (!showMissing) return null;
     return (
       <Typography
         component="span"
-        sx={{ fontSize: emphasize ? "0.78rem" : "0.7rem", fontWeight: 800, color: "#94a3b8" }}
+        sx={{
+          fontSize: boardRem(emphasize ? "0.8rem" : "0.7rem", fontScale),
+          fontWeight: 800,
+          color: "#94a3b8",
+        }}
       >
         No mobile
       </Typography>
@@ -173,7 +179,7 @@ export function PhoneLabel({ phone, showMissing = false, emphasize = false }) {
         display: "inline-block",
         mt: 0.15,
         color: "#1d4ed8",
-        fontSize: emphasize ? "0.92rem" : "0.8rem",
+        fontSize: boardRem(emphasize ? "1rem" : "0.8rem", fontScale),
         fontWeight: 900,
         letterSpacing: "0.01em",
         textDecoration: "none",
@@ -187,6 +193,7 @@ export function PhoneLabel({ phone, showMissing = false, emphasize = false }) {
 }
 
 export function PaymentLine({ collected, remaining, remark }) {
+  const { fontScale } = useBoardUi();
   const paid = Math.max(0, Number(collected) || 0);
   const due = Math.max(0, Number(remaining) || 0);
   if (paid <= 0 && due <= 0) return null;
@@ -203,14 +210,22 @@ export function PaymentLine({ collected, remaining, remark }) {
         maxWidth: "100%",
       }}
     >
-      <Typography component="span" sx={{ fontSize: "0.7rem", fontWeight: 800, color: "#166534", whiteSpace: "nowrap" }}>
+      <Typography
+        component="span"
+        sx={{
+          fontSize: boardRem("0.74rem", fontScale),
+          fontWeight: 800,
+          color: "#166534",
+          whiteSpace: "nowrap",
+        }}
+      >
         Paid ₹{paid.toLocaleString("en-IN")}
       </Typography>
       <MetaDivider />
       <Typography
         component="span"
         sx={{
-          fontSize: "0.7rem",
+          fontSize: boardRem("0.74rem", fontScale),
           fontWeight: 800,
           color: due > 0 ? "#9a3412" : "#64748b",
           whiteSpace: "nowrap",
@@ -233,8 +248,8 @@ export function OrderMeta({
   payment,
 }) {
   return (
-    <Box sx={{ display: "flex", flexDirection: "column", alignItems: "flex-start", gap: 0.45, mt: 0.45, minWidth: 0 }}>
-      <Box sx={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: 0.7, minWidth: 0 }}>
+    <Box sx={{ display: "flex", flexDirection: "column", alignItems: "flex-start", gap: 0.5, mt: 0.5, minWidth: 0 }}>
+      <Box sx={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: 0.75, minWidth: 0 }}>
         <VarietyCount variety={variety} count={count} emphasize={emphasize} />
         <MetaDivider />
         <PlaceChip taluka={taluka} village={village} />
@@ -250,14 +265,16 @@ export function OrderMeta({
 }
 
 export function VarietyCount({ variety, count, emphasize = false }) {
+  const { fontScale } = useBoardUi();
   return (
-    <Box sx={{ display: "inline-flex", alignItems: "center", gap: 0.45, minWidth: 0, maxWidth: "100%" }}>
+    <Box sx={{ display: "inline-flex", alignItems: "center", gap: 0.55, minWidth: 0, maxWidth: "100%" }}>
       <Typography
         component="span"
         sx={{
-          fontSize: emphasize ? "0.86rem" : "0.72rem",
-          fontWeight: emphasize ? 900 : 700,
+          fontSize: boardRem(emphasize ? "1.05rem" : "0.72rem", fontScale),
+          fontWeight: 900,
           color: "#0f172a",
+          letterSpacing: "-0.01em",
         }}
         noWrap
       >
@@ -266,14 +283,16 @@ export function VarietyCount({ variety, count, emphasize = false }) {
       <Box
         component="span"
         sx={{
-          px: 0.6,
+          px: emphasize ? 0.85 : 0.6,
+          py: emphasize ? 0.2 : 0,
           borderRadius: 99,
-          bgcolor: "#e0e7ff",
-          color: "#3730a3",
-          fontSize: emphasize ? "0.74rem" : "0.68rem",
-          fontWeight: 800,
-          lineHeight: 1.5,
+          bgcolor: emphasize ? "#4338ca" : "#e0e7ff",
+          color: emphasize ? "#fff" : "#3730a3",
+          fontSize: boardRem(emphasize ? "0.92rem" : "0.68rem", fontScale),
+          fontWeight: 900,
+          lineHeight: 1.35,
           whiteSpace: "nowrap",
+          boxShadow: emphasize ? "0 1px 2px rgba(67, 56, 202, 0.35)" : "none",
         }}
       >
         {Number(count || 0).toLocaleString()}

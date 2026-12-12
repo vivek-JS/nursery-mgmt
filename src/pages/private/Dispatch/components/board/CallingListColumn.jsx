@@ -3,6 +3,7 @@ import { Box, Button, CircularProgress, IconButton, Typography } from "@mui/mate
 import { Edit } from "@mui/icons-material";
 import CallingListFilters from "./CallingListFilters";
 import { DayChip, OrderMeta, PlaceVarietySummary, orderRowSx } from "./boardOrderBits";
+import { boardRem, useBoardUi } from "./BoardUiContext";
 import {
   orderDeliveryDayLabel,
   orderFarmerName,
@@ -44,6 +45,7 @@ export default function CallingListColumn({
   loadingMore,
   onLoadMore,
 }) {
+  const { fontScale } = useBoardUi();
   const [talukaFilter, setTalukaFilter] = useState("");
   const busyAll = orders.some((order) => markingIds.has(orderMongoId(order)));
   const talukaSummary = useMemo(() => placeVarietyTotals(orders, orderTaluka), [orders]);
@@ -99,9 +101,25 @@ export default function CallingListColumn({
             return (
               <Box key={id || orderPublicId(order)} sx={orderRowSx}>
                 <Box sx={{ flex: 1, minWidth: 0 }}>
-                  <Typography sx={{ fontWeight: 900, fontSize: "0.95rem", color: "#0f172a", lineHeight: 1.25 }} noWrap>
+                  <Typography
+                    sx={{
+                      fontWeight: 900,
+                      fontSize: boardRem("1.05rem", fontScale),
+                      color: "#0f172a",
+                      lineHeight: 1.25,
+                    }}
+                    noWrap
+                  >
                     {orderFarmerName(order)}
-                    <Box component="span" sx={{ ml: 0.6, fontWeight: 700, color: "#94a3b8", fontSize: "0.72rem" }}>
+                    <Box
+                      component="span"
+                      sx={{
+                        ml: 0.6,
+                        fontWeight: 700,
+                        color: "#94a3b8",
+                        fontSize: boardRem("0.74rem", fontScale),
+                      }}
+                    >
                       {orderPublicId(order)}
                     </Box>
                   </Typography>

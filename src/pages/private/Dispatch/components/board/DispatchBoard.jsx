@@ -1,6 +1,6 @@
-import React, { useEffect, useMemo, useRef, useState } from "react";
-import { Box, IconButton, Typography } from "@mui/material";
-import { Refresh } from "@mui/icons-material";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Box, IconButton, Tooltip, Typography } from "@mui/material";
+import { Refresh, TextDecrease, TextIncrease, ViewColumn } from "@mui/icons-material";
 import { API, NetworkManager } from "network/core";
 import { isApiErrorResponse } from "network/core/responseParser";
 import QuickOrderDialog from "../QuickOrderDialog";
@@ -11,6 +11,13 @@ import ReadyColumn from "./ReadyColumn";
 import VehiclesColumn from "./VehiclesColumn";
 import DispatchedBoardDrawer from "./DispatchedBoardDrawer";
 import useDispatchBoardData from "./useDispatchBoardData";
+import { BoardUiProvider } from "./BoardUiContext";
+import {
+  DEFAULT_WIDTHS,
+  loadBoardLayoutPrefs,
+  nudgeFontScale,
+  saveBoardLayoutPrefs,
+} from "./boardLayoutPrefs";
 import {
   dispatchMatchesVehicle,
   buildBoardDispatchPayload,
@@ -62,6 +69,54 @@ export default function DispatchBoard() {
   const [quickTarget, setQuickTarget] = useState(null);
   const [editTarget, setEditTarget] = useState(null);
   const [splitOrder, setSplitOrder] = useState(null);
+  const [layoutPrefs, setLayoutPrefs] = useState(() => loadBoardLayoutPrefs());
+  const gridRef = useRef(null);
+  const dragRef = useRef(null);
+
+  useEffect(() => {
+    saveBoardLayoutPrefs(layoutPrefs);
+  }, [layoutPrefs]);
+
+  const setFontScale = (dir) => {
+    setLayoutPrefs((prev) => ({ ...prev, fontScale: nudgeFontScale(prev.fontScale, dir) }));
+  };
+
+  const resetLayout = () => {
+    setLayoutPrefs({ widths: [...DEFAULT_WIDTHS], fontScale: 1.12 });
+  };
+
+  const onResizeStart = useCallback((index, event) => {
+    event.preventDefault();
+    const grid = gridRef.current;
+    if (!grid) return;
+    dragRef.current = {
+      index,
+      startX: event.clientX,
+      startWidths: [...layoutPrefs.widths],
+      totalWidth: grid.getBoundingClientRect().width,
+    };
+    const onMove = (moveEvent) => {
+      const drag = dragRef.current;
+      if (!drag || !drag.totalWidth) return;
+      const deltaFr = ((moveEvent.clientX - drag.startX) / drag.totalWidth) * 3.15;
+      const next = [...drag.startWidths];
+      const left = Math.max(0.55, drag.startWidths[drag.index] + deltaFr);
+      const right = Math.max(0.55, drag.startWidths[drag.index + 1] - deltaFr);
+      const used = left + right;
+      const original = drag.startWidths[drag.index] + drag.startWidths[drag.index + 1];
+      const scale = original / used;
+      next[drag.index] = left * scale;
+      next[drag.index + 1] = right * scale;
+      setLayoutPrefs((prev) => ({ ...prev, widths: next }));
+    };
+    const onUp = () => {
+      dragRef.current = null;
+      window.removeEventListener("mousemove", onMove);
+      window.removeEventListener("mouseup", onUp);
+    };
+    window.addEventListener("mousemove", onMove);
+    window.addEventListener("mouseup", onUp);
+  }, [layoutPrefs.widths]);
   const readyById = useMemo(() => {
     const map = new Map();
     readyOrders.forEach((order) => {
@@ -258,117 +313,193 @@ export default function DispatchBoard() {
     }
   };
 
+  const [wCalling, wReady, wVehicles] = layoutPrefs.widths;
+
   return (
+    <BoardUiProvider fontScale={layoutPrefs.fontScale}>
     <Box sx={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column" }}>
-      <Box sx={{ display: "flex", alignItems: "center", mb: 1, px: 0.25 }}>
+      <Box sx={{ display: "flex", alignItems: "center", gap: 0.5, mb: 1, px: 0.25 }}>
         <Typography sx={{ flex: 1, color: "#475569", fontSize: "0.78rem", fontWeight: 700 }}>
-          Tick ready orders first, then pick a vehicle. They move onto it.
+          Tick ready orders first, then pick a vehicle. Drag column edges to resize · A± for text size.
         </Typography>
+        <Tooltip title="Smaller text">
+          <IconButton size="small" onClick={() => setFontScale(-1)} aria-label="Decrease font">
+            <TextDecrease sx={{ fontSize: 18 }} />
+          </IconButton>
+        </Tooltip>
+        <Typography sx={{ fontSize: "0.72rem", fontWeight: 800, color: "#64748b", minWidth: 36, textAlign: "center" }}>
+          {Math.round(layoutPrefs.fontScale * 100)}%
+        </Typography>
+        <Tooltip title="Larger text">
+          <IconButton size="small" onClick={() => setFontScale(1)} aria-label="Increase font">
+            <TextIncrease sx={{ fontSize: 18 }} />
+          </IconButton>
+        </Tooltip>
+        <Tooltip title="Reset column widths and text size">
+          <IconButton size="small" onClick={resetLayout} aria-label="Reset layout">
+            <ViewColumn sx={{ fontSize: 18 }} />
+          </IconButton>
+        </Tooltip>
         <IconButton size="small" title="Refresh" onClick={refresh}>
           <Refresh sx={{ fontSize: 18 }} />
         </IconButton>
       </Box>
       <Box
+        ref={gridRef}
         sx={{
           flex: "1 1 0",
           minHeight: 0,
           height: "100%",
           display: "grid",
           gridTemplateRows: { lg: "minmax(0, 1fr)" },
-          gridTemplateColumns: { xs: "1fr", lg: "minmax(280px, 0.95fr) minmax(340px, 1.2fr) minmax(320px, 1fr)" },
-          gap: 1.25,
+          gridTemplateColumns: {
+            xs: "1fr",
+            lg: `minmax(260px, ${wCalling}fr) 8px minmax(280px, ${wReady}fr) 8px minmax(280px, ${wVehicles}fr)`,
+          },
+          gap: { xs: 1.25, lg: 0 },
+          columnGap: { lg: 0 },
           overflow: { xs: "auto", lg: "hidden" },
-          "& > *": { minHeight: 0, minWidth: 0, height: { lg: "100%" }, overflow: "hidden" },
+          "& > .board-col": { minHeight: 0, minWidth: 0, height: { lg: "100%" }, overflow: "hidden" },
         }}
       >
-        <CallingListColumn
-          orders={callingOrders}
-          loading={callingLoading}
-          filters={callingFilters}
-          onFiltersChange={patchCallingFilters}
-          dayKey={dayKey}
-          onDayKey={setDayKey}
-          markingIds={markingIds}
-          onReady={(order) => markReady([order], dayKey)}
-          onReadyAll={() => markReady(callingOrders, dayKey)}
-          onEdit={(order, openDate) => setEditTarget({ order, openDate: Boolean(openDate) })}
-          onSplit={setSplitOrder}
-          hasMore={callingHasMore}
-          loadingMore={callingLoadingMore}
-          onLoadMore={loadMoreCalling}
-        />
-        <ReadyColumn
-          orders={readyOrders}
-          loading={readyLoading}
-          stagedIds={stagedIds}
-          selectedIds={selectedIds}
-          onToggle={toggleReady}
-          onToggleGroup={toggleReadyGroup}
-          onEdit={(order, openDate) => setEditTarget({ order, openDate: Boolean(openDate) })}
-          onSplit={setSplitOrder}
-          hasMore={readyHasMore}
-          loadingMore={readyLoadingMore}
-          onLoadMore={loadMoreReady}
-        />
-        <VehiclesColumn
-          assignment={fleetAssignment}
-          onAssignmentChange={setFleetAssignment}
-          vehicle={selectedVehicle}
-          driverLabel={driverLabel}
-          openDispatch={
-            openDispatch
-              ? {
-                  ...openDispatch,
-                  loadedPlants: dispatchPlantTotal(openDispatch),
-                }
-              : null
-          }
-          stagedOrders={stagedOrders}
-          onAssignIds={assignToVehicle}
-          onRemoveStaged={(orderId) => {
-            const vehicleId = fleetAssignment.vehicleId;
-            if (!vehicleId) return;
-            setStagedByVehicle((prev) => ({
-              ...prev,
-              [vehicleId]: (prev[vehicleId] || []).filter((id) => id !== orderId),
-            }));
-          }}
-          onDispatch={submitDispatch}
-          dispatching={dispatching}
-          dispatchedPanel={
-            <DispatchedBoardDrawer
-              embedded
-              open
-              onClose={() => {}}
-              onQuickOrder={(dispatch) => {
-                const title = dispatch?.vehicleNumber || dispatch?.vehicleName || "Vehicle";
-                setQuickTarget({
-                  dispatchId: String(dispatch?._id || dispatch?.id || ""),
-                  label: `${title}${dispatch?.transportId ? ` · #${dispatch.transportId}` : ""}`,
-                  snapshot: dispatch,
-                });
-              }}
-            />
-          }
-          onInstant={() => {
-            if (!openDispatch) return;
-            const title = selectedVehicle?.number || selectedVehicle?.name || "Vehicle";
-            setQuickTarget({
-              dispatchId: String(openDispatch._id || openDispatch.id || ""),
-              label: `${title}${openDispatch.transportId ? ` · #${openDispatch.transportId}` : ""}`,
-              snapshot: openDispatch,
-            });
-          }}
-          onQuickOrder={() => {
-            if (!openDispatch) return;
-            const title = selectedVehicle?.number || selectedVehicle?.name || "Vehicle";
-            setQuickTarget({
-              dispatchId: String(openDispatch._id || openDispatch.id || ""),
-              label: `${title}${openDispatch.transportId ? ` · #${openDispatch.transportId}` : ""}`,
-              snapshot: openDispatch,
-            });
+        <Box className="board-col">
+          <CallingListColumn
+            orders={callingOrders}
+            loading={callingLoading}
+            filters={callingFilters}
+            onFiltersChange={patchCallingFilters}
+            dayKey={dayKey}
+            onDayKey={setDayKey}
+            markingIds={markingIds}
+            onReady={(order) => markReady([order], dayKey)}
+            onReadyAll={() => markReady(callingOrders, dayKey)}
+            onEdit={(order, openDate) => setEditTarget({ order, openDate: Boolean(openDate) })}
+            onSplit={setSplitOrder}
+            hasMore={callingHasMore}
+            loadingMore={callingLoadingMore}
+            onLoadMore={loadMoreCalling}
+          />
+        </Box>
+        <Box
+          onMouseDown={(event) => onResizeStart(0, event)}
+          title="Drag to resize Calling / Ready"
+          sx={{
+            display: { xs: "none", lg: "block" },
+            cursor: "col-resize",
+            bgcolor: "transparent",
+            position: "relative",
+            "&:hover::after, &:active::after": { bgcolor: "#93c5fd" },
+            "&::after": {
+              content: '""',
+              position: "absolute",
+              top: 8,
+              bottom: 8,
+              left: "50%",
+              width: 3,
+              ml: "-1.5px",
+              borderRadius: 99,
+              bgcolor: "#cbd5e1",
+            },
           }}
         />
+        <Box className="board-col">
+          <ReadyColumn
+            orders={readyOrders}
+            loading={readyLoading}
+            stagedIds={stagedIds}
+            selectedIds={selectedIds}
+            onToggle={toggleReady}
+            onToggleGroup={toggleReadyGroup}
+            onEdit={(order, openDate) => setEditTarget({ order, openDate: Boolean(openDate) })}
+            onSplit={setSplitOrder}
+            hasMore={readyHasMore}
+            loadingMore={readyLoadingMore}
+            onLoadMore={loadMoreReady}
+          />
+        </Box>
+        <Box
+          onMouseDown={(event) => onResizeStart(1, event)}
+          title="Drag to resize Ready / Vehicles"
+          sx={{
+            display: { xs: "none", lg: "block" },
+            cursor: "col-resize",
+            bgcolor: "transparent",
+            position: "relative",
+            "&:hover::after, &:active::after": { bgcolor: "#93c5fd" },
+            "&::after": {
+              content: '""',
+              position: "absolute",
+              top: 8,
+              bottom: 8,
+              left: "50%",
+              width: 3,
+              ml: "-1.5px",
+              borderRadius: 99,
+              bgcolor: "#cbd5e1",
+            },
+          }}
+        />
+        <Box className="board-col">
+          <VehiclesColumn
+            assignment={fleetAssignment}
+            onAssignmentChange={setFleetAssignment}
+            vehicle={selectedVehicle}
+            driverLabel={driverLabel}
+            openDispatch={
+              openDispatch
+                ? {
+                    ...openDispatch,
+                    loadedPlants: dispatchPlantTotal(openDispatch),
+                  }
+                : null
+            }
+            stagedOrders={stagedOrders}
+            onAssignIds={assignToVehicle}
+            onRemoveStaged={(orderId) => {
+              const vehicleId = fleetAssignment.vehicleId;
+              if (!vehicleId) return;
+              setStagedByVehicle((prev) => ({
+                ...prev,
+                [vehicleId]: (prev[vehicleId] || []).filter((id) => id !== orderId),
+              }));
+            }}
+            onDispatch={submitDispatch}
+            dispatching={dispatching}
+            dispatchedPanel={
+              <DispatchedBoardDrawer
+                embedded
+                open
+                onClose={() => {}}
+                onQuickOrder={(dispatch) => {
+                  const title = dispatch?.vehicleNumber || dispatch?.vehicleName || "Vehicle";
+                  setQuickTarget({
+                    dispatchId: String(dispatch?._id || dispatch?.id || ""),
+                    label: `${title}${dispatch?.transportId ? ` · #${dispatch.transportId}` : ""}`,
+                    snapshot: dispatch,
+                  });
+                }}
+              />
+            }
+            onInstant={() => {
+              if (!openDispatch) return;
+              const title = selectedVehicle?.number || selectedVehicle?.name || "Vehicle";
+              setQuickTarget({
+                dispatchId: String(openDispatch._id || openDispatch.id || ""),
+                label: `${title}${openDispatch.transportId ? ` · #${openDispatch.transportId}` : ""}`,
+                snapshot: openDispatch,
+              });
+            }}
+            onQuickOrder={() => {
+              if (!openDispatch) return;
+              const title = selectedVehicle?.number || selectedVehicle?.name || "Vehicle";
+              setQuickTarget({
+                dispatchId: String(openDispatch._id || openDispatch.id || ""),
+                label: `${title}${openDispatch.transportId ? ` · #${openDispatch.transportId}` : ""}`,
+                snapshot: openDispatch,
+              });
+            }}
+          />
+        </Box>
       </Box>
 
       <EditOrderModal
@@ -403,5 +534,6 @@ export default function DispatchBoard() {
         dispatchSnapshot={quickTarget?.snapshot || null}
       />
     </Box>
+    </BoardUiProvider>
   );
 }
