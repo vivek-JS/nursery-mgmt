@@ -252,9 +252,15 @@ export default function WhatsAppCompletedLoadsPage() {
                     <TableCell align="right">{fmtQty(row.stock)}</TableCell>
                     <TableCell align="right">{fmtQty(row.excess)}</TableCell>
                     <TableCell align="right">
-                      <Button size="small" variant="outlined" onClick={() => openEdit(row)}>
-                        Edit
-                      </Button>
+                      {row.editable ? (
+                        <Button size="small" variant="outlined" onClick={() => openEdit(row)}>
+                          Edit
+                        </Button>
+                      ) : (
+                        <Typography variant="caption" color="text.secondary">
+                          —
+                        </Typography>
+                      )}
                     </TableCell>
                   </TableRow>
                 )
