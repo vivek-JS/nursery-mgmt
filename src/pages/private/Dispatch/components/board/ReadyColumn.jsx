@@ -193,33 +193,44 @@ export default function ReadyColumn({ orders, loading, stagedIds, selectedIds, o
             />
           ))}
         </Box>
-        <Box sx={{ display: "flex", gap: 0.6 }}>
-          <TextField
-            size="small"
-            fullWidth
-            placeholder="Search name / order"
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-            InputProps={{ startAdornment: <Search sx={{ fontSize: 15, color: "#94a3b8", mr: 0.4 }} /> }}
-            sx={{ "& .MuiOutlinedInput-root": { borderRadius: 2, fontSize: "0.78rem" }, "& .MuiOutlinedInput-input": { py: 0.7 } }}
-          />
-          <Button
-            size="small"
-            variant="outlined"
-            onClick={() => setSortDir((dir) => (dir === "asc" ? "desc" : "asc"))}
-            sx={{ textTransform: "none", fontWeight: 800, borderRadius: 2, minWidth: 52, color: "#334155" }}
-          >
-            {sortDir === "asc" ? "A–Z" : "Z–A"}
-          </Button>
-        </Box>
-        <Box sx={{ display: "flex", alignItems: "center", gap: 0.5, mt: 0.65, flexWrap: "wrap" }}>
+        <Box
+          sx={{
+            display: "flex",
+            alignItems: "center",
+            gap: 0.55,
+            flexWrap: "nowrap",
+            minWidth: 0,
+            overflowX: "auto",
+            pb: 0.15,
+            "&::-webkit-scrollbar": { height: 5 },
+            "&::-webkit-scrollbar-thumb": { bgcolor: "#94a3b8", borderRadius: 99 },
+          }}
+        >
           <ToggleButtonGroup
             exclusive
             size="small"
-            value={namedDay ? dayPick : null}
-            onChange={(_, value) => setDayPick(value || "")}
-            sx={{ "& .MuiToggleButton-root": { textTransform: "none", fontWeight: 800, fontSize: "0.72rem", px: 1, py: 0.2 } }}
+            value={dayPick ? (namedDay ? dayPick : "CUSTOM") : "ALL"}
+            onChange={(_, value) => {
+              if (!value || value === "ALL") setDayPick("");
+              else if (value !== "CUSTOM") setDayPick(value);
+            }}
+            sx={{
+              flexShrink: 0,
+              "& .MuiToggleButton-root": {
+                textTransform: "none",
+                fontWeight: 900,
+                fontSize: "0.88rem",
+                px: 1.05,
+                py: 0.45,
+                lineHeight: 1.2,
+                color: "#334155",
+                "&.Mui-selected": { color: "#0f172a", bgcolor: "#e2e8f0" },
+              },
+            }}
           >
+            <ToggleButton value="ALL" title="All days">
+              All
+            </ToggleButton>
             {DISPATCH_DAY_OPTIONS.map((option) => (
               <ToggleButton key={option.value} value={option.value} title={dispatchDayTitle(option.value)}>
                 {option.label}
@@ -232,8 +243,42 @@ export default function ReadyColumn({ orders, loading, stagedIds, selectedIds, o
             value={customDate}
             title="Other date"
             onChange={(event) => setDayPick(pickCalendarDay(event.target.value))}
-            sx={{ width: 138, "& .MuiOutlinedInput-root": { borderRadius: 2, fontSize: "0.75rem" }, "& .MuiOutlinedInput-input": { py: 0.65 } }}
+            sx={{
+              width: 128,
+              flexShrink: 0,
+              "& .MuiOutlinedInput-root": { borderRadius: 2, fontSize: "0.78rem" },
+              "& .MuiOutlinedInput-input": { py: 0.55 },
+            }}
           />
+          <TextField
+            size="small"
+            placeholder="Search"
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            InputProps={{ startAdornment: <Search sx={{ fontSize: 15, color: "#94a3b8", mr: 0.35 }} /> }}
+            sx={{
+              flex: "1 1 120px",
+              minWidth: 100,
+              "& .MuiOutlinedInput-root": { borderRadius: 2, fontSize: "0.8rem" },
+              "& .MuiOutlinedInput-input": { py: 0.55 },
+            }}
+          />
+          <Button
+            size="small"
+            variant="outlined"
+            onClick={() => setSortDir((dir) => (dir === "asc" ? "desc" : "asc"))}
+            sx={{
+              textTransform: "none",
+              fontWeight: 800,
+              borderRadius: 2,
+              minWidth: 48,
+              px: 0.8,
+              flexShrink: 0,
+              color: "#334155",
+            }}
+          >
+            {sortDir === "asc" ? "A–Z" : "Z–A"}
+          </Button>
         </Box>
       </Box>
       <Box
