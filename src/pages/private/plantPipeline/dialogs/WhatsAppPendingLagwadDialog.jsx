@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from "react";
 import {
   Alert,
+  Autocomplete,
   Box,
   Button,
   Chip,
@@ -24,6 +25,41 @@ import { API, NetworkManager } from "network/core";
 import { useIsOfficeAdmin, useIsSuperAdmin } from "utils/roleUtils";
 
 const POLL_MS = 20000;
+/** Dialog uses a high z-index so menus/poppers must sit above it. */
+const OVERLAY_Z = 200000;
+const MENU_Z = OVERLAY_Z + 1;
+
+const selectMenuProps = {
+  sx: { zIndex: MENU_Z },
+  PaperProps: { sx: { maxHeight: 320 } },
+};
+
+/** Mirror backend normalize so jammed codes like 12RB match RB_12. */
+function batchNumbersMatch(a, b) {
+  const norm = (raw) => {
+    let s = String(raw || "")
+      .replace(/मिक्स/g, " mix ")
+      .trim()
+      .toUpperCase();
+    if (/^\d{2,6}$/.test(s)) s = `RB ${s}`;
+    s = s.replace(/([A-Z]+)(\d+)/g, "$1 $2").replace(/(\d+)([A-Z]+)/g, "$1 $2");
+    const parts = s.split(/[^A-Z0-9]+/).filter(Boolean);
+    return {
+      compact: parts.join(""),
+      tokens: [...parts].sort().join("|"),
+    };
+  };
+  const na = norm(a);
+  const nb = norm(b);
+  if (!na.compact || !nb.compact) return false;
+  return na.compact === nb.compact || na.tokens === nb.tokens;
+}
+
+function findMatchingBatch(batches, batchNumber) {
+  const q = String(batchNumber || "").trim();
+  if (!q || !Array.isArray(batches)) return null;
+  return batches.find((b) => batchNumbersMatch(b.batchNumber, q)) || null;
+}
 
 export default function WhatsAppPendingLagwadDialog({ refreshToken = 0, onApproved }) {
   const isOfficeAdmin = useIsOfficeAdmin();
@@ -79,18 +115,50 @@ export default function WhatsAppPendingLagwadDialog({ refreshToken = 0, onApprov
       inwardDate: activeSlip.inwardDate || new Date().toISOString().slice(0, 10),
       laboursLadies: activeSlip.laboursLadies ?? 0,
       laboursGents: activeSlip.laboursGents ?? 0,
-      items: (activeSlip.items || []).map((it) => ({
-        ...it,
-        sizeSplit: {
-          R1: Number(it.sizeSplit?.R1) || 0,
-          R2: Number(it.sizeSplit?.R2) || 0,
-          R3: Number(it.sizeSplit?.R3) || 0,
-        },
-        cavity: it.cavity || 104,
-      })),
+      items: (activeSlip.items || []).map((it) => {
+        const matched = it.batchId ? null : findMatchingBatch(batches, it.batchNumber);
+        return {
+          ...it,
+          batchId: it.batchId || matched?._id || null,
+          batchNumber: matched?.batchNumber || it.batchNumber || "",
+          batchFound: Boolean(it.batchId || matched),
+          recordError: matched ? "" : it.recordError,
+          sizeSplit: {
+            R1: Number(it.sizeSplit?.R1) || 0,
+            R2: Number(it.sizeSplit?.R2) || 0,
+            R3: Number(it.sizeSplit?.R3) || 0,
+          },
+          cavity: it.cavity || 104,
+        };
+      }),
     });
     setError("");
+    // batches omitted on purpose — slip change only; rematch effect covers late batch load
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeSlip?._id]);
+
+  // Auto-link jammed codes like "12RB" → existing "RB_12" once batches load.
+  useEffect(() => {
+    if (!batches.length) return;
+    setDraft((prev) => {
+      if (!prev?.items?.length) return prev;
+      let changed = false;
+      const items = prev.items.map((it) => {
+        if (it.batchId) return it;
+        const matched = findMatchingBatch(batches, it.batchNumber);
+        if (!matched) return it;
+        changed = true;
+        return {
+          ...it,
+          batchId: matched._id,
+          batchNumber: matched.batchNumber,
+          batchFound: true,
+          recordError: "",
+        };
+      });
+      return changed ? { ...prev, items } : prev;
+    });
+  }, [batches]);
 
   if (!shouldBlock || !activeSlip || !draft) return null;
 
@@ -211,7 +279,7 @@ export default function WhatsAppPendingLagwadDialog({ refreshToken = 0, onApprov
       onClose={() => {}}
       maxWidth="md"
       fullWidth
-      sx={{ zIndex: 200000 }}
+      sx={{ zIndex: OVERLAY_Z }}
     >
       <DialogTitle sx={{ bgcolor: "#ecfdf5", borderBottom: "1px solid #a7f3d0" }}>
         <Stack direction="row" alignItems="center" justifyContent="space-between">
@@ -307,6 +375,7 @@ export default function WhatsAppPendingLagwadDialog({ refreshToken = 0, onApprov
                       label="Shed / Gad"
                       value={row.pollyhouse || ""}
                       onChange={(e) => updateItem(idx, { pollyhouse: e.target.value })}
+                      SelectProps={{ MenuProps: selectMenuProps }}
                       sx={{ minWidth: 180, flex: 1 }}
                     >
                       {shades.map((s) => (
@@ -317,26 +386,49 @@ export default function WhatsAppPendingLagwadDialog({ refreshToken = 0, onApprov
                       ) : null}
                     </TextField>
 
-                    <TextField
-                      select
+                    <Autocomplete
                       size="small"
-                      label="Batch"
-                      value={row.batchId || ""}
-                      onChange={(e) => {
-                        const b = batches.find((x) => String(x._id) === String(e.target.value));
-                        updateItem(idx, {
+                      options={batches}
+                      value={batches.find((b) => String(b._id) === String(row.batchId)) || null}
+                      onChange={(_, b) => {
+                        const patch = {
                           batchId: b?._id || null,
-                          batchNumber: b?.batchNumber || row.batchNumber,
+                          batchNumber: b?.batchNumber || row.batchNumber || "",
                           batchFound: Boolean(b),
-                        });
+                          recordError: b ? "" : row.recordError,
+                        };
+                        if (b?.plantCmsId) {
+                          const p = plants.find((x) => String(x._id) === String(b.plantCmsId));
+                          const st = (p?.subtypes || []).find(
+                            (x) => String(x._id) === String(b.plantSubtypeId)
+                          );
+                          Object.assign(patch, {
+                            plantId: b.plantCmsId,
+                            plantName: p?.name || row.plantName || "",
+                            subtypeId: b.plantSubtypeId || st?._id || null,
+                            subtypeName: st?.name || row.subtypeName || "",
+                            defaultedToBananaG9: false,
+                          });
+                        }
+                        updateItem(idx, patch);
                       }}
-                      sx={{ minWidth: 160, flex: 1 }}
-                    >
-                      <MenuItem value="">-- Select batch --</MenuItem>
-                      {batches.map((b) => (
-                        <MenuItem key={b._id} value={b._id}>{b.batchNumber}</MenuItem>
-                      ))}
-                    </TextField>
+                      getOptionLabel={(b) => String(b?.batchNumber || "")}
+                      isOptionEqualToValue={(a, b) => String(a?._id) === String(b?._id)}
+                      noOptionsText="No matching batch"
+                      openOnFocus
+                      autoHighlight
+                      slotProps={{ popper: { sx: { zIndex: MENU_Z } } }}
+                      sx={{ minWidth: 180, flex: 1.2 }}
+                      renderInput={(params) => (
+                        <TextField
+                          {...params}
+                          label="Batch"
+                          placeholder="Search existing batch"
+                          error={!row.batchId}
+                          helperText={!row.batchId ? "Pick existing or create new" : undefined}
+                        />
+                      )}
+                    />
 
                     {!row.batchId ? (
                       <TextField
@@ -344,6 +436,7 @@ export default function WhatsAppPendingLagwadDialog({ refreshToken = 0, onApprov
                         label="New Batch No."
                         value={row.batchNumber || ""}
                         onChange={(e) => updateItem(idx, { batchNumber: e.target.value })}
+                        error
                         sx={{ width: 150 }}
                       />
                     ) : null}
@@ -365,6 +458,7 @@ export default function WhatsAppPendingLagwadDialog({ refreshToken = 0, onApprov
                           defaultedToBananaG9: false,
                         });
                       }}
+                      SelectProps={{ MenuProps: selectMenuProps }}
                       sx={{ minWidth: 140, flex: 1 }}
                     >
                       {plants.map((p) => (
@@ -380,6 +474,7 @@ export default function WhatsAppPendingLagwadDialog({ refreshToken = 0, onApprov
                         const st = subtypes.find((x) => String(x._id) === String(e.target.value));
                         updateItem(idx, { subtypeId: st?._id || null, subtypeName: st?.name || "" });
                       }}
+                      SelectProps={{ MenuProps: selectMenuProps }}
                       sx={{ minWidth: 140, flex: 1 }}
                     >
                       {subtypes.map((st) => (
