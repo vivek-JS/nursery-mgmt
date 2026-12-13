@@ -134,7 +134,6 @@ export default function WhatsAppPendingLagwadDialog({ refreshToken = 0, onApprov
     });
     setError("");
     // batches omitted on purpose — slip change only; rematch effect covers late batch load
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeSlip?._id]);
 
   // Auto-link jammed codes like "12RB" → existing "RB_12" once batches load.
