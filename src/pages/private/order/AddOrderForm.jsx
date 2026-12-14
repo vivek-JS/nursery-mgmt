@@ -4087,7 +4087,6 @@ const AddOrderForm = ({
       Toast.success("Filled from WhatsApp booking group")
     }
     void run()
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- apply once per pending open
   }, [open, whatsappPendingOrder?._id, plants, plantDetails])
 
   // ============================================================================
