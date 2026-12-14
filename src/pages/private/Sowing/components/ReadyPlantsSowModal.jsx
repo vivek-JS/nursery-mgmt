@@ -83,6 +83,8 @@ export default function ReadyPlantsSowModal({ open, onClose, onSuccess }) {
   const [gents, setGents] = useState("0")
   /** Receive is not needed — save as already received, not pending. */
   const [alreadyReceived, setAlreadyReceived] = useState(false)
+  /** First truck on a pending order. The sowing stays pending. */
+  const [truckQty, setTruckQty] = useState("")
   const [shedName, setShedName] = useState("")
   const [sheds, setSheds] = useState([])
   const lineKey = useRef(1)
@@ -102,6 +104,7 @@ export default function ReadyPlantsSowModal({ open, onClose, onSuccess }) {
     setLadies("1")
     setGents("0")
     setAlreadyReceived(false)
+    setTruckQty("")
     setShedName("")
   }
 
@@ -181,7 +184,11 @@ export default function ReadyPlantsSowModal({ open, onClose, onSuccess }) {
       return
     }
 
-    if (alreadyReceived) {
+    const firstTruck = alreadyReceived
+      ? 0
+      : Math.max(0, parseInt(String(truckQty).replace(/\D/g, ""), 10) || 0)
+    const truckNow = !alreadyReceived && firstTruck > 0
+    if (alreadyReceived || truckNow) {
       if (!shedName || /^pending/i.test(shedName)) {
         setError("Select shed")
         return
@@ -190,6 +197,10 @@ export default function ReadyPlantsSowModal({ open, onClose, onSuccess }) {
         setError("Enter women or men")
         return
       }
+    }
+    if (truckNow && !batch) {
+      setError("Enter the truck batch number")
+      return
     }
     const orderDate = todayYmd()
     const receivedBatch = batch || `RCV-${orderDate.replace(/-/g, "")}`
@@ -202,13 +213,16 @@ export default function ReadyPlantsSowModal({ open, onClose, onSuccess }) {
           plantId: line.plantId,
           subtypeId: line.subtypeId,
           plantsSowed: line.qty,
-          shedName: alreadyReceived ? shedName : "Pending receive",
-          ...(alreadyReceived || batch ? { batchNumber: alreadyReceived ? receivedBatch : batch } : {}),
+          shedName: alreadyReceived || truckNow ? shedName : "Pending receive",
+          ...(alreadyReceived || truckNow || batch
+            ? { batchNumber: alreadyReceived ? receivedBatch : batch }
+            : {}),
           sowDate: orderDate,
           readyDate,
           laboursLadies: labL,
           laboursGents: labG,
           pendingReceive: !alreadyReceived,
+          ...(truckNow ? { plantsReceived: firstTruck } : {}),
           notes: alreadyReceived
             ? `Ready plants · received · ${line.qty} plants · ready ${readyDate}`
             : `Ready plants · not received · ${line.qty} plants · ready ${readyDate}`,
@@ -366,15 +380,26 @@ export default function ReadyPlantsSowModal({ open, onClose, onSuccess }) {
                 </Typography>
               }
             />
+            {!alreadyReceived ? (
+              <TextField
+                label="Received on this vehicle (optional)"
+                value={truckQty}
+                onChange={(e) => setTruckQty(e.target.value.replace(/[^\d]/g, ""))}
+                fullWidth
+                size="small"
+                inputMode="numeric"
+                helperText="Leaves the order pending. Received complete opens it later."
+              />
+            ) : null}
             <TextField
-              label={alreadyReceived ? "Batch" : "Planned batch (optional)"}
+              label={alreadyReceived ? "Batch" : truckQty ? "Truck batch" : "Planned batch (optional)"}
               value={batchNumber}
               onChange={(e) => setBatchNumber(e.target.value)}
               fullWidth
               size="small"
-              placeholder={alreadyReceived ? "Filled automatically if left blank" : "Leave blank until truck receive"}
+              placeholder={alreadyReceived ? "Filled automatically if left blank" : "Leave blank until a truck arrives"}
             />
-            {alreadyReceived ? (
+            {alreadyReceived || truckQty ? (
               <TextField
                 select
                 label="Shed"
@@ -426,6 +451,10 @@ export default function ReadyPlantsSowModal({ open, onClose, onSuccess }) {
             {alreadyReceived ? (
               <Alert severity="success" sx={{ py: 0.5 }}>
                 This entry is counted as received. It will not go to pending receive.
+              </Alert>
+            ) : truckQty ? (
+              <Alert severity="info" sx={{ py: 0.5 }}>
+                This vehicle is recorded on Received. The sowing stays pending until Received complete.
               </Alert>
             ) : (
               <Alert severity="info" sx={{ py: 0.5 }}>

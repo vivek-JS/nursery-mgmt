@@ -1676,6 +1676,11 @@ export const API = {
     SUBMIT_ADMIN_DIRECT_SOW: new APIRouter("/sowing/admin-direct-sow", HTTP_METHODS.POST, OFFLINE.PROFILE),
     SUBMIT_READY_PLANTS_SOW: new APIRouter("/sowing/ready-plants-sow", HTTP_METHODS.POST, OFFLINE.PROFILE),
     SUBMIT_READY_PLANTS_RECEIVE: new APIRouter("/sowing/ready-plants-receive", HTTP_METHODS.POST, OFFLINE.PROFILE),
+    SUBMIT_READY_PLANTS_RECEIVE_COMPLETE: new APIRouter(
+      "/sowing/ready-plants-receive-complete",
+      HTTP_METHODS.POST,
+      OFFLINE.PROFILE
+    ),
     GET_ORDER_SLOT_EXCESS: new APIRouter("/sowing/order/:orderId/slot-excess", HTTP_METHODS.GET, OFFLINE.PROFILE),
     COMPLETE_ORDER_FROM_EXCESS: new APIRouter("/sowing/order/:orderId/complete-from-excess", HTTP_METHODS.POST, OFFLINE.PROFILE),
     GET_EXCESS_BATCHES: new APIRouter("/sowing/excess-batches", HTTP_METHODS.GET, OFFLINE.PROFILE),

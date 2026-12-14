@@ -40,6 +40,7 @@ export const COLUMNS = [
   { id: "out", label: "Out", align: "right", title: "Already dispatched from this sowing" },
   { id: "remaining", label: "Rem", align: "right", title: "Still here = exp. ready − out" },
   { id: "plants", label: "Sowed", align: "right" },
+  { id: "received", label: "Received", align: "right", title: "Plants that arrived on trucks. Sowed stays the order." },
   { id: "expectedReady", label: "Exp. ready", align: "right", title: "Sowed − mortality" },
   { id: "cover", label: "Cover", align: "right", title: "Covered / exp. ready" },
   { id: "excess", label: "Excess", align: "right", title: "Expected ready − cover − out covered elsewhere + cover that left from another sowing" },
@@ -96,6 +97,7 @@ const COL_TINT = {
   out: "#fdf4ff",
   remaining: "#f0fdfa",
   plants: "#fffbeb",
+  received: "#fff7ed",
   expectedReady: "#eef2ff",
   cover: "#ecfdf5",
   excess: "#fff7ed",
@@ -134,6 +136,13 @@ const headCell = {
   "& .MuiTableSortLabel-root": { color: "#ecfeff" },
   "& .MuiTableSortLabel-root.Mui-active": { color: "#fff" },
   "& .MuiTableSortLabel-icon": { color: "#99f6e4 !important" },
+}
+
+function receivedOf(row) {
+  const pending = row?.readyPlantsPending === true || row?.readyPlantsReceived === false
+  const n = Math.max(0, Math.floor(Number(row?.plantsReceived) || 0))
+  if (pending || (row?.readyPlants === true && n > 0)) return n
+  return null
 }
 
 function formulaQty(row, key) {
@@ -390,6 +399,19 @@ export default function CompletedSowingEntriesGrid({
               </TableCell>
               <TableCell sx={{ ...gridCell, bgcolor: COL_TINT.plants, fontWeight: 900, color: "#b45309" }} align="right">
                 {row.sowedQuantity ?? "—"}
+              </TableCell>
+              <TableCell
+                sx={{
+                  ...gridCell,
+                  bgcolor: COL_TINT.received,
+                  fontWeight: 900,
+                  color: receivedOf(row) == null ? "#94a3b8" : "#c2410c",
+                  fontVariantNumeric: "tabular-nums",
+                }}
+                align="right"
+                title="Trucks received. The sowing stays pending until Received complete."
+              >
+                {receivedOf(row) == null ? "—" : fmtNum(receivedOf(row))}
               </TableCell>
               <TableCell
                 sx={{

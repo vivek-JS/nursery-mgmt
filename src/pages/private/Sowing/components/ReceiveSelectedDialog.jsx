@@ -38,7 +38,21 @@ export function ReceivedButton({ disabled, onClick }) {
       onClick={onClick}
       sx={{ textTransform: "none", fontWeight: 800, bgcolor: "#cd6600", "&:hover": { bgcolor: "#a65200" } }}
     >
-      Received
+      Truck received
+    </Button>
+  )
+}
+
+export function CompleteButton({ disabled, onClick }) {
+  return (
+    <Button
+      size="small"
+      variant="outlined"
+      disabled={disabled}
+      onClick={onClick}
+      sx={{ textTransform: "none", fontWeight: 800, color: "#9a3412", borderColor: "#fdba74" }}
+    >
+      Received complete
     </Button>
   )
 }
@@ -122,9 +136,16 @@ function shedOption(row) {
   return { value, label }
 }
 
-function lineQty(row) {
-  const n = Number(row?.sowedQuantity ?? row?.plantsSowed) || 0
-  return n > 0 ? String(n) : ""
+function fmtInline(n) {
+  return Number(n || 0).toLocaleString("en-IN")
+}
+
+function orderedQty(row) {
+  return Math.max(0, Math.floor(Number(row?.sowedQuantity ?? row?.plantsSowed) || 0))
+}
+
+function arrivedQty(row) {
+  return Math.max(0, Math.floor(Number(row?.plantsReceived) || 0))
 }
 
 /**
@@ -154,7 +175,7 @@ export default function ReceiveSelectedDialog({ open, rows, onClose, onDone }) {
       setError("")
       const dates = rows.map((row) => toYmd(readyDateOf(row))).filter(Boolean)
       setReadyDate(dates[0] || "")
-      setQty(Object.fromEntries(rows.map((row) => [String(row._id), lineQty(row)])))
+      setQty(Object.fromEntries(rows.map((row) => [String(row._id), ""])))
     }
     wasOpen.current = open
   }, [open, rows])
@@ -244,7 +265,7 @@ export default function ReceiveSelectedDialog({ open, rows, onClose, onDone }) {
         }
         saved.push(String(line.row._id))
       }
-      Toast.success(ready.length > 1 ? `${ready.length} entries received` : "Entry received")
+      Toast.success(ready.length > 1 ? `${ready.length} trucks recorded` : "Truck recorded")
       onDone?.(saved)
     } catch (e) {
       const msg = e?.response?.data?.message || e?.message || "Failed to receive"
@@ -260,9 +281,9 @@ export default function ReceiveSelectedDialog({ open, rows, onClose, onDone }) {
   return (
     <Dialog open={open} onClose={saving ? undefined : onClose} fullWidth maxWidth="sm">
       <DialogTitle sx={{ fontWeight: 900 }}>
-        Received
+        Truck received
         <Typography variant="body2" color="text.secondary" fontWeight={700}>
-          One vehicle · each selected row stays its own entry
+          Adds to Received. The sowing stays pending until Received complete.
         </Typography>
       </DialogTitle>
       <DialogContent dividers>
@@ -351,8 +372,11 @@ export default function ReceiveSelectedDialog({ open, rows, onClose, onDone }) {
               <Typography fontWeight={800} fontSize={13}>
                 {row.subtypeName || row.plantName} · {row.requestNumber}
               </Typography>
+              <Typography variant="caption" color="text.secondary" fontWeight={700}>
+                Ordered {fmtInline(orderedQty(row))} · Received {fmtInline(arrivedQty(row))}
+              </Typography>
               <TextField
-                label="Plants received"
+                label="Plants on this truck"
                 value={qty[String(row._id)] || ""}
                 onChange={(e) =>
                   setQty((prev) => ({
@@ -379,7 +403,150 @@ export default function ReceiveSelectedDialog({ open, rows, onClose, onDone }) {
           disabled={saving || !rows.length}
           sx={{ textTransform: "none", fontWeight: 800, bgcolor: "#cd6600", "&:hover": { bgcolor: "#a65200" } }}
         >
-          {saving ? <CircularProgress size={16} color="inherit" /> : `Receive ${rows.length}`}
+          {saving ? <CircularProgress size={16} color="inherit" /> : `Record truck${rows.length > 1 ? ` · ${rows.length}` : ""}`}
+        </Button>
+      </DialogActions>
+    </Dialog>
+  )
+}
+
+function needsShed(row) {
+  return /^pending/i.test(String(row?.shedName || ""))
+}
+
+/** Pending rows only. Opens the order size for loading. Sowed does not change. */
+export function CompleteReceiveDialog({ open, rows, onClose, onDone }) {
+  const [shedName, setShedName] = useState("")
+  const [sheds, setSheds] = useState([])
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState("")
+  const wasOpen = useRef(false)
+  const shedRequired = rows.some(needsShed)
+
+  useEffect(() => {
+    if (open && !wasOpen.current) {
+      setShedName("")
+      setError("")
+    }
+    wasOpen.current = open
+  }, [open])
+
+  useEffect(() => {
+    if (!open) return
+    let cancelled = false
+    ;(async () => {
+      try {
+        const shadeRes = await NetworkManager(API.SHADE.GET_SHADES).request(
+          {},
+          { page: 1, limit: 500, status: "true" }
+        )
+        if (cancelled) return
+        setSheds(
+          parsePagedList(shadeRes)
+            .filter(
+              (shed) =>
+                shed?.isActive !== false &&
+                SOWING_SHED_NUMBERS.has(String(shed?.number ?? "").trim())
+            )
+            .map(shedOption)
+            .filter(Boolean)
+        )
+      } catch {
+        if (!cancelled) setSheds([])
+      }
+    })()
+    return () => {
+      cancelled = true
+    }
+  }, [open])
+
+  const submit = async () => {
+    setError("")
+    if (!rows.length) return
+    if (shedRequired && (!shedName || /^pending/i.test(shedName))) {
+      setError("Select shed")
+      return
+    }
+    setSaving(true)
+    const saved = []
+    try {
+      const instance = NetworkManager(API.sowing.SUBMIT_READY_PLANTS_RECEIVE_COMPLETE)
+      for (const row of rows) {
+        const requestId = row.sowingRequestId || row.requestId
+        if (!requestId) throw new Error(`${row.requestNumber || "Entry"} has no request id`)
+        const res = await instance.request({
+          requestId,
+          ...(shedName ? { shedName } : {}),
+        })
+        if (res?.data?.success === false) {
+          throw new Error(res.data.message || "Complete failed")
+        }
+        saved.push(String(row._id))
+      }
+      Toast.success(rows.length > 1 ? `${rows.length} entries received complete` : "Received complete")
+      onDone?.(saved)
+    } catch (e) {
+      const msg = e?.response?.data?.message || e?.message || "Failed to complete"
+      const prefix = saved.length ? `${saved.length} completed. ` : ""
+      setError(prefix + msg)
+      Toast.error(prefix + msg)
+      if (saved.length) onDone?.(saved, true)
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return (
+    <Dialog open={open} onClose={saving ? undefined : onClose} fullWidth maxWidth="sm">
+      <DialogTitle sx={{ fontWeight: 900 }}>
+        Received complete
+        <Typography variant="body2" color="text.secondary" fontWeight={700}>
+          The order size stays. This sowing can be loaded.
+        </Typography>
+      </DialogTitle>
+      <DialogContent dividers>
+        <Stack spacing={1.25} pt={0.5}>
+          {error ? <Alert severity="error">{error}</Alert> : null}
+          {rows.map((row) => (
+            <Typography key={row._id} fontWeight={800} fontSize={13}>
+              {row.subtypeName || row.plantName} · {row.requestNumber} · ordered{" "}
+              {fmtInline(orderedQty(row))} · received {fmtInline(arrivedQty(row))}
+            </Typography>
+          ))}
+          {shedRequired ? (
+            <TextField
+              select
+              label="Shed"
+              value={shedName}
+              onChange={(e) => setShedName(e.target.value)}
+              fullWidth
+              size="small"
+            >
+              {sheds.map((shed) => (
+                <MenuItem key={shed.value} value={shed.value}>
+                  {shed.label}
+                </MenuItem>
+              ))}
+            </TextField>
+          ) : (
+            <Alert severity="info" sx={{ py: 0.5 }}>
+              Shed stays the one already on the sowing, or the latest truck.
+            </Alert>
+          )}
+        </Stack>
+      </DialogContent>
+      <DialogActions sx={{ px: 2.5, py: 1.5 }}>
+        <Button onClick={onClose} disabled={saving} sx={{ textTransform: "none", fontWeight: 700 }}>
+          Cancel
+        </Button>
+        <Button
+          variant="contained"
+          disableElevation
+          onClick={submit}
+          disabled={saving || !rows.length}
+          sx={{ textTransform: "none", fontWeight: 800, bgcolor: "#cd6600", "&:hover": { bgcolor: "#a65200" } }}
+        >
+          {saving ? <CircularProgress size={16} color="inherit" /> : "Received complete"}
         </Button>
       </DialogActions>
     </Dialog>

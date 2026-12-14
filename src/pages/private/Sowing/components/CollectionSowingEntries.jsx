@@ -17,7 +17,12 @@ import {
 import SearchIcon from "@mui/icons-material/Search"
 import RefreshIcon from "@mui/icons-material/Refresh"
 import EditSowEntryDialog from "./EditSowEntryDialog"
-import ReceiveSelectedDialog, { isPendingEntry, ReceivedButton } from "./ReceiveSelectedDialog"
+import ReceiveSelectedDialog, {
+  CompleteButton,
+  CompleteReceiveDialog,
+  isPendingEntry,
+  ReceivedButton,
+} from "./ReceiveSelectedDialog"
 import { NetworkManager, API } from "network/core"
 import SowEntryCoverOrders, { SowEntryDispatchOrders } from "./SowEntryCoverOrders"
 import SowingEntryDetailDrawer from "./SowingEntryDetailDrawer"
@@ -85,6 +90,7 @@ export default function CollectionSowingEntries({ refreshToken = 0 }) {
   const [editRow, setEditRow] = useState(null)
   const [picked, setPicked] = useState({})
   const [receiveOpen, setReceiveOpen] = useState(false)
+  const [completeOpen, setCompleteOpen] = useState(false)
   const [coverPop, setCoverPop] = useState(null)
   const [outPop, setOutPop] = useState(null)
   const [sortKey, setSortKey] = useState(SORT_KEY)
@@ -361,6 +367,10 @@ export default function CollectionSowingEntries({ refreshToken = 0 }) {
             disabled={!items.some((row) => picked[String(row._id)] && isPendingEntry(row))}
             onClick={() => setReceiveOpen(true)}
           />
+          <CompleteButton
+            disabled={!items.some((row) => picked[String(row._id)] && isPendingEntry(row))}
+            onClick={() => setCompleteOpen(true)}
+          />
         </Stack>
         {error ? (
           <Alert severity="error" sx={{ mb: 1 }}>
@@ -493,6 +503,21 @@ export default function CollectionSowingEntries({ refreshToken = 0 }) {
           })
           cache.current.clear()
           if (!keepOpen) setReceiveOpen(false)
+          load()
+        }}
+      />
+      <CompleteReceiveDialog
+        open={completeOpen}
+        rows={items.filter((row) => picked[String(row._id)] && isPendingEntry(row))}
+        onClose={() => setCompleteOpen(false)}
+        onDone={(saved, keepOpen) => {
+          setPicked((prev) => {
+            const next = { ...prev }
+            for (const id of saved || []) delete next[id]
+            return next
+          })
+          cache.current.clear()
+          if (!keepOpen) setCompleteOpen(false)
           load()
         }}
       />
