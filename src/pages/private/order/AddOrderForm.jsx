@@ -84,6 +84,7 @@ import InstantPlantLineItems, {
   validateInstantPlantLines,
 } from "./components/InstantPlantLineItems"
 import InstantAlreadyTookPlantsPanel from "./components/InstantAlreadyTookPlantsPanel"
+import { matchPlant } from "utils/parseWhatsAppOrder"
 
 /** date-fns / MUI DatePicker — e.g. 26-March-2015 */
 const DATE_PICKER_FORMAT = "dd-MMMM-yyyy"
@@ -527,10 +528,13 @@ const AddOrderForm = ({
   initialStartDay = null,
   /** From buildCopyOrderPrefillFromRow — plant/slot/location copied; farmer name & payment cleared */
   copyFromOrder = null,
+  /** Booking-group WhatsApp pending row — prefill same path as paste + sales/dealer from sender phone */
+  whatsappPendingOrder = null,
 }) => {
   const { classes } = useStyles()
   const prefillAppliedRef = useRef(false)
   const copyPrefillAppliedRef = useRef(false)
+  const whatsappPendingAppliedRef = useRef(false)
   const pastedCavityRef = useRef("")
   const formRootRef = useRef(null)
   
@@ -3362,6 +3366,7 @@ const AddOrderForm = ({
   const handleClose = () => {
     prefillAppliedRef.current = false
     copyPrefillAppliedRef.current = false
+    whatsappPendingAppliedRef.current = false
     pastedCavityRef.current = ""
     setFormData({
       date: new Date(),
@@ -3932,7 +3937,7 @@ const AddOrderForm = ({
     return () => window.removeEventListener("keydown", handleKeyDown, true)
   }, [open, loading, showConfirmation])
 
-  const applyWhatsAppDraft = (draft) => {
+  const applyWhatsAppDraft = (draft, { toast = true } = {}) => {
     const plantId = draft?.plantId || ""
     const cavity = plantId ? cavityIdForPlant(plantId, plants, cavities) : ""
     keepPastedFarmerRef.current = !draft?.farmer
@@ -4009,8 +4014,81 @@ const AddOrderForm = ({
       loadDealerWallet(draft.dealerId)
     }
     if (plantId) void loadSubTypes(plantId)
-    Toast.success("Order form filled from the message")
+    if (toast) Toast.success("Order form filled from the message")
   }
+
+  useEffect(() => {
+    if (!open) {
+      whatsappPendingAppliedRef.current = false
+      return
+    }
+    if (!whatsappPendingOrder?._id || whatsappPendingAppliedRef.current) return
+    if (!plants?.length) return
+    whatsappPendingAppliedRef.current = true
+
+    const run = async () => {
+      const parsed = whatsappPendingOrder.parsed || {}
+      const catalog = (plants || []).map((plant) => {
+        const detail = plantDetails?.get?.(String(plant.value))
+        const subtypes = (detail?.subtypes || []).map((subtype) => ({
+          id: String(subtype._id || subtype.subtypeId || ""),
+          name: subtype.name || subtype.subtypeName || "",
+        }))
+        return { id: String(plant.value), name: plant.label || detail?.name || "", subtypes }
+      })
+      const plantMatch = matchPlant(parsed, catalog)
+      let farmer = null
+      if (parsed.phone) {
+        try {
+          const instance = NetworkManager(API.FARMER.GET_FARMER_BY_MOBILE)
+          const response = await instance.request(null, [parsed.phone], { silent: true })
+          farmer = response?.data?.data || null
+        } catch {
+          farmer = null
+        }
+      }
+      const salesId =
+        whatsappPendingOrder.salesId?._id ||
+        whatsappPendingOrder.salesId ||
+        (whatsappPendingOrder.attributionMode === "sales" ? whatsappPendingOrder.employeeId?._id || whatsappPendingOrder.employeeId : "") ||
+        ""
+      const dealerId =
+        whatsappPendingOrder.dealerId?._id ||
+        whatsappPendingOrder.dealerId ||
+        (whatsappPendingOrder.attributionMode === "dealer" ? whatsappPendingOrder.employeeId?._id || whatsappPendingOrder.employeeId : "") ||
+        ""
+      let deliveryDate = null
+      if (parsed.deliveryDate) {
+        const d = new Date(parsed.deliveryDate)
+        if (!Number.isNaN(d.getTime())) deliveryDate = d
+      }
+      applyWhatsAppDraft(
+        {
+          phone: parsed.phone,
+          name: farmer?.name || parsed.name,
+          farmer,
+          village: farmer?.village || parsed.villageQuery || parsed.villageRaw || "",
+          taluka: farmer?.talukaName || farmer?.taluka || parsed.talukaQuery || parsed.talukaRaw || "",
+          district: farmer?.districtName || farmer?.district || parsed.districtQuery || parsed.districtRaw || "",
+          state: farmer?.stateName || farmer?.state || "Maharashtra",
+          plantId: plantMatch.plantId || "",
+          subtypeId: plantMatch.subtypeId || "",
+          quantity: parsed.quantity,
+          rate: parsed.rate,
+          advance: parsed.advance,
+          advanceMode: parsed.advanceMode,
+          cavityCount: parsed.cavityCount,
+          deliveryDate,
+          salesId: salesId ? String(salesId) : "",
+          dealerId: dealerId ? String(dealerId) : "",
+        },
+        { toast: false }
+      )
+      Toast.success("Filled from WhatsApp booking group")
+    }
+    void run()
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- apply once per pending open
+  }, [open, whatsappPendingOrder?._id, plants, plantDetails])
 
   // ============================================================================
   // MAIN RENDER
@@ -4152,6 +4230,66 @@ const AddOrderForm = ({
           ) : null}
 
           {renderOrderTypeSelector()}
+
+          {whatsappPendingOrder ? (
+            <Box sx={{ mb: 1.5 }}>
+              <Alert severity="success" sx={{ mb: 1, py: 0.75 }}>
+                <Typography variant="body2" fontWeight={600}>
+                  WhatsApp booking order
+                </Typography>
+                <Typography variant="caption" display="block" color="text.secondary">
+                  {whatsappPendingOrder.groupSubject || "Booking group"} · sender{" "}
+                  {whatsappPendingOrder.senderName || "—"} ({whatsappPendingOrder.senderPhone || "—"})
+                  {(whatsappPendingOrder.rawMessages || []).length > 1
+                    ? ` · ${whatsappPendingOrder.rawMessages.length} messages merged`
+                    : ""}
+                </Typography>
+              </Alert>
+              {whatsappPendingOrder.alreadyOrderedToday ||
+              (whatsappPendingOrder.duplicateHints || []).some((h) => h.placedToday) ? (
+                <Alert severity="warning" sx={{ mb: 1, py: 0.75 }}>
+                  <Typography variant="body2" fontWeight={600}>
+                    Already ordered today — order already present
+                  </Typography>
+                  {(whatsappPendingOrder.duplicateHints || [])
+                    .filter((h) => h.placedToday || h.kind === "today_order")
+                    .slice(0, 4)
+                    .map((hint, idx) => (
+                      <Typography key={idx} variant="caption" display="block">
+                        {hint.reason}
+                        {hint.plantLabel ? ` · ${hint.plantLabel}` : ""}
+                        {hint.quantity ? ` · qty ${hint.quantity}` : ""}
+                      </Typography>
+                    ))}
+                </Alert>
+              ) : (whatsappPendingOrder.duplicateHints || []).length > 0 ? (
+                <Alert severity="warning" sx={{ mb: 1, py: 0.75 }}>
+                  <Typography variant="body2" fontWeight={600}>
+                    Possible duplicate — check qty before placing
+                  </Typography>
+                  {(whatsappPendingOrder.duplicateHints || []).slice(0, 3).map((hint, idx) => (
+                    <Typography key={idx} variant="caption" display="block">
+                      {hint.reason}
+                      {hint.quantity ? ` · qty ${hint.quantity}` : ""}
+                      {hint.farmerMobile ? ` · ${hint.farmerMobile}` : ""}
+                    </Typography>
+                  ))}
+                </Alert>
+              ) : null}
+              {whatsappPendingOrder.aiHint ? (
+                <Alert severity="info" sx={{ mb: 1, py: 0.75 }}>
+                  <Typography variant="caption">{whatsappPendingOrder.aiHint}</Typography>
+                </Alert>
+              ) : null}
+              {whatsappPendingOrder.rawMessage ? (
+                <Paper variant="outlined" sx={{ p: 1, mb: 1, bgcolor: "grey.50", maxHeight: 120, overflow: "auto" }}>
+                  <Typography variant="caption" component="pre" sx={{ m: 0, whiteSpace: "pre-wrap", fontFamily: "inherit" }}>
+                    {whatsappPendingOrder.rawMessage}
+                  </Typography>
+                </Paper>
+              ) : null}
+            </Box>
+          ) : null}
 
           {!bulkOrder && (
             <WhatsAppOrderPaste

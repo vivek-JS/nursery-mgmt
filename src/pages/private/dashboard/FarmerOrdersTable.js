@@ -85,6 +85,7 @@ import AgriOrderDetailModal from "../inventory/components/agri-order-detail/Agri
 import AgriMerchantSaleReturnDialog from "../inventory/components/agri-order-detail/AgriMerchantSaleReturnDialog"
 import AgriOrdersToolbar from "./components/AgriOrdersToolbar"
 import RamAgriPendingReturnsPanel from "../inventory/components/RamAgriPendingReturnsPanel"
+import WhatsAppOrderPendingPanel from "../order/WhatsAppOrderPendingPanel"
 import { RamAgriTableHeader, RamAgriTableRowCells } from "./RamAgriOrdersTableCells"
 import {
   canEditAgriSalesOrderRow,
@@ -2340,6 +2341,8 @@ const FarmerOrdersTable = ({
   orderIdsFilter = null,
   /** Opens Add Order with copied plant/slot/qty (not farmer name or payment). Falls back to session event. */
   onCopyOrder = null,
+  /** Opens Add Order prefilled from a booking-group WhatsApp pending row. */
+  onOpenWhatsAppPendingOrder = null,
   /** Parent Orders page opens Ram Agri Input add-order modal (header Add Order). */
   registerOpenAgriOrder = null,
 }) => {
@@ -4753,6 +4756,9 @@ const [subtypesLoading, setSubtypesLoading] = useState(false)
     }
     if (viewMode === "whatsapp_log") {
       fetchWhatsappCampaigns(1)
+      return
+    }
+    if (viewMode === "whatsapp_order") {
       return
     }
     getOrders()
@@ -9535,6 +9541,15 @@ const mapSlotForUi = (slotData) => {
                 </span>
               </button>
               <button
+                onClick={() => setViewMode("whatsapp_order")}
+                className={`px-4 md:px-6 py-3 text-xs md:text-sm font-medium whitespace-nowrap border-b-2 transition-colors ${
+                  viewMode === "whatsapp_order"
+                    ? "border-brand-500 text-brand-600 bg-white"
+                    : "border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300"
+                }`}>
+                <span className="hidden sm:inline">📱 </span>WhatsApp Order
+              </button>
+              <button
                 onClick={() => setViewMode("whatsapp_log")}
                 className={`px-4 md:px-6 py-3 text-xs md:text-sm font-medium whitespace-nowrap border-b-2 transition-colors ${
                   viewMode === "whatsapp_log"
@@ -9832,6 +9847,10 @@ const mapSlotForUi = (slotData) => {
               {pendingRateApprovalCount}
             </span>
           </div>
+        )}
+
+        {viewMode === "whatsapp_order" && !showAgriSalesOrders && (
+          <WhatsAppOrderPendingPanel onOpenPending={onOpenWhatsAppPendingOrder} />
         )}
 
         {viewMode === "whatsapp_log" && !showAgriSalesOrders && (
@@ -10137,14 +10156,14 @@ const mapSlotForUi = (slotData) => {
           </div>
         )}
 
-        {viewType === "table" && viewMode !== "whatsapp_log" && showAgriSalesOrders && agriDispatchStatusFilter === "PENDING_RETURNS" && (
+        {viewType === "table" && viewMode !== "whatsapp_log" && viewMode !== "whatsapp_order" && showAgriSalesOrders && agriDispatchStatusFilter === "PENDING_RETURNS" && (
           <div className="px-4 py-3">
             <RamAgriPendingReturnsPanel onChanged={() => getOrders()} />
           </div>
         )}
 
         {/* Table View */}
-        {viewType === "table" && viewMode !== "whatsapp_log" && !(showAgriSalesOrders && agriDispatchStatusFilter === "PENDING_RETURNS") && (
+        {viewType === "table" && viewMode !== "whatsapp_log" && viewMode !== "whatsapp_order" && !(showAgriSalesOrders && agriDispatchStatusFilter === "PENDING_RETURNS") && (
           <div
             ref={ordersTableViewportRef}
             className="overflow-x-auto overflow-y-hidden max-w-full">
@@ -11550,6 +11569,7 @@ const mapSlotForUi = (slotData) => {
       {viewMode !== "booking" &&
         viewMode !== "cancelled" &&
         viewMode !== "whatsapp_log" &&
+        viewMode !== "whatsapp_order" &&
         selectedRows.size > 0 &&
         !isAccountantAssistant && (
         <div className="fixed bottom-0 left-0 right-0 bg-white/90 backdrop-blur-sm py-4 border-t shadow-lg z-50">

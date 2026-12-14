@@ -1764,6 +1764,14 @@ export const API = {
     TEST: new APIRouter("whatsapp-connection/test", HTTP_METHODS.POST, OFFLINE.PROFILE),
     LOGOUT: new APIRouter("whatsapp-connection/logout", HTTP_METHODS.POST, OFFLINE.PROFILE),
   },
+  /** Booking-group WhatsApp orders → pending inbox before AddOrderForm place. */
+  WHATSAPP_ORDER_PENDING: {
+    LIST: new APIRouter("whatsapp-order-pending", HTTP_METHODS.GET, OFFLINE.PROFILE),
+    GET: new APIRouter("whatsapp-order-pending/:id", HTTP_METHODS.GET, OFFLINE.PROFILE),
+    PARSE_MESSAGE: new APIRouter("whatsapp-order-pending/parse-message", HTTP_METHODS.POST, OFFLINE.PROFILE),
+    REJECT: new APIRouter("whatsapp-order-pending/:id/reject", HTTP_METHODS.POST, OFFLINE.PROFILE),
+    PLACED: new APIRouter("whatsapp-order-pending/:id/placed", HTTP_METHODS.POST, OFFLINE.PROFILE),
+  },
   // WATI proxy (backend-only; token in env). Use these for all WATI operations.
   WATI: {
     GET_TEMPLATES: new APIRouter("wati/templates", HTTP_METHODS.GET),

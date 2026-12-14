@@ -24,6 +24,7 @@ import useInvalidPhoneFarmers from "hooks/useInvalidPhoneFarmers"
 import { useWorkspace } from "workspace/WorkspaceContext"
 import { isAgriLockedRole } from "workspace/agriAccess"
 import { useUserData } from "utils/roleUtils"
+import { API, NetworkManager } from "network/core"
 
 const TAB_BOOKING = 0
 const TAB_STOCK = 1
@@ -52,6 +53,7 @@ function Dashboard() {
   const [isAddOrderOpen, setIsAddOrderOpen] = useState(false)
   const [orderPrefill, setOrderPrefill] = useState(null)
   const [copyOrderPrefill, setCopyOrderPrefill] = useState(null)
+  const [whatsappPendingOrder, setWhatsappPendingOrder] = useState(null)
   const [ordersSlotFilter, setOrdersSlotFilter] = useState(null)
   const [isFarmerPhoneModalOpen, setIsFarmerPhoneModalOpen] = useState(false)
   const [isReadyMessageOpen, setIsReadyMessageOpen] = useState(false)
@@ -62,13 +64,33 @@ function Dashboard() {
     sessionStorage.setItem(DASHBOARD_TAB_KEY, value === TAB_STOCK ? "stock" : "booking")
   }
 
-  const handleAddOrderSuccess = () => {
+  const handleAddOrderSuccess = async (created) => {
+    if (whatsappPendingOrder?._id) {
+      try {
+        const instance = NetworkManager(API.WHATSAPP_ORDER_PENDING.PLACED)
+        await instance.request(
+          { orderId: created?._id || created?.order || null },
+          [whatsappPendingOrder._id]
+        )
+      } catch (err) {
+        console.warn("[WhatsAppOrderPending] mark placed failed:", err?.message || err)
+      }
+      setWhatsappPendingOrder(null)
+    }
     window.location.reload()
   }
 
   const openAddOrder = useCallback((prefill = null, copyPrefill = null) => {
     setOrderPrefill(prefill)
     setCopyOrderPrefill(copyPrefill)
+    setWhatsappPendingOrder(null)
+    setIsAddOrderOpen(true)
+  }, [])
+
+  const handleOpenWhatsAppPendingOrder = useCallback((pending) => {
+    setOrderPrefill(null)
+    setCopyOrderPrefill(null)
+    setWhatsappPendingOrder(pending || null)
     setIsAddOrderOpen(true)
   }, [])
 
@@ -92,6 +114,7 @@ function Dashboard() {
     setIsAddOrderOpen(false)
     setOrderPrefill(null)
     setCopyOrderPrefill(null)
+    setWhatsappPendingOrder(null)
   }, [])
 
   const handleCopyOrderFromTable = useCallback(
@@ -310,6 +333,7 @@ function Dashboard() {
           slotOrderFilter="all_active"
           expectedPlantsTotal={ordersSlotFilter?.remainingToDispatch ?? null}
           onCopyOrder={handleCopyOrderFromTable}
+          onOpenWhatsAppPendingOrder={handleOpenWhatsAppPendingOrder}
           registerOpenAgriOrder={registerOpenAgriOrder}
         />
       ) : null}
@@ -332,6 +356,7 @@ function Dashboard() {
           initialSlotId={orderPrefill?.initialSlotId}
           initialStartDay={orderPrefill?.initialStartDay}
           copyFromOrder={copyOrderPrefill}
+          whatsappPendingOrder={whatsappPendingOrder}
         />
       ) : null}
 
