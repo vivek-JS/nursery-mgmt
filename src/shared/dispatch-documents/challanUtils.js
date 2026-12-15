@@ -200,6 +200,16 @@ export function getDispatchedQty(order, orderDispatchDetails) {
   return Number(order?.quantity ?? order?.numberOfPlants ?? 0) || 0;
 }
 
+/** Papaya Pandurang and Papaya GH 15 print as the crop only. Every other variety keeps its name. */
+export function printsCropNameOnly(varietyName, plantName) {
+  if (!/papaya/i.test(String(plantName || ""))) return false;
+  const key = String(varietyName || "")
+    .trim()
+    .toLowerCase()
+    .replace(/[\s_-]+/g, "");
+  return key === "pandurang" || key === "gh15";
+}
+
 export function plantDisplayName(order, plantsDetails = [], options = {}) {
   const omitSubtype = Boolean(options?.omitSubtype);
   const list = Array.isArray(plantsDetails) ? plantsDetails : [];
@@ -224,8 +234,6 @@ export function plantDisplayName(order, plantsDetails = [], options = {}) {
       "—"
   );
   const plantOnly = /papaya/i.test(raw) ? "Papaya" : raw;
-  // Papaya prints as the crop name only. Other plants keep the variety.
-  if (omitSubtype || plantOnly === "Papaya") return plantOnly || "—";
   const sub = cleanPlantLabel(
     order?.plantSubtype?.name ||
       order?.plantDetails?.subtype ||
@@ -235,6 +243,8 @@ export function plantDisplayName(order, plantsDetails = [], options = {}) {
           ?.name) ||
       ""
   );
+  // Pandurang and GH 15 stay "Papaya". Other varieties print with the crop.
+  if (omitSubtype || printsCropNameOnly(sub, plantOnly)) return plantOnly || "—";
   // Prefer "Banana G9" (no arrow). If plant string already includes subtype, don't duplicate.
   if (sub && !new RegExp(sub.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i").test(plantOnly)) {
     return `${plantOnly} ${sub}`.trim();
@@ -341,7 +351,6 @@ export function multiPlantDisplayName(order, plantsDetails = [], options = {}) {
         "—"
     );
     const plant = /papaya/i.test(raw) ? "Papaya" : raw;
-    if (omitSubtype || plant === "Papaya") return plant;
     const sub = cleanPlantLabel(
       line?.plantSubtypeSnapshot ||
         line?.plantSubtype?.name ||
@@ -352,6 +361,7 @@ export function multiPlantDisplayName(order, plantsDetails = [], options = {}) {
             ?.name) ||
         ""
     );
+    if (omitSubtype || printsCropNameOnly(sub, plant)) return plant;
     if (sub && !new RegExp(sub.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i").test(plant)) {
       return `${plant} ${sub}`.trim();
     }

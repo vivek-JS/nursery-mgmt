@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from "react"
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import {
   Alert,
   Box,
@@ -25,6 +25,12 @@ import {
 import { API, NetworkManager } from "network/core"
 
 const SOWING_SHED_NUMBERS = new Set(["12", "14", "15", "23"])
+/** Dialog is pinned at 200000. The menu must sit above it, or the list opens behind the dialog. */
+const SELECT_MENU = {
+  disableScrollLock: true,
+  slotProps: { root: { style: { zIndex: 200010 } } },
+  sx: { zIndex: 200010 },
+}
 
 function parsePagedList(res) {
   const body = res?.data
@@ -107,9 +113,16 @@ export default function WhatsAppPendingSowingDialog({ canSow, refreshToken, onAp
   const [items, setItems] = useState([])
 
   const activeSlip = pendingList[0] || null
+  const hasPendingRef = useRef(false)
+  const inFlightRef = useRef(false)
+  hasPendingRef.current = pendingList.length > 0
 
-  const loadPending = useCallback(async () => {
+  const loadPending = useCallback(async ({ force = false } = {}) => {
     if (!canSow) return
+    // Never refresh while a slip is open — avoids API spam and form resets.
+    if (!force && hasPendingRef.current) return
+    if (inFlightRef.current) return
+    inFlightRef.current = true
     try {
       const res = await NetworkManager(API.sowing.GET_WHATSAPP_PENDING_SOWING).request()
       const data = res?.data || res || {}
@@ -119,19 +132,25 @@ export default function WhatsAppPendingSowingDialog({ canSow, refreshToken, onAp
         setOpenRequests(Array.isArray(data.openRequests) ? data.openRequests : [])
       }
     } catch {
-      // Silent retry on next poll/refresh
+      // Silent — next focus / explicit refresh will retry
+    } finally {
+      inFlightRef.current = false
     }
   }, [canSow])
 
+  // Mount / role / explicit refresh only — no setInterval (was calling every 30s globally).
   useEffect(() => {
-    loadPending()
     if (!canSow) return undefined
-    const timer = setInterval(loadPending, 30000)
-    const onBump = () => loadPending()
+    loadPending({ force: true })
+    const onBump = () => loadPending({ force: true })
+    const onVisible = () => {
+      if (document.visibilityState === "visible") loadPending()
+    }
     window.addEventListener("whatsapp-pending-refresh", onBump)
+    document.addEventListener("visibilitychange", onVisible)
     return () => {
-      clearInterval(timer)
       window.removeEventListener("whatsapp-pending-refresh", onBump)
+      document.removeEventListener("visibilitychange", onVisible)
     }
   }, [loadPending, refreshToken, canSow])
 
@@ -298,7 +317,7 @@ export default function WhatsAppPendingSowingDialog({ canSow, refreshToken, onAp
         setError(data?.message || "Approval failed")
         return
       }
-      await loadPending()
+      await loadPending({ force: true })
       onApproved?.()
     } catch (err) {
       setError(err?.response?.data?.message || err?.message || "Approval failed")
@@ -316,7 +335,7 @@ export default function WhatsAppPendingSowingDialog({ canSow, refreshToken, onAp
         { reason: "Rejected by Office Admin" },
         [activeSlip._id]
       )
-      await loadPending()
+      await loadPending({ force: true })
       onApproved?.()
     } catch (err) {
       setError(err?.response?.data?.message || err?.message || "Reject failed")
@@ -333,6 +352,7 @@ export default function WhatsAppPendingSowingDialog({ canSow, refreshToken, onAp
     <Dialog
       open={Boolean(activeSlip)}
       disableEscapeKeyDown
+      disableEnforceFocus
       onClose={(_, reason) => {
         if (reason === "backdropClick" || reason === "escapeKeyDown") return
       }}
@@ -390,7 +410,16 @@ export default function WhatsAppPendingSowingDialog({ canSow, refreshToken, onAp
               label="Default Shed"
               size="small"
               value={shedName}
-              onChange={(e) => setShedName(e.target.value)}
+              onChange={(e) => {
+                const next = e.target.value
+                setShedName(next)
+                setItems((prev) =>
+                  prev.map((row) =>
+                    !row.shedName || row.shedName === shedName ? { ...row, shedName: next } : row
+                  )
+                )
+              }}
+              SelectProps={{ MenuProps: SELECT_MENU }}
               sx={{ width: 220 }}
             >
               <MenuItem value="">Select shed</MenuItem>
@@ -499,6 +528,7 @@ export default function WhatsAppPendingSowingDialog({ canSow, refreshToken, onAp
                       size="small"
                       value={row.plantId}
                       onChange={(e) => handlePlantChange(idx, e.target.value)}
+                      SelectProps={{ MenuProps: SELECT_MENU }}
                       sx={{ minWidth: 160 }}
                     >
                       <MenuItem value="">— Select Plant —</MenuItem>
@@ -515,6 +545,7 @@ export default function WhatsAppPendingSowingDialog({ canSow, refreshToken, onAp
                       size="small"
                       value={row.subtypeId}
                       onChange={(e) => handleSubtypeChange(idx, e.target.value)}
+                      SelectProps={{ MenuProps: SELECT_MENU }}
                       sx={{ minWidth: 160 }}
                     >
                       <MenuItem value="">— Select Subtype —</MenuItem>
@@ -531,6 +562,7 @@ export default function WhatsAppPendingSowingDialog({ canSow, refreshToken, onAp
                       size="small"
                       value={row.matchedRequestId}
                       onChange={(e) => handleRequestChange(idx, e.target.value)}
+                      SelectProps={{ MenuProps: SELECT_MENU }}
                       sx={{ minWidth: 230, flex: 1 }}
                     >
                       <MenuItem value="">Unmatched (keep in record only)</MenuItem>
@@ -572,6 +604,7 @@ export default function WhatsAppPendingSowingDialog({ canSow, refreshToken, onAp
                       size="small"
                       value={row.shedName}
                       onChange={(e) => updateRow(idx, { shedName: e.target.value })}
+                      SelectProps={{ MenuProps: SELECT_MENU }}
                       sx={{ width: 200 }}
                     >
                       <MenuItem value="">Select shed</MenuItem>

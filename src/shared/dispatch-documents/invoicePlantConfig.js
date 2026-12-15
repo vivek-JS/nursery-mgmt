@@ -40,8 +40,8 @@ function basePlantName(order) {
   ).trim();
 }
 
-/** e.g. "Banana G-9 Plants", "Papaya Red Lady Plants" — no arrow separators.
- * When omitSubtype=true (non-billable DC): "Papaya Plants" only.
+/** e.g. "Banana G-9 Plants", "Papaya Vikram 77 Plants" — no arrow separators.
+ * omitSubtype drops the variety: Pandurang and GH 15 print as "Papaya Plants".
  */
 export function buildInvoiceGoodsDescription(order, isBanana, options = {}) {
   const omitSubtype = Boolean(options?.omitSubtype);

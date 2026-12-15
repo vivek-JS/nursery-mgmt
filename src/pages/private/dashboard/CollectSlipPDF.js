@@ -193,6 +193,18 @@ const CollectSlipPDF = ({ open, onClose, dispatchData }) => {
   const detailPlants = buildPlantsFromOrderDispatchDetails()
   const plantsForSlip = detailPlants.length > 0 ? detailPlants : fallbackPlants
 
+  const cratesOn = (raw) => {
+    const crate = normalizeCrate(raw)
+    if (crate.crateDetails.length > 0) {
+      return crate.crateDetails.reduce((sum, row) => sum + (Number(row.crateCount) || 0), 0)
+    }
+    return Number(crate.crateCount) || 0
+  }
+  const totalCrates = plantsForSlip.reduce(
+    (sum, plant) => sum + (Array.isArray(plant?.crates) ? plant.crates : []).reduce((crateSum, crate) => crateSum + cratesOn(crate), 0),
+    0
+  )
+
   const totalPlantsFromDetails = Array.isArray(dispatchData?.orderDispatchDetails)
     ? dispatchData.orderDispatchDetails.reduce((sum, detail) => sum + plantsOnDetail(detail), 0)
     : 0
@@ -348,7 +360,8 @@ const CollectSlipPDF = ({ open, onClose, dispatchData }) => {
 
           {/* Total Plants — small inline */}
           <div style={{ fontSize: "11px", fontWeight: "700", textAlign: "center", marginBottom: "8px", paddingBottom: "6px", borderBottom: "2px solid #000" }}>
-            एकूण रोपे: <span style={{ fontSize: "13px" }}>{totalPlants}</span>
+            <div>एकूण रोपे: <span style={{ fontSize: "13px" }}>{totalPlants}</span></div>
+            <div>एकूण क्रेट: <span style={{ fontSize: "13px" }}>{totalCrates}</span></div>
           </div>
 
           <div style={{ fontSize: "10px", textAlign: "center", marginBottom: "8px", fontWeight: "bold" }}>── रोपांचे तपशील ──</div>
@@ -399,7 +412,8 @@ const CollectSlipPDF = ({ open, onClose, dispatchData }) => {
 
           {/* Total Plants — small */}
           <div style={{ fontSize: "11px", fontWeight: "700", textAlign: "center", marginBottom: "8px", paddingBottom: "5px", borderBottom: "2px solid #000" }}>
-            एकूण रोपे: {totalPlants}
+            <div>एकूण रोपे: {totalPlants}</div>
+            <div>एकूण क्रेट: {totalCrates}</div>
           </div>
 
           <div style={{ fontSize: "10px", textAlign: "center", marginBottom: "8px", fontWeight: "bold" }}>── रोपांचे तपशील ──</div>

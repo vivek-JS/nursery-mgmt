@@ -7,6 +7,7 @@ import {
   isPandurangLine,
   partitionOrderLinesByBillable,
   plantDisplayName,
+  printsCropNameOnly,
   resolveLineIsBillable,
   resolveChallanInvoiceLabel,
   resolveTaxInvoiceLabel,
@@ -76,12 +77,17 @@ function lineAmountSum(lines, order = null) {
 }
 
 function lineOmitsVariety(line) {
-  const name =
+  const plant =
     line?.plantNameSnapshot ||
     line?.plantName?.name ||
     (typeof line?.plantName === "string" ? line.plantName : "") ||
     "";
-  return /papaya/i.test(String(name));
+  const variety =
+    line?.plantSubtypeSnapshot ||
+    line?.plantSubtype?.name ||
+    line?.plantDetails?.subtype ||
+    "";
+  return printsCropNameOnly(variety, plant);
 }
 
 function placeName(value) {
@@ -164,7 +170,7 @@ export function mapOrderToChallanPage(order, dispatch, today = formatDateMr(), p
           const rate = resolvedLineRate(line, order, lineItems.length);
           return {
             label: buildInvoiceGoodsDescriptionForLine(line, {
-              omitSubtype: holdFromDriver ? false : omitSubtype || lineOmitsVariety(line),
+              omitSubtype: lineOmitsVariety(line) || (!holdFromDriver && omitSubtype),
             }),
             qty,
             rate,
