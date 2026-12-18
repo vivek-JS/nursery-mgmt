@@ -41,6 +41,19 @@ function batchPlant(row) {
   return [plant, subtype?.name].filter(Boolean).join(" · ")
 }
 
+function batchKey(value) {
+  let text = String(value || "").trim().toUpperCase()
+  if (/^\d{2,6}$/.test(text)) text = `RB ${text}`
+  text = text.replace(/([A-Z]+)(\d+)/g, "$1 $2").replace(/(\d+)([A-Z]+)/g, "$1 $2")
+  return text.split(/[^A-Z0-9]+/).filter(Boolean).join("")
+}
+
+function batchesMatch(row, number) {
+  const left = batchKey(row?.batchNumber)
+  const right = batchKey(number)
+  return Boolean(left && right && left === right)
+}
+
 function batchLabel(row) {
   return [row?.batchNumber, batchPlant(row)].filter(Boolean).join(" · ")
 }
@@ -76,6 +89,7 @@ export default function WhatsAppPendingPrimaryDialog({ canApprove }) {
   const [formSlipId, setFormSlipId] = useState("")
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState("")
+  const [batchMissing, setBatchMissing] = useState(false)
 
   const load = useCallback(async () => {
     if (!canApprove) return
@@ -114,6 +128,7 @@ export default function WhatsAppPendingPrimaryDialog({ canApprove }) {
     setForm(blankForm(slip))
     setFormSlipId(String(slip._id))
     setError("")
+    setBatchMissing(false)
   }, [slip, formSlipId])
 
   useEffect(() => {
@@ -139,16 +154,16 @@ export default function WhatsAppPendingPrimaryDialog({ canApprove }) {
         setForm((current) => {
           if (!current) return current
           const next = { ...current }
-          if (!next.batchId) {
-            const batch = batchList.find(
-              (row) =>
-                String(row.batchNumber).replace(/\s+/g, "").toLowerCase() ===
-                String(next.batchNumber).replace(/\s+/g, "").toLowerCase()
-            )
-            if (batch) {
-              next.batchId = batch._id
-              next.batchNumber = batch.batchNumber
-            }
+          const wanted = slip.batchNumber || next.batchNumber
+          const batch =
+            batchList.find((row) => String(row._id) === String(next.batchId)) ||
+            batchList.find((row) => batchesMatch(row, wanted))
+          if (batch) {
+            next.batchId = batch._id
+            next.batchNumber = batch.batchNumber
+            setBatchMissing(false)
+          } else if (!next.batchId) {
+            setBatchMissing(true)
           }
           const shed = shadeList.find((row) => shadeMatches(row, next.shed))
           if (shed) next.shed = shadeValue(shed)
@@ -267,6 +282,7 @@ export default function WhatsAppPendingPrimaryDialog({ canApprove }) {
             options={batches}
             value={batches.find((row) => String(row._id) === String(form.batchId)) || null}
             onChange={(_, value) => {
+              setBatchMissing(false)
               setForm((current) =>
                 current
                   ? {
@@ -298,8 +314,11 @@ export default function WhatsAppPendingPrimaryDialog({ canApprove }) {
                 label="Batch"
                 size="small"
                 placeholder="Select batch"
+                error={batchMissing && !form.batchId}
                 helperText={
-                  slip.batchNumber && !form.batchId ? `Message said ${slip.batchNumber}` : "Batch and its plant"
+                  batchMissing && !form.batchId
+                    ? `No batch found${slip.batchNumber ? ` · ${slip.batchNumber}` : ""}`
+                    : "Batch and its plant"
                 }
               />
             )}
