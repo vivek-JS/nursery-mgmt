@@ -27,7 +27,7 @@ import DeliveryDateModal from "./DeliveryDateModal";
 import { useUserData } from "utils/roleUtils";
 import CollectionExcessPopup from "../../order/CollectionExcessPopup";
 import OwnSowingDateChoice from "../../order/OwnSowingDateChoice";
-import { orderEditQty, orderSlotId, plantIds, resolveSowingChange } from "./dispatchEditSowing";
+import { buildDispatchOrderEditPayload, orderEditQty, orderSlotId, plantIds, resolveSowingChange } from "./dispatchEditSowing";
 import EditOrderCavityField from "./EditOrderCavityField";
 import { getCavityIdString } from "utils/cavityDisplay";
 
@@ -247,21 +247,8 @@ const EditOrderModal = ({ open, onClose, order, onSuccess, openDatePicker = fals
       const apiFlags = { ...decided.held };
       delete apiFlags.dateChosen;
       delete apiFlags.qtyChosen;
-      // Form quantity is booked + additional. Keep additionalPlants; only change booked.
-      const nextTotal = parseInt(formData.quantity, 10);
-      const extra = Math.max(0, Number(order.additionalPlants) || 0);
-      const nextBooked = Math.max(1, nextTotal - extra);
-      const updateData = {
-        id: order._id || order.id,
-        rate: parseFloat(formData.rate),
-        numberOfPlants: nextBooked,
-        ...apiFlags,
-      };
-      if (formData.deliveryDate) {
-        const iso = toDeliveryDateISOString(formData.deliveryDate);
-        if (iso) updateData.deliveryDate = iso;
-      }
-      if (formData.bookingSlot) updateData.bookingSlot = formData.bookingSlot;
+      // Form quantity is booked + additional. Slot/date are sent only if changed.
+      const updateData = buildDispatchOrderEditPayload(order, formData, apiFlags);
       // Dispatch board edit must not change status (READY_FOR_DISPATCH needs dispatchDayKey).
       if (!dispatchManager && formData.orderStatus && formData.orderStatus !== order.orderStatus) {
         updateData.orderStatus = formData.orderStatus;
@@ -272,7 +259,7 @@ const EditOrderModal = ({ open, onClose, order, onSuccess, openDatePicker = fals
       }
 
       const response = await NetworkManager(API.ORDER.UPDATE_ORDER).request(updateData);
-      if (response?.data?.status === "Success") {
+      if (response?.success !== false && response?.data?.status === "Success") {
         const cover = response?.data?.data?.excessCover;
         const mortCover = response?.data?.data?.mortalityCover;
         if (cover && cover.success === false) {
@@ -294,7 +281,9 @@ const EditOrderModal = ({ open, onClose, order, onSuccess, openDatePicker = fals
         onSuccess?.();
         onClose();
       } else {
-        Toast.error(response?.data?.message || "Failed to update order");
+        Toast.error(
+          response?.message || response?.data?.message || "Failed to update order"
+        );
       }
     } catch (error) {
       console.error("Error updating order:", error);

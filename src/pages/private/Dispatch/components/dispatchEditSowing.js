@@ -53,6 +53,43 @@ export function orderEditQty(order) {
   return Math.max(0, Math.trunc(total))
 }
 
+/**
+ * Save body for the dispatch edit modal.
+ * Quantity on the form is booked + additional. Only the booked count is written.
+ * Slot and delivery date go out only when they actually changed, so a +300
+ * plant edit does not reopen an expired delivery window.
+ */
+export function buildDispatchOrderEditPayload(order, formData, apiFlags = {}) {
+  const nextTotal = parseInt(formData?.quantity, 10)
+  const extra = Math.max(0, Number(order?.additionalPlants) || 0)
+  const nextBooked = Math.max(1, Number.isFinite(nextTotal) ? nextTotal - extra : 1)
+  const prevBooked = Math.max(
+    0,
+    Math.trunc(Number(order?.numberOfPlants ?? order?.quantity ?? 0) || 0)
+  )
+  const updateData = {
+    id: order?._id || order?.id,
+    ...(apiFlags || {}),
+  }
+  if (nextBooked !== prevBooked) updateData.numberOfPlants = nextBooked
+
+  const nextRate = parseFloat(formData?.rate)
+  const prevRate = Number(order?.rate)
+  if (Number.isFinite(nextRate) && nextRate > 0 && nextRate !== prevRate) {
+    updateData.rate = nextRate
+  }
+
+  const nextIso = toDeliveryDateISOString(formData?.deliveryDate)
+  const prevIso = toDeliveryDateISOString(order?.deliveryDate || order?.farmReadyDate)
+  if (nextIso && nextIso !== prevIso) updateData.deliveryDate = nextIso
+
+  const nextSlot = String(formData?.bookingSlot || "")
+  const prevSlot = orderSlotId(order)
+  if (nextSlot && nextSlot !== prevSlot) updateData.bookingSlot = nextSlot
+
+  return updateData
+}
+
 const LOCKED = new Set([
   "CANCELLED",
   "REJECTED",
