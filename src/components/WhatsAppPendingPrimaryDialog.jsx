@@ -34,11 +34,18 @@ function primaryNumber(value) {
   return code ? code[1] : ""
 }
 
-function batchPlant(row) {
-  const plant = row?.plantCmsId?.name || ""
-  const subtypeId = String(row?.plantSubtypeId || "")
-  const subtype = (row?.plantCmsId?.subtypes || []).find((item) => String(item?._id) === subtypeId)
-  return [plant, subtype?.name].filter(Boolean).join(" · ")
+function cmsPlantRecord(row, plants) {
+  const id = row?.plantCmsId?._id || row?.plantCmsId
+  const fromCms = (plants || []).find((plant) => String(plant?._id) === String(id))
+  if (fromCms) return fromCms
+  return row?.plantCmsId && typeof row.plantCmsId === "object" ? row.plantCmsId : null
+}
+
+function batchPlant(row, plants) {
+  const plant = cmsPlantRecord(row, plants)
+  if (!plant?.name) return ""
+  const subtype = (plant.subtypes || []).find((item) => String(item?._id) === String(row?.plantSubtypeId))
+  return [plant.name, subtype?.name].filter(Boolean).join(" · ")
 }
 
 function batchKey(value) {
@@ -54,8 +61,15 @@ function batchesMatch(row, number) {
   return Boolean(left && right && left === right)
 }
 
-function batchLabel(row) {
-  return [row?.batchNumber, batchPlant(row)].filter(Boolean).join(" · ")
+function batchLabel(row, plants) {
+  return [row?.batchNumber, batchPlant(row, plants)].filter(Boolean).join(" · ")
+}
+
+function listFromCms(res) {
+  const raw = res?.data?.data
+  if (Array.isArray(raw)) return raw
+  if (Array.isArray(raw?.data)) return raw.data
+  return []
 }
 
 function shadeValue(shade) {
@@ -84,6 +98,7 @@ function blankForm(slip) {
 export default function WhatsAppPendingPrimaryDialog({ canApprove }) {
   const [pending, setPending] = useState([])
   const [batches, setBatches] = useState([])
+  const [cmsPlants, setCmsPlants] = useState([])
   const [sheds, setSheds] = useState([])
   const [form, setForm] = useState(null)
   const [formSlipId, setFormSlipId] = useState("")
@@ -136,15 +151,17 @@ export default function WhatsAppPendingPrimaryDialog({ canApprove }) {
     let cancelled = false
     ;(async () => {
       try {
-        const [batchRes, shadeRes] = await Promise.all([
+        const [batchRes, plantRes, shadeRes] = await Promise.all([
           NetworkManager(API.BATCH.GET_BATCHES).request({}, { page: 1, limit: 500 }),
+          NetworkManager(API.plantCms.GET_PLANTS).request({}, { page: 1, limit: 500 }),
           NetworkManager(API.SHADE.GET_SHADES).request({}, { page: 1, limit: 100, status: "true" }),
         ])
-        const batchRows = batchRes?.data?.data?.data
-        const shadeRows = shadeRes?.data?.data?.data
-        const batchList = (Array.isArray(batchRows) ? batchRows : [])
-          .filter((row) => row?.batchNumber && row.isActive !== false)
+        const batchRows = listFromCms(batchRes)
+        const shadeRows = listFromCms(shadeRes)
+        const batchList = batchRows
+          .filter((row) => row?.batchNumber)
           .sort((a, b) => String(a.batchNumber).localeCompare(String(b.batchNumber), undefined, { numeric: true }))
+        if (!cancelled) setCmsPlants(listFromCms(plantRes))
         const shadeList = (Array.isArray(shadeRows) ? shadeRows : [])
           .filter((row) => row?.isActive !== false && row?.is_primary === true)
           .sort((a, b) => Number(primaryNumber(a.name) || 0) - Number(primaryNumber(b.name) || 0))
@@ -293,16 +310,16 @@ export default function WhatsAppPendingPrimaryDialog({ canApprove }) {
                   : current
               )
             }}
-            getOptionLabel={batchLabel}
+            getOptionLabel={(option) => batchLabel(option, cmsPlants)}
             isOptionEqualToValue={(option, value) => String(option._id) === String(value._id)}
             PopperProps={{ style: { zIndex: 200001 } }}
             renderOption={(props, option) => (
               <li {...props}>
                 <Stack>
                   <Typography fontWeight={800}>{option.batchNumber}</Typography>
-                  {batchPlant(option) ? (
+                  {batchPlant(option, cmsPlants) ? (
                     <Typography variant="caption" color="text.secondary">
-                      {batchPlant(option)}
+                      {batchPlant(option, cmsPlants)}
                     </Typography>
                   ) : null}
                 </Stack>
@@ -318,7 +335,7 @@ export default function WhatsAppPendingPrimaryDialog({ canApprove }) {
                 helperText={
                   batchMissing && !form.batchId
                     ? `No batch found${slip.batchNumber ? ` · ${slip.batchNumber}` : ""}`
-                    : "Batch and its plant"
+                    : "CMS batches"
                 }
               />
             )}
