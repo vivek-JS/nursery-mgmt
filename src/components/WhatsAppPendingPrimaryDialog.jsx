@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useState } from "react"
 import {
   Alert,
-  Box,
+  Autocomplete,
   Button,
   Chip,
   CircularProgress,
@@ -10,10 +10,12 @@ import {
   DialogContent,
   DialogTitle,
   Stack,
+  TextField,
   Typography,
 } from "@mui/material"
 import WhatsAppIcon from "@mui/icons-material/WhatsApp"
 import { API, NetworkManager } from "network/core"
+import { isApiErrorResponse } from "network/core/responseParser"
 
 const POLL_MS = 12000
 
@@ -23,19 +25,24 @@ const KIND = {
   dispatch: "Primary dispatch",
 }
 
-function fmt(n) {
-  return Math.floor(Number(n) || 0).toLocaleString("en-IN")
-}
-
-function fmtDay(value) {
-  if (!value) return "—"
-  const date = new Date(value)
-  if (Number.isNaN(date.getTime())) return String(value).slice(0, 10)
-  return date.toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" })
+function blankForm(slip) {
+  return {
+    batchId: slip.batchId || "",
+    batchNumber: slip.batchNumber || "",
+    shed: slip.shed || "",
+    lines: (slip.lines || []).map((line) => ({
+      size: line.size,
+      plants: String(line.plants ?? ""),
+      bottles: String(line.bottles ?? ""),
+    })),
+  }
 }
 
 export default function WhatsAppPendingPrimaryDialog({ canApprove }) {
   const [pending, setPending] = useState([])
+  const [batches, setBatches] = useState([])
+  const [form, setForm] = useState(null)
+  const [formSlipId, setFormSlipId] = useState("")
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState("")
 
@@ -66,13 +73,69 @@ export default function WhatsAppPendingPrimaryDialog({ canApprove }) {
 
   const slip = pending[0] || null
 
+  useEffect(() => {
+    if (!slip) {
+      setForm(null)
+      setFormSlipId("")
+      return
+    }
+    if (formSlipId === String(slip._id)) return
+    setForm(blankForm(slip))
+    setFormSlipId(String(slip._id))
+    setError("")
+  }, [slip, formSlipId])
+
+  useEffect(() => {
+    if (!slip) return undefined
+    let cancelled = false
+    ;(async () => {
+      try {
+        const res = await NetworkManager(API.BATCH.GET_BATCHES).request({}, { page: 1, limit: 500 })
+        const rows = res?.data?.data?.data
+        const list = (Array.isArray(rows) ? rows : []).filter((row) => row?.batchNumber && row.isActive !== false)
+        if (!cancelled) setBatches(list)
+      } catch {
+        if (!cancelled) setBatches([])
+      }
+    })()
+    return () => {
+      cancelled = true
+    }
+  }, [slip?._id])
+
+  const setLine = (size, field, value) => {
+    setForm((current) => {
+      if (!current) return current
+      return {
+        ...current,
+        lines: current.lines.map((line) => (line.size === size ? { ...line, [field]: value } : line)),
+      }
+    })
+  }
+
   const accept = async () => {
-    if (!slip) return
+    if (!slip || !form) return
     setBusy(true)
     setError("")
     try {
-      const res = await NetworkManager(API.PLANT_OUTWARD.ACCEPT_PRIMARY_SLIP).request({}, [slip._id])
-      const data = res?.data || res || {}
+      const res = await NetworkManager(API.PLANT_OUTWARD.ACCEPT_PRIMARY_SLIP).request(
+        {
+          batchId: form.batchId || undefined,
+          batchNumber: form.batchNumber,
+          shed: form.shed,
+          lines: form.lines.map((line) => ({
+            size: line.size,
+            plants: line.plants,
+            bottles: line.bottles,
+          })),
+        },
+        [slip._id]
+      )
+      if (isApiErrorResponse(res) || res?.success === false) {
+        setError(res?.message || res?.error || "Could not accept")
+        return
+      }
+      const data = res?.data || {}
       if (data?.success === false) {
         setError(data?.message || "Could not accept")
         return
@@ -90,7 +153,11 @@ export default function WhatsAppPendingPrimaryDialog({ canApprove }) {
     setBusy(true)
     setError("")
     try {
-      await NetworkManager(API.PLANT_OUTWARD.REJECT_PRIMARY_SLIP).request({}, [slip._id])
+      const res = await NetworkManager(API.PLANT_OUTWARD.REJECT_PRIMARY_SLIP).request({}, [slip._id])
+      if (isApiErrorResponse(res)) {
+        setError(res?.message || "Could not reject")
+        return
+      }
       await load()
     } catch (err) {
       setError(err?.response?.data?.message || err?.message || "Could not reject")
@@ -99,7 +166,9 @@ export default function WhatsAppPendingPrimaryDialog({ canApprove }) {
     }
   }
 
-  if (!canApprove || !slip) return null
+  if (!canApprove || !slip || !form) return null
+
+  const plantsLabel = slip.kind === "receive" ? "Bottles" : "Quantity"
 
   return (
     <Dialog
@@ -115,7 +184,7 @@ export default function WhatsAppPendingPrimaryDialog({ canApprove }) {
           <Stack direction="row" alignItems="center" spacing={1}>
             <WhatsAppIcon sx={{ color: "#16a34a" }} />
             <Typography fontWeight={800} color="#065f46">
-              Primary message — accept
+              {KIND[slip.kind] || "Primary"}
             </Typography>
           </Stack>
           <Chip size="small" color="warning" label={`${pending.length} waiting`} sx={{ fontWeight: 700 }} />
@@ -124,39 +193,71 @@ export default function WhatsAppPendingPrimaryDialog({ canApprove }) {
       <DialogContent sx={{ pt: 2 }}>
         <Stack spacing={1.5} sx={{ mt: 1 }}>
           {error ? <Alert severity="error">{error}</Alert> : null}
-          <Stack direction="row" spacing={1} flexWrap="wrap">
-            <Chip label={KIND[slip.kind] || slip.kind} sx={{ fontWeight: 800, bgcolor: "#e7f6ee", color: "#146c43" }} />
-            {slip.shed ? <Chip label={slip.shed} variant="outlined" /> : null}
-            <Chip label={`Batch ${slip.batchNumber || "—"}`} variant="outlined" />
-          </Stack>
           <Typography variant="body2" color="text.secondary">
-            {fmtDay(slip.sowDate)}
+            Filled from the message
             {slip.laboursLadies || slip.laboursGents
-              ? ` · ${fmt(slip.laboursLadies)} ladies · ${fmt(slip.laboursGents)} gents`
+              ? ` · ${slip.laboursLadies} ladies · ${slip.laboursGents} gents`
               : ""}
             {slip.supervisorName ? ` · ${slip.supervisorName}` : ""}
           </Typography>
-          <Box sx={{ border: "1px solid #e4ebe3", borderRadius: 2, overflow: "hidden" }}>
-            {(slip.lines || []).map((line) => (
-              <Stack
-                key={`${slip._id}-${line.size}`}
-                direction="row"
-                justifyContent="space-between"
-                sx={{ px: 1.5, py: 1, borderTop: "1px solid #eef1ea", "&:first-of-type": { borderTop: 0 } }}
-              >
-                <Typography fontWeight={800}>{line.size}</Typography>
-                <Typography>
-                  {slip.kind === "receive" ? `${fmt(line.bottles)} bottles` : `${fmt(line.plants)} plants`}
-                  {slip.kind === "lagwad" ? ` · ${fmt(line.bottles)} bottles` : ""}
-                </Typography>
-              </Stack>
-            ))}
-          </Box>
-          <Typography variant="body2">
-            {slip.kind === "receive"
-              ? `${fmt(slip.totalBottles)} bottles from the lab.`
-              : `${fmt(slip.totalPlants)} plants. ${fmt(slip.totalBottles)} bottles from the lab.`}
-          </Typography>
+          <Autocomplete
+            freeSolo
+            options={batches}
+            getOptionLabel={(option) => (typeof option === "string" ? option : option.batchNumber || "")}
+            inputValue={form.batchNumber}
+            onInputChange={(_, value, reason) => {
+              if (reason === "reset") return
+              setForm((current) => (current ? { ...current, batchId: "", batchNumber: value } : current))
+            }}
+            onChange={(_, value) => {
+              if (value && typeof value === "object") {
+                setForm((current) =>
+                  current ? { ...current, batchId: value._id, batchNumber: value.batchNumber } : current
+                )
+                return
+              }
+              setForm((current) =>
+                current ? { ...current, batchId: "", batchNumber: String(value || "") } : current
+              )
+            }}
+            PopperProps={{ style: { zIndex: 200001 } }}
+            renderInput={(params) => (
+              <TextField {...params} label="Batch" size="small" placeholder="Pick the batch" />
+            )}
+          />
+          <TextField
+            label="Shed"
+            size="small"
+            value={form.shed}
+            onChange={(event) =>
+              setForm((current) => (current ? { ...current, shed: event.target.value } : current))
+            }
+          />
+          {form.lines.map((line) => (
+            <Stack key={line.size} direction="row" spacing={1} alignItems="center">
+              <Typography sx={{ width: 36, fontWeight: 800 }}>{line.size}</Typography>
+              <TextField
+                label={plantsLabel}
+                size="small"
+                value={slip.kind === "receive" ? line.bottles : line.plants}
+                onChange={(event) =>
+                  setLine(line.size, slip.kind === "receive" ? "bottles" : "plants", event.target.value)
+                }
+                inputProps={{ inputMode: "numeric" }}
+                fullWidth
+              />
+              {slip.kind === "lagwad" ? (
+                <TextField
+                  label="Bottles"
+                  size="small"
+                  value={line.bottles}
+                  onChange={(event) => setLine(line.size, "bottles", event.target.value)}
+                  inputProps={{ inputMode: "numeric" }}
+                  fullWidth
+                />
+              ) : null}
+            </Stack>
+          ))}
         </Stack>
       </DialogContent>
       <DialogActions sx={{ px: 3, py: 2, borderTop: "1px solid #e2e8f0", justifyContent: "space-between" }}>
@@ -165,7 +266,7 @@ export default function WhatsAppPendingPrimaryDialog({ canApprove }) {
         </Button>
         <Button
           variant="contained"
-          disabled={busy}
+          disabled={busy || !String(form.batchNumber || form.batchId).trim() || !String(form.shed).trim()}
           onClick={accept}
           sx={{ textTransform: "none", fontWeight: 800, bgcolor: "#1f7a4d", "&:hover": { bgcolor: "#17643f" } }}
         >
