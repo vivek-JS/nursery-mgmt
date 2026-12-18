@@ -310,9 +310,16 @@ export default function WhatsAppPendingPrimaryDialog({ canApprove }) {
                   : current
               )
             }}
+            openOnFocus
             getOptionLabel={(option) => batchLabel(option, cmsPlants)}
             isOptionEqualToValue={(option, value) => String(option._id) === String(value._id)}
-            PopperProps={{ style: { zIndex: 200001 } }}
+            slotProps={{
+              popper: { sx: { zIndex: "200010 !important" } },
+              paper: { sx: { minWidth: 320 } },
+            }}
+            componentsProps={{
+              popper: { sx: { zIndex: "200010 !important" } },
+            }}
             renderOption={(props, option) => (
               <li {...props}>
                 <Stack>
@@ -349,7 +356,7 @@ export default function WhatsAppPendingPrimaryDialog({ canApprove }) {
               setForm((current) => (current ? { ...current, shed: event.target.value } : current))
             }
             helperText={slip.shed ? `Message said ${slip.shed}` : "Primary shed"}
-            SelectProps={{ MenuProps: { sx: { zIndex: 200001 } } }}
+            SelectProps={{ MenuProps: { sx: { zIndex: "200010 !important" } } }}
           >
             {sheds.map((shade) => (
               <MenuItem key={shade._id || shade.id} value={shadeValue(shade)}>
