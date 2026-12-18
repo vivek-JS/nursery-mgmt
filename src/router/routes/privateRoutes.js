@@ -77,6 +77,7 @@ const AdminDirectSowPortal = React.lazy(() => import("pages/private/Sowing/Admin
 const SowingAdminCardsPortal = React.lazy(() => import("pages/private/Sowing/SowingAdminCardsPortal"))
 const PrimarySowingEntry = React.lazy(() => import("pages/private/Sowing/PrimarySowingEntry"))
 const PrimaryMobileOps = React.lazy(() => import("pages/private/primary/PrimaryMobileOps"))
+const PrimaryLagwadPage = React.lazy(() => import("pages/private/primary/PrimaryLagwadPage"))
 const SecondaryMobileOps = React.lazy(() => import("pages/private/secondary/SecondaryMobileOps"))
 const PublicFarmerLinks = React.lazy(() => import("pages/private/publicLinks/PublicFarmerLinks"))
 const FieldLeadsBoard = React.lazy(() => import("pages/private/field/FieldLeadsBoard"))
@@ -204,6 +205,7 @@ export const PrivateRoutes = [
   { path: "/u/sowing-admin-cards", component: SowingAdminCardsPortal },
   { path: "/u/primary-sowing-entry", component: PrimarySowingEntry },
   { path: "/u/primary-mobile", component: PrimaryMobileOps },
+  { path: "/u/primary-lagwad", component: PrimaryLagwadPage },
   { path: "/u/secondary-sowing-entry", component: SecondaryMobileOps },
   { path: "/u/secondary-mobile", component: SecondaryMobileOps },
   { path: "/u/public-links", component: PublicFarmerLinks },

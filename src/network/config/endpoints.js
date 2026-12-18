@@ -1292,6 +1292,7 @@ export const API = {
       "laboutward/primary-mobile-dashboard",
       HTTP_METHODS.GET
     ),
+    PRIMARY_LAGWAD: new APIRouter("laboutward/primary/lagwad", HTTP_METHODS.GET),
     PRIMARY_INWARD_LINES: new APIRouter(
       "laboutward/primary-inward-lines",
       HTTP_METHODS.GET

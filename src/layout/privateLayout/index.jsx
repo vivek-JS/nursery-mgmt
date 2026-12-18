@@ -338,6 +338,7 @@ export default function PrivateLayout(props) {
       p.startsWith("/u/dispatched-vehicles/") ||
       p === "/u/admin-direct-sow" ||
       p.startsWith("/u/admin-direct-sow/") ||
+      p === "/u/primary-lagwad" ||
       p === AGRI_HUB_PATH ||
       p.startsWith(`${AGRI_HUB_PATH}/`)
 
@@ -420,6 +421,7 @@ export default function PrivateLayout(props) {
         "Sowing Capacity",
         "Lagwad Analysis",
         "Direct Sow Portal",
+        "Primary lagwad",
         "Slots Managment",
         "Admin Stats",
         "Complete Orders",
@@ -441,6 +443,7 @@ export default function PrivateLayout(props) {
         "/u/sowing-capacity",
         "/u/lagwad-analysis",
         "/u/admin-direct-sow",
+        "/u/primary-lagwad",
         "/u/slots",
         "/u/admin-stats",
         "/u/dispatched-vehicles",

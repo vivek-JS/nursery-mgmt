@@ -154,6 +154,13 @@ export const DashboardMenus = [
   new MenuPath("Order Bucketing", <AccountTreeIcon />, "/u/order-bucketing"),
   new MenuPath("Plants and Products", <AlignHorizontalLeftIcon />, "/u/plants"),
   new MenuPath("Primary ops", <GrassIcon />, "/u/primary-mobile", null, ["SUPER_ADMIN", "ADMIN"]),
+  new MenuPath("Primary lagwad", <GrassIcon />, "/u/primary-lagwad", null, [
+    "SUPER_ADMIN",
+    "SUPERADMIN",
+    "ADMIN",
+    "OFFICE_ADMIN",
+    "OFFICEADMIN",
+  ]),
   new MenuPath("Public Farmer Links", <LinkIcon />, "/u/public-links", null, ["SUPER_ADMIN", "SUPERADMIN"]),
   new MenuPath("Field Leads", <PlaceIcon />, "/u/field-leads", null, ["SUPER_ADMIN", "SUPERADMIN", "ADMIN"]),
   new MenuPath("Field Attendance", <AccessTimeIcon />, "/u/field-attendance", null, ["SUPER_ADMIN", "SUPERADMIN", "ADMIN"]),
