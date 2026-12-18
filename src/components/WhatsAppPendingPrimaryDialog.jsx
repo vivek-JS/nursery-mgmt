@@ -9,6 +9,7 @@ import {
   DialogActions,
   DialogContent,
   DialogTitle,
+  MenuItem,
   Stack,
   TextField,
   Typography,
@@ -23,6 +24,35 @@ const KIND = {
   lagwad: "Primary lagwad",
   receive: "Primary receive",
   dispatch: "Primary dispatch",
+}
+
+function primaryNumber(value) {
+  const text = String(value || "")
+  const named = text.match(/primary\s*(\d+)/i)
+  if (named) return named[1]
+  const code = text.match(/^P(\d+)$/i)
+  return code ? code[1] : ""
+}
+
+function batchPlant(row) {
+  const plant = row?.plantCmsId?.name || ""
+  const subtypeId = String(row?.plantSubtypeId || "")
+  const subtype = (row?.plantCmsId?.subtypes || []).find((item) => String(item?._id) === subtypeId)
+  return [plant, subtype?.name].filter(Boolean).join(" · ")
+}
+
+function batchLabel(row) {
+  return [row?.batchNumber, batchPlant(row)].filter(Boolean).join(" · ")
+}
+
+function shadeValue(shade) {
+  return String(shade?.name || "").trim()
+}
+
+function shadeMatches(shade, slipShed) {
+  const want = primaryNumber(slipShed)
+  if (!want) return String(slipShed || "").trim() === shadeValue(shade)
+  return primaryNumber(shade?.name) === want || String(shade?.number || "").toUpperCase() === `P${want}`
 }
 
 function blankForm(slip) {
@@ -41,6 +71,7 @@ function blankForm(slip) {
 export default function WhatsAppPendingPrimaryDialog({ canApprove }) {
   const [pending, setPending] = useState([])
   const [batches, setBatches] = useState([])
+  const [sheds, setSheds] = useState([])
   const [form, setForm] = useState(null)
   const [formSlipId, setFormSlipId] = useState("")
   const [busy, setBusy] = useState(false)
@@ -90,12 +121,44 @@ export default function WhatsAppPendingPrimaryDialog({ canApprove }) {
     let cancelled = false
     ;(async () => {
       try {
-        const res = await NetworkManager(API.BATCH.GET_BATCHES).request({}, { page: 1, limit: 500 })
-        const rows = res?.data?.data?.data
-        const list = (Array.isArray(rows) ? rows : []).filter((row) => row?.batchNumber && row.isActive !== false)
-        if (!cancelled) setBatches(list)
+        const [batchRes, shadeRes] = await Promise.all([
+          NetworkManager(API.BATCH.GET_BATCHES).request({}, { page: 1, limit: 500 }),
+          NetworkManager(API.SHADE.GET_SHADES).request({}, { page: 1, limit: 100, status: "true" }),
+        ])
+        const batchRows = batchRes?.data?.data?.data
+        const shadeRows = shadeRes?.data?.data?.data
+        const batchList = (Array.isArray(batchRows) ? batchRows : [])
+          .filter((row) => row?.batchNumber && row.isActive !== false)
+          .sort((a, b) => String(a.batchNumber).localeCompare(String(b.batchNumber), undefined, { numeric: true }))
+        const shadeList = (Array.isArray(shadeRows) ? shadeRows : [])
+          .filter((row) => row?.isActive !== false && row?.is_primary === true)
+          .sort((a, b) => Number(primaryNumber(a.name) || 0) - Number(primaryNumber(b.name) || 0))
+        if (cancelled) return
+        setBatches(batchList)
+        setSheds(shadeList)
+        setForm((current) => {
+          if (!current) return current
+          const next = { ...current }
+          if (!next.batchId) {
+            const batch = batchList.find(
+              (row) =>
+                String(row.batchNumber).replace(/\s+/g, "").toLowerCase() ===
+                String(next.batchNumber).replace(/\s+/g, "").toLowerCase()
+            )
+            if (batch) {
+              next.batchId = batch._id
+              next.batchNumber = batch.batchNumber
+            }
+          }
+          const shed = shadeList.find((row) => shadeMatches(row, next.shed))
+          if (shed) next.shed = shadeValue(shed)
+          return next
+        })
       } catch {
-        if (!cancelled) setBatches([])
+        if (!cancelled) {
+          setBatches([])
+          setSheds([])
+        }
       }
     })()
     return () => {
@@ -201,38 +264,64 @@ export default function WhatsAppPendingPrimaryDialog({ canApprove }) {
             {slip.supervisorName ? ` · ${slip.supervisorName}` : ""}
           </Typography>
           <Autocomplete
-            freeSolo
             options={batches}
-            getOptionLabel={(option) => (typeof option === "string" ? option : option.batchNumber || "")}
-            inputValue={form.batchNumber}
-            onInputChange={(_, value, reason) => {
-              if (reason === "reset") return
-              setForm((current) => (current ? { ...current, batchId: "", batchNumber: value } : current))
-            }}
+            value={batches.find((row) => String(row._id) === String(form.batchId)) || null}
             onChange={(_, value) => {
-              if (value && typeof value === "object") {
-                setForm((current) =>
-                  current ? { ...current, batchId: value._id, batchNumber: value.batchNumber } : current
-                )
-                return
-              }
               setForm((current) =>
-                current ? { ...current, batchId: "", batchNumber: String(value || "") } : current
+                current
+                  ? {
+                      ...current,
+                      batchId: value?._id || "",
+                      batchNumber: value?.batchNumber || "",
+                    }
+                  : current
               )
             }}
+            getOptionLabel={batchLabel}
+            isOptionEqualToValue={(option, value) => String(option._id) === String(value._id)}
             PopperProps={{ style: { zIndex: 200001 } }}
+            renderOption={(props, option) => (
+              <li {...props}>
+                <Stack>
+                  <Typography fontWeight={800}>{option.batchNumber}</Typography>
+                  {batchPlant(option) ? (
+                    <Typography variant="caption" color="text.secondary">
+                      {batchPlant(option)}
+                    </Typography>
+                  ) : null}
+                </Stack>
+              </li>
+            )}
             renderInput={(params) => (
-              <TextField {...params} label="Batch" size="small" placeholder="Pick the batch" />
+              <TextField
+                {...params}
+                label="Batch"
+                size="small"
+                placeholder="Select batch"
+                helperText={
+                  slip.batchNumber && !form.batchId ? `Message said ${slip.batchNumber}` : "Batch and its plant"
+                }
+              />
             )}
           />
           <TextField
+            select
             label="Shed"
             size="small"
-            value={form.shed}
+            value={sheds.some((row) => shadeValue(row) === form.shed) ? form.shed : ""}
             onChange={(event) =>
               setForm((current) => (current ? { ...current, shed: event.target.value } : current))
             }
-          />
+            helperText={slip.shed ? `Message said ${slip.shed}` : "Primary shed"}
+            SelectProps={{ MenuProps: { sx: { zIndex: 200001 } } }}
+          >
+            {sheds.map((shade) => (
+              <MenuItem key={shade._id || shade.id} value={shadeValue(shade)}>
+                {shadeValue(shade)}
+                {shade.number ? ` · ${shade.number}` : ""}
+              </MenuItem>
+            ))}
+          </TextField>
           {form.lines.map((line) => (
             <Stack key={line.size} direction="row" spacing={1} alignItems="center">
               <Typography sx={{ width: 36, fontWeight: 800 }}>{line.size}</Typography>
@@ -266,7 +355,11 @@ export default function WhatsAppPendingPrimaryDialog({ canApprove }) {
         </Button>
         <Button
           variant="contained"
-          disabled={busy || !String(form.batchNumber || form.batchId).trim() || !String(form.shed).trim()}
+          disabled={
+            busy ||
+            !form.batchId ||
+            !sheds.some((row) => shadeValue(row) === form.shed)
+          }
           onClick={accept}
           sx={{ textTransform: "none", fontWeight: 800, bgcolor: "#1f7a4d", "&:hover": { bgcolor: "#17643f" } }}
         >
