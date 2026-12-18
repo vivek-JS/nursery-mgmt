@@ -1293,6 +1293,9 @@ export const API = {
       HTTP_METHODS.GET
     ),
     PRIMARY_LAGWAD: new APIRouter("laboutward/primary/lagwad", HTTP_METHODS.GET),
+    GET_PENDING_PRIMARY: new APIRouter("laboutward/primary/lagwad/pending", HTTP_METHODS.GET),
+    ACCEPT_PRIMARY_SLIP: new APIRouter("laboutward/primary/lagwad/:id/accept", HTTP_METHODS.POST),
+    REJECT_PRIMARY_SLIP: new APIRouter("laboutward/primary/lagwad/:id/reject", HTTP_METHODS.POST),
     PRIMARY_INWARD_LINES: new APIRouter(
       "laboutward/primary-inward-lines",
       HTTP_METHODS.GET

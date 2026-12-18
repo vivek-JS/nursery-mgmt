@@ -1,6 +1,7 @@
 import React from "react"
 import WhatsAppPendingLagwadDialog from "pages/private/plantPipeline/dialogs/WhatsAppPendingLagwadDialog"
 import WhatsAppPendingSowingDialog from "pages/private/Sowing/components/WhatsAppPendingSowingDialog"
+import WhatsAppPendingPrimaryDialog from "components/WhatsAppPendingPrimaryDialog"
 import { useIsOfficeAdmin, useIsSuperAdmin } from "utils/roleUtils"
 
 /**
@@ -16,6 +17,7 @@ export default function WhatsAppPendingApprovalsGate() {
   return (
     <>
       <WhatsAppPendingSowingDialog canSow={canApprove} />
+      <WhatsAppPendingPrimaryDialog canApprove={canApprove} />
       {isOfficeAdmin && !isSuperAdmin ? <WhatsAppPendingLagwadDialog /> : null}
     </>
   )
