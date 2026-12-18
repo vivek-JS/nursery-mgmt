@@ -10,17 +10,21 @@ import {
   DialogActions,
   DialogContent,
   DialogTitle,
+  IconButton,
   MenuItem,
   Paper,
   Stack,
   TextField,
+  Tooltip,
   Typography,
 } from "@mui/material";
 import AddCircleOutlineIcon from "@mui/icons-material/AddCircleOutline";
 import CheckCircleIcon from "@mui/icons-material/CheckCircle";
 import DeleteOutlineIcon from "@mui/icons-material/DeleteOutline";
+import RemoveIcon from "@mui/icons-material/Remove";
 import WarningAmberIcon from "@mui/icons-material/WarningAmber";
 import WhatsAppIcon from "@mui/icons-material/WhatsApp";
+import WhatsAppPendingMinimizedChip from "components/WhatsAppPendingMinimizedChip";
 import { API, NetworkManager } from "network/core";
 import { useIsOfficeAdmin, useIsSuperAdmin } from "utils/roleUtils";
 
@@ -64,8 +68,7 @@ function findMatchingBatch(batches, batchNumber) {
 export default function WhatsAppPendingLagwadDialog({ refreshToken = 0, onApproved }) {
   const isOfficeAdmin = useIsOfficeAdmin();
   const isSuperAdmin = useIsSuperAdmin();
-  // Blocking approval is for office admin only. Super admin is not interrupted.
-  const shouldBlock = isOfficeAdmin && !isSuperAdmin;
+  const canReview = isOfficeAdmin || isSuperAdmin;
   const [slips, setSlips] = useState([]);
   const [plants, setPlants] = useState([]);
   const [batches, setBatches] = useState([]);
@@ -75,6 +78,7 @@ export default function WhatsAppPendingLagwadDialog({ refreshToken = 0, onApprov
   const [busy, setBusy] = useState(false);
   const [creatingBatchIdx, setCreatingBatchIdx] = useState(null);
   const [error, setError] = useState("");
+  const [minimized, setMinimized] = useState(false);
 
   const loadPending = useCallback(async () => {
     try {
@@ -92,7 +96,7 @@ export default function WhatsAppPendingLagwadDialog({ refreshToken = 0, onApprov
   }, []);
 
   useEffect(() => {
-    if (!shouldBlock) return undefined;
+    if (!canReview) return undefined;
     loadPending();
     const t = setInterval(loadPending, POLL_MS);
     const onBump = () => loadPending();
@@ -101,9 +105,13 @@ export default function WhatsAppPendingLagwadDialog({ refreshToken = 0, onApprov
       clearInterval(t);
       window.removeEventListener("whatsapp-pending-refresh", onBump);
     };
-  }, [loadPending, refreshToken, shouldBlock]);
+  }, [loadPending, refreshToken, canReview]);
 
   const activeSlip = slips[activeIdx] || null;
+
+  useEffect(() => {
+    if (!activeSlip) setMinimized(false);
+  }, [activeSlip]);
 
   useEffect(() => {
     if (!activeSlip) {
@@ -159,7 +167,17 @@ export default function WhatsAppPendingLagwadDialog({ refreshToken = 0, onApprov
     });
   }, [batches]);
 
-  if (!shouldBlock || !activeSlip || !draft) return null;
+  if (!canReview || !activeSlip || !draft) return null;
+
+  if (minimized) {
+    return (
+      <WhatsAppPendingMinimizedChip
+        label={`Lagwad approval · ${slips.length}`}
+        top={68}
+        onRestore={() => setMinimized(false)}
+      />
+    );
+  }
 
   const updateItem = (idx, patch) => {
     setDraft((prev) => {
@@ -287,9 +305,21 @@ export default function WhatsAppPendingLagwadDialog({ refreshToken = 0, onApprov
             <Typography fontWeight={800}>WhatsApp Lagwad — Approval Required</Typography>
             <Chip size="small" color="success" label={`${activeIdx + 1} of ${slips.length}`} />
           </Stack>
-          <Typography variant="subtitle2" fontWeight={700} color="success.dark">
-            Total: {grandTotal.toLocaleString("en-IN")} plants
-          </Typography>
+          <Stack direction="row" alignItems="center" spacing={0.5}>
+            <Typography variant="subtitle2" fontWeight={700} color="success.dark">
+              Total: {grandTotal.toLocaleString("en-IN")} plants
+            </Typography>
+            <Tooltip title="Minimize">
+              <IconButton
+                size="small"
+                aria-label="Minimize lagwad approval"
+                onClick={() => setMinimized(true)}
+                sx={{ color: "#065f46" }}
+              >
+                <RemoveIcon />
+              </IconButton>
+            </Tooltip>
+          </Stack>
         </Stack>
       </DialogTitle>
       <DialogContent dividers>

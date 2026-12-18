@@ -10,8 +10,8 @@ function isPrimaryTab(pathname) {
 }
 
 /**
- * Global gate: WhatsApp sowing approval sits above the ERP for Office Admin and Super Admin.
- * Lagwad approval blocks Office Admin only — Super Admin is not interrupted.
+ * WhatsApp sowing and lagwad approvals sit above the ERP for Office Admin and Super Admin.
+ * Either dialog can be minimized and restored from the corner chip.
  * Primary accept opens only on the Primary lagwad and Primary ops screens.
  */
 export default function WhatsAppPendingApprovalsGate() {
@@ -25,7 +25,7 @@ export default function WhatsAppPendingApprovalsGate() {
     <>
       <WhatsAppPendingSowingDialog canSow={canApprove} />
       {isPrimaryTab(pathname) ? <WhatsAppPendingPrimaryDialog canApprove={canApprove} /> : null}
-      {isOfficeAdmin && !isSuperAdmin ? <WhatsAppPendingLagwadDialog /> : null}
+      <WhatsAppPendingLagwadDialog />
     </>
   )
 }

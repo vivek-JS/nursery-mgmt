@@ -13,15 +13,18 @@ import {
   MenuItem,
   Stack,
   TextField,
+  Tooltip,
   Typography,
 } from "@mui/material"
 import {
   Add as AddIcon,
   CheckCircle as CheckIcon,
   DeleteOutline as DeleteIcon,
+  Remove as MinimizeIcon,
   WarningAmber as WarningIcon,
   WhatsApp as WhatsAppIcon,
 } from "@mui/icons-material"
+import WhatsAppPendingMinimizedChip from "components/WhatsAppPendingMinimizedChip"
 import { API, NetworkManager } from "network/core"
 
 const SOWING_SHED_NUMBERS = new Set(["12", "14", "15", "23"])
@@ -102,6 +105,7 @@ export default function WhatsAppPendingSowingDialog({ canSow, refreshToken, onAp
   const [error, setError] = useState("")
   const [confirmReject, setConfirmReject] = useState(false)
   const [sheds, setSheds] = useState([])
+  const [minimized, setMinimized] = useState(false)
 
   // Editable form state for the active (first) pending slip
   const [sowDate, setSowDate] = useState("")
@@ -116,6 +120,10 @@ export default function WhatsAppPendingSowingDialog({ canSow, refreshToken, onAp
   const hasPendingRef = useRef(false)
   const inFlightRef = useRef(false)
   hasPendingRef.current = pendingList.length > 0
+
+  useEffect(() => {
+    if (!activeSlip) setMinimized(false)
+  }, [activeSlip])
 
   const loadPending = useCallback(async ({ force = false } = {}) => {
     if (!canSow) return
@@ -346,6 +354,15 @@ export default function WhatsAppPendingSowingDialog({ canSow, refreshToken, onAp
 
   if (!canSow || !activeSlip) return null
 
+  if (minimized) {
+    return (
+      <WhatsAppPendingMinimizedChip
+        label={`Sowing approval · ${pendingList.length}`}
+        onRestore={() => setMinimized(false)}
+      />
+    )
+  }
+
   const totalPlants = items.reduce((s, it) => s + (Number(it.plantsSowed) || 0), 0)
 
   return (
@@ -368,12 +385,24 @@ export default function WhatsAppPendingSowingDialog({ canSow, refreshToken, onAp
               WhatsApp Sowing Approval Required
             </Typography>
           </Stack>
-          <Chip
-            size="small"
-            color="warning"
-            label={`Pending ${pendingList.length} slip${pendingList.length > 1 ? "s" : ""}`}
-            sx={{ fontWeight: 700 }}
-          />
+          <Stack direction="row" alignItems="center" spacing={0.5}>
+            <Chip
+              size="small"
+              color="warning"
+              label={`Pending ${pendingList.length} slip${pendingList.length > 1 ? "s" : ""}`}
+              sx={{ fontWeight: 700 }}
+            />
+            <Tooltip title="Minimize">
+              <IconButton
+                size="small"
+                aria-label="Minimize sowing approval"
+                onClick={() => setMinimized(true)}
+                sx={{ color: "#065f46" }}
+              >
+                <MinimizeIcon />
+              </IconButton>
+            </Tooltip>
+          </Stack>
         </Stack>
       </DialogTitle>
 
