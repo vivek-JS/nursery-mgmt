@@ -163,7 +163,8 @@ test("the vehicle column accepts a drop anywhere and does not show a capacity li
 
 test("each staged vehicle order asks for farmer freight", () => {
   const onFreightChange = jest.fn();
-  render(
+  const onFreightCollectChange = jest.fn();
+  const { rerender } = render(
     <VehiclesColumn
       assignment={{ ownerId: "o", driverId: "d", vehicleId: "v1" }}
       onAssignmentChange={jest.fn()}
@@ -184,7 +185,45 @@ test("each staged vehicle order asks for farmer freight", () => {
         },
       ]}
       freightByOrderId={{ a1: "350" }}
+      freightCollectByOrderId={{ a1: false }}
       onFreightChange={onFreightChange}
+      onFreightCollectChange={onFreightCollectChange}
+      onAssignIds={jest.fn()}
+      onRemoveStaged={jest.fn()}
+      onDispatch={jest.fn()}
+      onQuickOrder={jest.fn()}
+    />
+  );
+
+  expect(screen.getByText("शेतकऱ्याकडून घेणे")).toBeInTheDocument();
+  expect(screen.queryByLabelText("Freight for Yogita Sanjay Koli")).not.toBeInTheDocument();
+  fireEvent.click(screen.getByLabelText("Collect freight from Yogita Sanjay Koli"));
+  expect(onFreightCollectChange).toHaveBeenCalledWith("a1", true);
+
+  rerender(
+    <VehiclesColumn
+      assignment={{ ownerId: "o", driverId: "d", vehicleId: "v1" }}
+      onAssignmentChange={jest.fn()}
+      vehicle={{ number: "MH19CY6610", name: "Pick-Up" }}
+      driverLabel="Akash Gawnde"
+      openDispatch={null}
+      stagedOrders={[
+        {
+          id: "a1",
+          name: "Yogita Sanjay Koli",
+          plants: 1800,
+          plant: "Banana",
+          variety: "G9",
+          taluka: "Jalgaon",
+          village: "Karanj",
+          phone: "9699723816",
+          day: "Aaj",
+        },
+      ]}
+      freightByOrderId={{ a1: "350" }}
+      freightCollectByOrderId={{ a1: true }}
+      onFreightChange={onFreightChange}
+      onFreightCollectChange={onFreightCollectChange}
       onAssignIds={jest.fn()}
       onRemoveStaged={jest.fn()}
       onDispatch={jest.fn()}

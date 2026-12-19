@@ -25,6 +25,7 @@ import {
   orderDayLabel,
   orderFarmerName,
   orderFreightDraftValue,
+  parseFreightAmount,
   orderMongoId,
   orderPlantCount,
   orderPlantLabel,
@@ -67,6 +68,7 @@ export default function DispatchBoard() {
   const [ownerFleet, setOwnerFleet] = useState({ drivers: [], vehicles: [] });
   const [stagedByVehicle, setStagedByVehicle] = useState({});
   const [freightByOrderId, setFreightByOrderId] = useState({});
+  const [freightCollectByOrderId, setFreightCollectByOrderId] = useState({});
   const [dispatching, setDispatching] = useState(false);
   const [quickTarget, setQuickTarget] = useState(null);
   const [editTarget, setEditTarget] = useState(null);
@@ -210,6 +212,22 @@ export default function DispatchBoard() {
       });
       return changed ? next : prev;
     });
+    setFreightCollectByOrderId((prev) => {
+      let changed = false;
+      const next = { ...prev };
+      stagedIds.forEach((id) => {
+        if (next[id] != null) return;
+        const order = readyById.get(id);
+        next[id] = parseFreightAmount(orderFreightDraftValue(order || { _id: id }, null)) > 0;
+        changed = true;
+      });
+      Object.keys(next).forEach((id) => {
+        if (stagedIds.has(id)) return;
+        delete next[id];
+        changed = true;
+      });
+      return changed ? next : prev;
+    });
   }, [stagedIds, readyById]);
 
   const selectedIdsRef = useRef(selectedIds);
@@ -295,10 +313,20 @@ export default function DispatchBoard() {
       Toast.error(ids.length ? "Those orders are no longer ready" : "Assign orders to this vehicle first");
       return;
     }
+    const missingFreight = orders.find(
+      (order) =>
+        freightCollectByOrderId[orderMongoId(order)] &&
+        parseFreightAmount(freightByOrderId[orderMongoId(order)]) <= 0
+    );
+    if (missingFreight) {
+      Toast.error("शेतकऱ्याकडून घेणे ticked — enter freight amount");
+      return;
+    }
     const vehicleId = fleetAssignment.vehicleId;
     const payload = buildBoardDispatchPayload({
       orders,
       freightByOrderId,
+      freightCollectByOrderId,
       fleet: {
         ownerId: fleetAssignment.ownerId,
         driverId: fleetAssignment.driverId,
@@ -487,8 +515,12 @@ export default function DispatchBoard() {
             }
             stagedOrders={stagedOrders}
             freightByOrderId={freightByOrderId}
+            freightCollectByOrderId={freightCollectByOrderId}
             onFreightChange={(orderId, value) => {
               setFreightByOrderId((prev) => ({ ...prev, [orderId]: value }));
+            }}
+            onFreightCollectChange={(orderId, checked) => {
+              setFreightCollectByOrderId((prev) => ({ ...prev, [orderId]: checked }));
             }}
             onAssignIds={assignToVehicle}
             onRemoveStaged={(orderId) => {

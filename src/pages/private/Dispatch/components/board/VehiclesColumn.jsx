@@ -1,5 +1,14 @@
 import React, { useMemo, useState } from "react";
-import { Box, Button, TextField, ToggleButton, ToggleButtonGroup, Typography } from "@mui/material";
+import {
+  Box,
+  Button,
+  Checkbox,
+  FormControlLabel,
+  TextField,
+  ToggleButton,
+  ToggleButtonGroup,
+  Typography,
+} from "@mui/material";
 import { Close, FlashOn } from "@mui/icons-material";
 import FleetAssignmentPanel from "components/fleet/FleetAssignmentPanel";
 import { DayChip, OrderMeta } from "./boardOrderBits";
@@ -13,7 +22,9 @@ export default function VehiclesColumn({
   openDispatch,
   stagedOrders,
   freightByOrderId = {},
+  freightCollectByOrderId = {},
   onFreightChange,
+  onFreightCollectChange,
   onAssignIds,
   onRemoveStaged,
   onDispatch,
@@ -246,22 +257,40 @@ export default function VehiclesColumn({
                         <Close sx={{ fontSize: 14 }} />
                       </Button>
                     </Box>
-                    <TextField
-                      size="small"
-                      type="number"
-                      label="वाहतूक ₹"
-                      placeholder="0"
-                      value={freightByOrderId[row.id] ?? ""}
-                      onChange={(event) => onFreightChange?.(row.id, event.target.value)}
-                      inputProps={{ min: 0, step: "1", inputMode: "decimal", "aria-label": `Freight for ${row.name}` }}
-                      sx={{
-                        mt: 0.55,
-                        width: "100%",
-                        "& .MuiOutlinedInput-root": { borderRadius: 1.5, bgcolor: "#fff", fontWeight: 800 },
-                        "& .MuiInputLabel-root": { fontSize: "0.72rem", fontWeight: 800 },
-                        "& .MuiOutlinedInput-input": { py: 0.7, fontSize: "0.82rem" },
-                      }}
+                    <FormControlLabel
+                      sx={{ mt: 0.35, ml: 0, mr: 0, alignItems: "center" }}
+                      control={
+                        <Checkbox
+                          size="small"
+                          checked={Boolean(freightCollectByOrderId[row.id])}
+                          onChange={(event) => onFreightCollectChange?.(row.id, event.target.checked)}
+                          inputProps={{ "aria-label": `Collect freight from ${row.name}` }}
+                        />
+                      }
+                      label={
+                        <Typography sx={{ fontSize: "0.74rem", fontWeight: 800, color: "#0f172a" }}>
+                          शेतकऱ्याकडून घेणे
+                        </Typography>
+                      }
                     />
+                    {freightCollectByOrderId[row.id] ? (
+                      <TextField
+                        size="small"
+                        type="number"
+                        label="शेतकऱ्याकडून घेणे ₹"
+                        placeholder="0"
+                        value={freightByOrderId[row.id] ?? ""}
+                        onChange={(event) => onFreightChange?.(row.id, event.target.value)}
+                        inputProps={{ min: 0, step: "1", inputMode: "decimal", "aria-label": `Freight for ${row.name}` }}
+                        sx={{
+                          mt: 0.35,
+                          width: "100%",
+                          "& .MuiOutlinedInput-root": { borderRadius: 1.5, bgcolor: "#fff", fontWeight: 800 },
+                          "& .MuiInputLabel-root": { fontSize: "0.72rem", fontWeight: 800 },
+                          "& .MuiOutlinedInput-input": { py: 0.7, fontSize: "0.82rem" },
+                        }}
+                      />
+                    ) : null}
                   </Box>
                 ))}
               </Box>

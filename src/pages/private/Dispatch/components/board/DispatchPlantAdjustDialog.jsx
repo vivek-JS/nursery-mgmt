@@ -8,6 +8,8 @@ import {
   DialogContent,
   DialogTitle,
   IconButton,
+  Checkbox,
+  FormControlLabel,
   TextField,
   Typography,
 } from "@mui/material";
@@ -49,10 +51,26 @@ function plantLabel(order) {
   return sub ? `${name} → ${sub}` : name;
 }
 
+function freightOf(order) {
+  const structured = Number(order?.freight?.farmerShareAmount);
+  const legacy = Number(order?.freightCharges);
+  if (Number.isFinite(structured) && structured > 0) return structured;
+  if (Number.isFinite(legacy) && legacy > 0) return legacy;
+  return 0;
+}
+
+function parseFreightAmount(value) {
+  if (value == null || String(value).trim() === "") return 0;
+  const amount = Number(value);
+  if (!Number.isFinite(amount) || amount < 0) return 0;
+  return Math.round(amount * 100) / 100;
+}
+
 function paymentOf(order) {
   const rate = Number(order?.rate) || 0;
   const plants = orderTotalOf(order);
-  const total = Math.max(0, rate * plants);
+  const freightCharges = freightOf(order);
+  const total = Math.max(0, rate * plants + freightCharges);
   const payments = Array.isArray(order?.payment) ? order.payment : [];
   const collected = payments.reduce((sum, row) => sum + (Number(row?.paidAmount) || 0), 0);
   const remaining = Math.max(0, total - collected);
@@ -67,6 +85,7 @@ function paymentOf(order) {
     rate,
     collected,
     remaining,
+    freightCharges,
     remark: payRemark || orderRemark || "",
   };
 }
@@ -101,6 +120,7 @@ function buildRows(doc) {
         rate: pay.rate,
         collected: pay.collected,
         remaining: pay.remaining,
+        freightCharges: pay.freightCharges,
         remark: pay.remark,
         orderRef: order,
         driverName: row.driverName || doc.driverName || "",
@@ -135,6 +155,8 @@ export default function DispatchPlantAdjustDialog({
   const [saving, setSaving] = useState(false);
   const [rows, setRows] = useState([]);
   const [drafts, setDrafts] = useState({});
+  const [freightDrafts, setFreightDrafts] = useState({});
+  const [freightCollectDrafts, setFreightCollectDrafts] = useState({});
   const [cavityDrafts, setCavityDrafts] = useState({});
   const [defaultCavity, setDefaultCavity] = useState("");
 
@@ -145,6 +167,8 @@ export default function DispatchPlantAdjustDialog({
     let cancelled = false;
     setRows([]);
     setDrafts({});
+    setFreightDrafts({});
+    setFreightCollectDrafts({});
     setCavityDrafts({});
     setDefaultCavity("");
     setLoading(true);
@@ -157,6 +181,14 @@ export default function DispatchPlantAdjustDialog({
         if (!cancelled) {
           const next = buildRows(doc || dispatch);
           setRows(next);
+          const freight = {};
+          const collect = {};
+          next.forEach((row) => {
+            freight[row.orderId] = row.freightCharges > 0 ? String(row.freightCharges) : "";
+            collect[row.orderId] = row.freightCharges > 0;
+          });
+          setFreightDrafts(freight);
+          setFreightCollectDrafts(collect);
           const cavities = {};
           const counts = new Map();
           next.forEach((row) => {
@@ -228,6 +260,19 @@ export default function DispatchPlantAdjustDialog({
     [rows, cavityDrafts]
   );
 
+  const freightChangedIds = useMemo(
+    () =>
+      rows
+        .filter((row) => {
+          const next = freightCollectDrafts[row.orderId]
+            ? parseFreightAmount(freightDrafts[row.orderId])
+            : 0;
+          return next !== Number(row.freightCharges || 0);
+        })
+        .map((row) => row.orderId),
+    [rows, freightDrafts, freightCollectDrafts]
+  );
+
   const orderTotalSum = rows.reduce((sum, row) => sum + row.totalQty, 0);
   const vehicleQtySum = rows.reduce((sum, row) => sum + nextQty(row), 0);
 
@@ -249,7 +294,15 @@ export default function DispatchPlantAdjustDialog({
       return change != null && change !== 0;
     });
     const cavityChanges = planned.filter((row) => cavityChangedIds.includes(row.orderId));
-    if (!typed.length && !cavityChanges.length) return;
+    const freightChanges = planned.filter((row) => freightChangedIds.includes(row.orderId));
+    const missingFreight = freightChanges.find(
+      (row) => freightCollectDrafts[row.orderId] && parseFreightAmount(freightDrafts[row.orderId]) <= 0
+    );
+    if (missingFreight) {
+      Toast.error("शेतकऱ्याकडून घेणे ticked — enter freight amount");
+      return;
+    }
+    if (!typed.length && !cavityChanges.length && !freightChanges.length) return;
 
     const orderDispatchDetails = planned.map((row) => ({
       orderId: row.orderId,
@@ -263,6 +316,20 @@ export default function DispatchPlantAdjustDialog({
     try {
       // Crate/cavity first so UPDATE_DISPATCH rebuilds crates from the new tray.
       const waOrderIds = new Set();
+      for (const row of freightChanges) {
+        const amount = freightCollectDrafts[row.orderId]
+          ? parseFreightAmount(freightDrafts[row.orderId])
+          : 0;
+        const freightRes = await NetworkManager(API.ORDER.UPDATE_ORDER).request({
+          id: row.orderId,
+          freightCharges: amount,
+          freight: amount,
+        });
+        if (isApiErrorResponse(freightRes) || freightRes?.success === false) {
+          Toast.error(freightRes?.message || `Could not save freight for #${row.orderNo || row.orderId}`);
+          return;
+        }
+      }
       for (const row of cavityChanges) {
         const nextCavity = String(cavityDrafts[row.orderId] ?? "");
         const patch = buildOrderCavityPatch(
@@ -281,15 +348,17 @@ export default function DispatchPlantAdjustDialog({
         waOrderIds.add(row.orderId);
       }
 
-      // Always rebuild vehicle crates when qty or crate changes.
-      const res = await NetworkManager(API.DISPATCHED.UPDATE_DISPATCH).request(
-        {
-          orderIds: orderDispatchDetails.map((row) => row.orderId),
-          orderDispatchDetails,
-        },
-        [dispatchId]
-      );
-      if (isApiErrorResponse(res) || res?.success === false) return;
+      // Rebuild vehicle crates when qty or crate changes. Freight-only saves stay on the order.
+      if (typed.length || cavityChanges.length) {
+        const res = await NetworkManager(API.DISPATCHED.UPDATE_DISPATCH).request(
+          {
+            orderIds: orderDispatchDetails.map((row) => row.orderId),
+            orderDispatchDetails,
+          },
+          [dispatchId]
+        );
+        if (isApiErrorResponse(res) || res?.success === false) return;
+      }
 
       typed.forEach((row) => waOrderIds.add(row.orderId));
       for (const orderId of waOrderIds) {
@@ -299,7 +368,9 @@ export default function DispatchPlantAdjustDialog({
       Toast.success(
         cavityChanges.length
           ? "Dispatch updated · crate saved · WhatsApp resent"
-          : "Dispatch plants updated"
+          : freightChanges.length && !typed.length
+            ? "Freight saved"
+            : "Dispatch plants updated"
       );
       if (typeof window !== "undefined") window.dispatchEvent(new CustomEvent("dispatchCreated"));
       onSaved?.();
@@ -414,8 +485,13 @@ export default function DispatchPlantAdjustDialog({
                         ? "कमी"
                         : "loaded";
               const nextTotal = result == null || change === 0 ? row.totalQty : result;
+              const nextFreight = freightCollectDrafts[row.orderId]
+                ? parseFreightAmount(freightDrafts[row.orderId])
+                : 0;
               const nextRemaining =
-                row.rate > 0 ? Math.max(0, row.rate * nextTotal - row.collected) : row.remaining;
+                row.rate > 0
+                  ? Math.max(0, row.rate * nextTotal + nextFreight - row.collected)
+                  : Math.max(0, row.remaining - Number(row.freightCharges || 0) + nextFreight);
               return (
                 <Box
                   key={row.orderId}
@@ -480,6 +556,45 @@ export default function DispatchPlantAdjustDialog({
                         }}
                       />
                     </Box>
+                    <FormControlLabel
+                      sx={{ ml: 0, mr: 0 }}
+                      control={
+                        <Checkbox
+                          size="small"
+                          checked={Boolean(freightCollectDrafts[row.orderId])}
+                          onChange={(event) =>
+                            setFreightCollectDrafts((prev) => ({
+                              ...prev,
+                              [row.orderId]: event.target.checked,
+                            }))
+                          }
+                          inputProps={{ "aria-label": `Collect freight from ${row.farmerName}` }}
+                        />
+                      }
+                      label={
+                        <Typography sx={{ fontSize: "0.74rem", fontWeight: 800 }}>
+                          शेतकऱ्याकडून घेणे
+                        </Typography>
+                      }
+                    />
+                    {freightCollectDrafts[row.orderId] ? (
+                      <TextField
+                        size="small"
+                        type="number"
+                        label="शेतकऱ्याकडून घेणे ₹"
+                        placeholder="0"
+                        value={freightDrafts[row.orderId] ?? ""}
+                        onChange={(event) =>
+                          setFreightDrafts((prev) => ({ ...prev, [row.orderId]: event.target.value }))
+                        }
+                        inputProps={{ min: 0, step: "1", inputMode: "decimal", "aria-label": `Freight for ${row.farmerName}` }}
+                        sx={{
+                          "& .MuiOutlinedInput-root": { borderRadius: 1.5 },
+                          "& input": { fontWeight: 800, py: 0.7, fontSize: "0.85rem" },
+                          "& .MuiInputLabel-root": { fontSize: "0.72rem", fontWeight: 800 },
+                        }}
+                      />
+                    ) : null}
                   </Box>
 
                   <Box sx={{ minWidth: 0, display: "flex", flexDirection: "column", gap: 0.55 }}>

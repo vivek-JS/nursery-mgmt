@@ -131,7 +131,7 @@ function renderOrderPlantRows(order) {
     rows.push(["एकूण रोपे", formatQty((Number(order.dispatchQty) || 0) + free)]);
   }
   if (order.freightCharges > 0) {
-    rows.push(["वाहतूक / Freight", formatInr(order.freightCharges)]);
+    rows.push(["शेतकऱ्याकडून घेणे", formatInr(order.freightCharges)]);
   }
   return rows;
 }
@@ -172,7 +172,7 @@ function renderSummaryRows(page) {
     page
   );
   if (page.freightCharges > 0) {
-    rows.push(["वाहतूक / Freight", formatInr(page.freightCharges)]);
+    rows.push(["शेतकऱ्याकडून घेणे", formatInr(page.freightCharges)]);
   }
   rows.push(["एकूण रक्कम", formatInr(page.dispatchTotal)]);
   rows.push(["बाकी रक्कम", formatInr(page.remaining)]);
