@@ -125,7 +125,7 @@ export const DashboardMenus = [
     <LocalShippingIcon />,
     "/u/dispatch-orders",
     null,
-    ["DISPATCH_MANAGER", "ADMIN", "SUPER_ADMIN", "SUPERADMIN"]
+    ["DISPATCH_MANAGER", "ADMIN", "SUPER_ADMIN", "SUPERADMIN", "OFFICE_ADMIN", "OFFICEADMIN"]
   ),
   new MenuPath(
     "Delivery Report",

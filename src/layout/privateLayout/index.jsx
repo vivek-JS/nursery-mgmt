@@ -336,6 +336,8 @@ export default function PrivateLayout(props) {
       p.startsWith("/u/dosage-configure/") ||
       p === "/u/dispatched-vehicles" ||
       p.startsWith("/u/dispatched-vehicles/") ||
+      p === "/u/dispatch-orders" ||
+      p.startsWith("/u/dispatch-orders/") ||
       p === "/u/admin-direct-sow" ||
       p.startsWith("/u/admin-direct-sow/") ||
       p === "/u/primary-lagwad" ||
@@ -425,6 +427,7 @@ export default function PrivateLayout(props) {
         "Slots Managment",
         "Admin Stats",
         "Complete Orders",
+        "Dispatch Orders",
         "Unlinked WA loads",
         "CMS",
         "Farmers",
@@ -447,6 +450,7 @@ export default function PrivateLayout(props) {
         "/u/slots",
         "/u/admin-stats",
         "/u/dispatched-vehicles",
+        "/u/dispatch-orders",
         "/u/unlinked-shed-loads",
         "/u/cms",
         "/u/farmers",

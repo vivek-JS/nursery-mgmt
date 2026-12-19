@@ -17,7 +17,7 @@ import {
 } from "@mui/material";
 import { Logout, MoreHoriz } from "@mui/icons-material";
 import DispatchBoard from "./components/board/DispatchBoard";
-import { useUserRole, useIsDispatchManager, useUserData } from "utils/roleUtils";
+import { useUserRole, useIsDispatchManager, useIsOfficeAdmin, useUserData } from "utils/roleUtils";
 import { useLogoutModel } from "layout/privateLayout/privateLayout.model";
 import { Loader } from "redux/dispatcher/Loader";
 import { Toast } from "helpers/toasts/toastHelper";
@@ -35,11 +35,12 @@ const DispatchedListPage = () => {
   const userRole = useUserRole();
   const userData = useUserData();
   const isDispatchManager = useIsDispatchManager();
+  const isOfficeAdmin = useIsOfficeAdmin();
   const logoutModel = useLogoutModel();
 
   const isSuperAdmin = userRole === "SUPER_ADMIN" || userRole === "SUPERADMIN";
   const isAdmin = userRole === "ADMIN";
-  const hasAccess = isDispatchManager || isSuperAdmin || isAdmin;
+  const hasAccess = isDispatchManager || isSuperAdmin || isAdmin || isOfficeAdmin;
 
   const [whatsappMessagingEnabled, setWhatsappMessagingEnabled] = React.useState(
     () => !isWhatsappMessagingDisabled()
@@ -50,7 +51,7 @@ const DispatchedListPage = () => {
   useEffect(() => {
     if (userData === undefined || userRole === undefined) return;
     if (!hasAccess) {
-      Toast.error("Access denied. This page is only for DISPATCH_MANAGER, ADMIN, or SUPER_ADMIN.");
+      Toast.error("Access denied. This page is only for DISPATCH_MANAGER, OFFICE_ADMIN, ADMIN, or SUPER_ADMIN.");
       navigate("/u/dashboard", { replace: true });
     }
   }, [userData, userRole, hasAccess, navigate]);
