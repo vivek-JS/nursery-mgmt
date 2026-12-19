@@ -73,6 +73,19 @@ test("board dispatch sends the assigned vehicle and the remaining quantity", () 
     driverName: "Ramesh (99999)",
   });
   expect(payload.plantsDetails).toBeUndefined();
+  expect(payload.orderDispatchDetails[0].freightCharges).toBe(0);
+});
+
+test("board dispatch sends the farmer freight typed on each order", () => {
+  const payload = buildBoardDispatchPayload({
+    orders: [
+      { _id: "abc", numberOfPlants: 1800, remainingPlants: 1800, freightCharges: 0 },
+      { _id: "def", numberOfPlants: 3800, remainingPlants: 3800 },
+    ],
+    fleet: { ownerId: "o", driverId: "d", vehicleId: "v" },
+    freightByOrderId: { abc: "350", def: "500.5" },
+  });
+  expect(payload.orderDispatchDetails.map((row) => row.freightCharges)).toEqual([350, 500.5]);
 });
 
 test("payment summary prefers board API fields then falls back to payment rows", () => {

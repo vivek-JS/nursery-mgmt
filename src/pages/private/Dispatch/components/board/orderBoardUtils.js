@@ -150,7 +150,23 @@ export function placeVarietyTotals(orders, placeFn = orderTaluka) {
  * Create-dispatch body for a load whose vehicle is already chosen on the board.
  * Crates and plant rows are rebuilt on the server from these orders.
  */
-export function buildBoardDispatchPayload({ orders, fleet }) {
+export function orderFreightDraftValue(order, freightByOrderId) {
+  const orderId = orderMongoId(order);
+  if (orderId && freightByOrderId && Object.prototype.hasOwnProperty.call(freightByOrderId, orderId)) {
+    return freightByOrderId[orderId];
+  }
+  const saved = Number(order?.freightCharges ?? order?.freight?.farmerShareAmount);
+  return Number.isFinite(saved) && saved > 0 ? String(saved) : "";
+}
+
+export function parseFreightAmount(value) {
+  if (value == null || String(value).trim() === "") return 0;
+  const amount = Number(value);
+  if (!Number.isFinite(amount) || amount < 0) return 0;
+  return Math.round(amount * 100) / 100;
+}
+
+export function buildBoardDispatchPayload({ orders, fleet, freightByOrderId }) {
   const driverName = String(fleet?.driverName || "").trim();
   const driverMobile = String(fleet?.driverMobile || "").trim();
   const vehicleName = String(fleet?.vehicleName || "").trim();
@@ -171,6 +187,7 @@ export function buildBoardDispatchPayload({ orders, fleet }) {
       driverName,
       driverMobile,
       vehicleName,
+      freightCharges: parseFreightAmount(orderFreightDraftValue(order, freightByOrderId)),
     });
   });
   return {

@@ -160,3 +160,40 @@ test("the vehicle column accepts a drop anywhere and does not show a capacity li
   fireEvent.click(screen.getByRole("button", { name: "Dispatched" }));
   expect(screen.queryByText(/No plant limit/i)).not.toBeInTheDocument();
 });
+
+test("each staged vehicle order asks for farmer freight", () => {
+  const onFreightChange = jest.fn();
+  render(
+    <VehiclesColumn
+      assignment={{ ownerId: "o", driverId: "d", vehicleId: "v1" }}
+      onAssignmentChange={jest.fn()}
+      vehicle={{ number: "MH19CY6610", name: "Pick-Up" }}
+      driverLabel="Akash Gawnde"
+      openDispatch={null}
+      stagedOrders={[
+        {
+          id: "a1",
+          name: "Yogita Sanjay Koli",
+          plants: 1800,
+          plant: "Banana",
+          variety: "G9",
+          taluka: "Jalgaon",
+          village: "Karanj",
+          phone: "9699723816",
+          day: "Aaj",
+        },
+      ]}
+      freightByOrderId={{ a1: "350" }}
+      onFreightChange={onFreightChange}
+      onAssignIds={jest.fn()}
+      onRemoveStaged={jest.fn()}
+      onDispatch={jest.fn()}
+      onQuickOrder={jest.fn()}
+    />
+  );
+
+  const freight = screen.getByLabelText("Freight for Yogita Sanjay Koli");
+  expect(freight).toHaveValue(350);
+  fireEvent.change(freight, { target: { value: "400" } });
+  expect(onFreightChange).toHaveBeenCalledWith("a1", "400");
+});

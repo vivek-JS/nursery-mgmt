@@ -24,6 +24,7 @@ import {
   dispatchPlantTotal,
   orderDayLabel,
   orderFarmerName,
+  orderFreightDraftValue,
   orderMongoId,
   orderPlantCount,
   orderPlantLabel,
@@ -65,6 +66,7 @@ export default function DispatchBoard() {
   const [fleetAssignment, setFleetAssignment] = useState(() => emptyFleetAssignment());
   const [ownerFleet, setOwnerFleet] = useState({ drivers: [], vehicles: [] });
   const [stagedByVehicle, setStagedByVehicle] = useState({});
+  const [freightByOrderId, setFreightByOrderId] = useState({});
   const [dispatching, setDispatching] = useState(false);
   const [quickTarget, setQuickTarget] = useState(null);
   const [editTarget, setEditTarget] = useState(null);
@@ -187,8 +189,28 @@ export default function DispatchBoard() {
         village: orderVillage(order),
         phone: orderPhone(order),
         day: orderDayLabel(order),
+        freightCharges: order.freightCharges,
       }));
   }, [fleetAssignment.vehicleId, stagedByVehicle, readyById]);
+
+  useEffect(() => {
+    setFreightByOrderId((prev) => {
+      let changed = false;
+      const next = { ...prev };
+      stagedIds.forEach((id) => {
+        if (next[id] != null) return;
+        const order = readyById.get(id);
+        next[id] = orderFreightDraftValue(order || { _id: id }, null);
+        changed = true;
+      });
+      Object.keys(next).forEach((id) => {
+        if (stagedIds.has(id)) return;
+        delete next[id];
+        changed = true;
+      });
+      return changed ? next : prev;
+    });
+  }, [stagedIds, readyById]);
 
   const selectedIdsRef = useRef(selectedIds);
   selectedIdsRef.current = selectedIds;
@@ -276,6 +298,7 @@ export default function DispatchBoard() {
     const vehicleId = fleetAssignment.vehicleId;
     const payload = buildBoardDispatchPayload({
       orders,
+      freightByOrderId,
       fleet: {
         ownerId: fleetAssignment.ownerId,
         driverId: fleetAssignment.driverId,
@@ -463,6 +486,10 @@ export default function DispatchBoard() {
                 : null
             }
             stagedOrders={stagedOrders}
+            freightByOrderId={freightByOrderId}
+            onFreightChange={(orderId, value) => {
+              setFreightByOrderId((prev) => ({ ...prev, [orderId]: value }));
+            }}
             onAssignIds={assignToVehicle}
             onRemoveStaged={(orderId) => {
               const vehicleId = fleetAssignment.vehicleId;

@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from "react";
-import { Box, Button, ToggleButton, ToggleButtonGroup, Typography } from "@mui/material";
+import { Box, Button, TextField, ToggleButton, ToggleButtonGroup, Typography } from "@mui/material";
 import { Close, FlashOn } from "@mui/icons-material";
 import FleetAssignmentPanel from "components/fleet/FleetAssignmentPanel";
 import { DayChip, OrderMeta } from "./boardOrderBits";
@@ -12,6 +12,8 @@ export default function VehiclesColumn({
   driverLabel,
   openDispatch,
   stagedOrders,
+  freightByOrderId = {},
+  onFreightChange,
   onAssignIds,
   onRemoveStaged,
   onDispatch,
@@ -218,30 +220,48 @@ export default function VehiclesColumn({
             ) : (
               <Box sx={{ mt: 0.6 }}>
                 {stagedOrders.map((row) => (
-                  <Box key={row.id} sx={{ display: "flex", alignItems: "center", gap: 0.5, py: 0.65, borderBottom: "1px solid #e2e8f0" }}>
-                    <Box sx={{ flex: 1, minWidth: 0 }}>
-                      <Box sx={{ display: "flex", alignItems: "center", gap: 0.45 }}>
-                        <Typography sx={{ flex: 1, fontWeight: 800, fontSize: "0.76rem" }} noWrap>
-                          {row.name}
-                        </Typography>
-                        <DayChip label={row.day} />
+                  <Box key={row.id} sx={{ py: 0.65, borderBottom: "1px solid #e2e8f0" }}>
+                    <Box sx={{ display: "flex", alignItems: "center", gap: 0.5 }}>
+                      <Box sx={{ flex: 1, minWidth: 0 }}>
+                        <Box sx={{ display: "flex", alignItems: "center", gap: 0.45 }}>
+                          <Typography sx={{ flex: 1, fontWeight: 800, fontSize: "0.76rem" }} noWrap>
+                            {row.name}
+                          </Typography>
+                          <DayChip label={row.day} />
+                        </Box>
+                        <OrderMeta
+                          variety={row.variety || row.plant}
+                          count={row.plants}
+                          taluka={row.taluka}
+                          village={row.village}
+                          phone={row.phone}
+                        />
                       </Box>
-                      <OrderMeta
-                        variety={row.variety || row.plant}
-                        count={row.plants}
-                        taluka={row.taluka}
-                        village={row.village}
-                        phone={row.phone}
-                      />
+                      <Button
+                        size="small"
+                        title="Remove from vehicle"
+                        onClick={() => onRemoveStaged(row.id)}
+                        sx={{ minWidth: 0, p: 0.25, color: "#64748b" }}
+                      >
+                        <Close sx={{ fontSize: 14 }} />
+                      </Button>
                     </Box>
-                    <Button
+                    <TextField
                       size="small"
-                      title="Remove from vehicle"
-                      onClick={() => onRemoveStaged(row.id)}
-                      sx={{ minWidth: 0, p: 0.25, color: "#64748b" }}
-                    >
-                      <Close sx={{ fontSize: 14 }} />
-                    </Button>
+                      type="number"
+                      label="वाहतूक ₹"
+                      placeholder="0"
+                      value={freightByOrderId[row.id] ?? ""}
+                      onChange={(event) => onFreightChange?.(row.id, event.target.value)}
+                      inputProps={{ min: 0, step: "1", inputMode: "decimal", "aria-label": `Freight for ${row.name}` }}
+                      sx={{
+                        mt: 0.55,
+                        width: "100%",
+                        "& .MuiOutlinedInput-root": { borderRadius: 1.5, bgcolor: "#fff", fontWeight: 800 },
+                        "& .MuiInputLabel-root": { fontSize: "0.72rem", fontWeight: 800 },
+                        "& .MuiOutlinedInput-input": { py: 0.7, fontSize: "0.82rem" },
+                      }}
+                    />
                   </Box>
                 ))}
               </Box>
