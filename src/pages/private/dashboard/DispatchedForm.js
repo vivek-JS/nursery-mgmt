@@ -815,12 +815,10 @@ const DispatchForm = ({
 
   const handleConfirmAddOrders = async () => {
     if (!dispatchData?._id || selectedAddOrderIds.size === 0) return
-    if (!addOrderShadeId) {
-      setError("Please select a shade before adding orders.")
-      return
-    }
-    const shade = shades.find((s) => getId(s) === addOrderShadeId)
-    if (!shade) {
+    const shade = addOrderShadeId
+      ? shades.find((s) => getId(s) === addOrderShadeId)
+      : null
+    if (addOrderShadeId && !shade) {
       setError("Selected shade is invalid.")
       return
     }
@@ -878,8 +876,9 @@ const DispatchForm = ({
             orderId,
             dispatchQuantity,
             cavityId,
-            shadeId: addOrderShadeId,
-            shadeName: shade?.name || "",
+            ...(addOrderShadeId
+              ? { shadeId: addOrderShadeId, shadeName: shade?.name || "" }
+              : {}),
           },
           [dispatchData._id]
         )
@@ -2945,12 +2944,12 @@ const DispatchForm = ({
           />
 
           <div>
-            <label className="block text-xs font-medium text-gray-600 mb-1">Shade for quick add</label>
+            <label className="block text-xs font-medium text-gray-600 mb-1">Shade for quick add (optional)</label>
             <select
               value={addOrderShadeId}
               onChange={(e) => setAddOrderShadeId(e.target.value)}
               className="w-full p-2 border rounded-md bg-white">
-              <option value="">Select shade</option>
+              <option value="">Assign at shed load</option>
               {shades.map((s) => {
                 const sid = getId(s)
                 return (
@@ -3026,7 +3025,7 @@ const DispatchForm = ({
           <Button
             variant="contained"
             onClick={handleConfirmAddOrders}
-            disabled={addOrderLoading || selectedCount === 0 || !addOrderShadeId}
+            disabled={addOrderLoading || selectedCount === 0}
             className="bg-blue-600 hover:bg-blue-700 text-white">
             {addOrderLoading ? "Adding..." : `Add Selected (${selectedCount})`}
           </Button>

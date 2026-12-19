@@ -116,6 +116,10 @@ function refId(v) {
   return String(v)
 }
 
+function isRealMongoId(value) {
+  return /^[a-fA-F0-9]{24}$/.test(String(value || "").trim())
+}
+
 /** Shade + cavity from this vehicle’s dispatch (all plant rows). */
 function pickupDefaultsFromDispatchSnapshot(snapshot) {
   let shadeId = ""
@@ -126,7 +130,7 @@ function pickupDefaultsFromDispatchSnapshot(snapshot) {
     for (const p of pickups) {
       const s = refId(p?.shade)
       const c = refId(p?.cavity)
-      if (s && !shadeId) shadeId = s
+      if (isRealMongoId(s) && !shadeId) shadeId = s
       if (c && !cavityId) cavityId = c
       if (shadeId && cavityId) return { shadeId, cavityId }
     }
@@ -488,7 +492,6 @@ const QuickOrderDialog = ({
     if (!form.noOfPlants || parseInt(form.noOfPlants) <= 0) e.noOfPlants = "Enter quantity"
     if (!form.rate || parseFloat(form.rate) <= 0) e.rate = "Enter rate"
     if (!form.cavityId) e.cavityId = "Select cavity (tray)"
-    if (!form.shadeId) e.shadeId = "Select shade"
     if (form.attributionMode === "dealer" && !isDealerUser && !String(form.attributionId || "").trim()) {
       e.attributionId = "Select a dealer"
     }
@@ -596,7 +599,7 @@ const QuickOrderDialog = ({
           orderId: newOrderId,
           dispatchQuantity: qty,
           cavityId: form.cavityId,
-          shadeId: form.shadeId,
+          ...(isRealMongoId(form.shadeId) ? { shadeId: form.shadeId } : {}),
         },
         [dispatchId]
       )
@@ -1083,7 +1086,7 @@ const QuickOrderDialog = ({
 
             <Box>
               <Typography variant="caption" sx={{ fontWeight: 600, color: "text.secondary", mb: 0.35, display: "block" }}>
-                Pickup — cavity &amp; shade (same as dispatch form; updates crates on this vehicle)
+                Pickup — cavity required; shade optional (assigned at shed load if blank)
                 {(shadesLoading || cavitiesLoading) && <CircularProgress size={10} sx={{ ml: 0.5 }} />}
               </Typography>
               <Grid container spacing={1.5}>
@@ -1116,18 +1119,18 @@ const QuickOrderDialog = ({
                     select
                     fullWidth
                     size="small"
-                    label="Shade"
-                    value={form.shadeId}
+                    label="Shade (optional)"
+                    value={isRealMongoId(form.shadeId) ? form.shadeId : ""}
                     onChange={(e) => {
                       const v = e.target.value
                       setForm((prev) => ({ ...prev, shadeId: v }))
                       if (errors.shadeId) setErrors((prev) => ({ ...prev, shadeId: undefined }))
                     }}
                     error={!!errors.shadeId}
-                    helperText={errors.shadeId || " "}
+                    helperText={errors.shadeId || "Leave blank to assign at shed load"}
                     SelectProps={{ native: true }}
                   >
-                    <option value="">Select shade</option>
+                    <option value="">Assign at shed load</option>
                     {shades.map((s) => (
                       <option key={String(s._id)} value={String(s._id)}>
                         {s.name}

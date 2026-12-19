@@ -79,8 +79,8 @@ const ReplaceOrderDialog = ({
       Toast.error("Enter quantity to dispatch")
       return
     }
-    if (!defaultCavityId || !defaultShadeId) {
-      Toast.error("This dispatch has no default cavity/shade — add from dispatch editor.")
+    if (!defaultCavityId) {
+      Toast.error("This dispatch has no default cavity — add from dispatch editor.")
       return
     }
     setLinkingId(String(oid))
@@ -91,7 +91,9 @@ const ReplaceOrderDialog = ({
           orderId: oid,
           dispatchQuantity: q,
           cavityId: defaultCavityId,
-          shadeId: defaultShadeId,
+          ...(/^[a-fA-F0-9]{24}$/.test(String(defaultShadeId || ""))
+            ? { shadeId: defaultShadeId }
+            : {}),
         },
         [String(dispatchId)]
       )

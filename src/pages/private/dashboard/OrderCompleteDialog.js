@@ -1976,7 +1976,8 @@ const OrderCompleteDialog = ({ open, onClose, dispatchData, onSuccess }) => {
     )
 
   const pickup0 = localDispatch?.plantsDetails?.[0]?.pickupDetails?.[0]
-  const defaultShadeId = pickup0?.shade != null ? String(pickup0.shade) : ""
+  const rawDefaultShadeId = pickup0?.shade != null ? String(pickup0.shade) : ""
+  const defaultShadeId = /^[a-fA-F0-9]{24}$/.test(rawDefaultShadeId) ? rawDefaultShadeId : ""
   const defaultCavityId = pickup0?.cavity != null ? String(pickup0.cavity) : ""
   const defaultLinkQty =
     Number(
