@@ -18,8 +18,10 @@ import {
   Typography,
 } from "@mui/material"
 import CloseIcon from "@mui/icons-material/Close"
+import FileDownloadOutlinedIcon from "@mui/icons-material/FileDownloadOutlined"
 import RefreshIcon from "@mui/icons-material/Refresh"
 import { NetworkManager, API } from "network/core"
+import { downloadSheetsXlsx } from "utils/exportExcel"
 import { fmt } from "../capacitySheetUtils"
 
 const CROPS = [
@@ -96,6 +98,85 @@ function collectStock(cell) {
   const stock = [...(cell?.readyStock || [])]
   for (const day of cell?.days || []) stock.push(...(day.stock || []))
   return stock
+}
+
+function shortDay(ymd) {
+  const text = String(ymd || "")
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(text)) return text
+  const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+  const [, month, day] = text.split("-").map(Number)
+  return `${day} ${months[month - 1]}`
+}
+
+function coverColor(cover) {
+  if (cover === "Covered") return "#047857"
+  if (cover === "Not covered") return "#be123c"
+  return MUTED
+}
+
+function scheduleExportSheets(data) {
+  const scheduleRows = []
+  const orderRows = []
+  for (const crop of data?.crops || []) {
+    for (const variety of crop.varieties || []) {
+      for (const period of crop.periods || []) {
+        const cell = period.varieties?.[variety.key] || empty
+        scheduleRows.push([
+          crop.label,
+          variety.subtypeName,
+          period.label,
+          cell.delivery || 0,
+          stockOf(cell),
+          cell.position || 0,
+        ])
+        for (const order of collectOrders(cell)) {
+          orderRows.push([
+            crop.label,
+            variety.subtypeName,
+            period.label,
+            order.dayLabel || "",
+            order.orderId || "",
+            order.farmerName || "",
+            order.village || "",
+            order.taluka || "",
+            order.district || "",
+            order.plants || 0,
+            order.cover || "Not covered",
+          ])
+        }
+      }
+    }
+  }
+  const weekendRows = (data?.weekendDispatched?.orders || []).map((order) => [
+    order.dayLabel || "",
+    order.day || "",
+    order.crop ? order.crop.charAt(0).toUpperCase() + order.crop.slice(1) : order.plantName || "",
+    order.subtypeName || "",
+    order.orderId || "",
+    order.farmerName || "",
+    order.village || "",
+    order.taluka || "",
+    order.district || "",
+    order.plants || 0,
+    order.cover || "Not covered",
+  ])
+  return [
+    {
+      title: "Schedule",
+      headers: ["Crop", "Variety", "Period", "Delivery", "Stock", "Position"],
+      rows: scheduleRows,
+    },
+    {
+      title: "Delivery orders",
+      headers: ["Crop", "Variety", "Period", "Day", "Order", "Farmer", "Village", "Taluka", "District", "Plants", "Cover"],
+      rows: orderRows,
+    },
+    {
+      title: "Friday Saturday dispatched",
+      headers: ["Day", "Date", "Crop", "Variety", "Order", "Farmer", "Village", "Taluka", "District", "Plants", "Cover"],
+      rows: weekendRows,
+    },
+  ]
 }
 
 function Count({ value, onOpen }) {
@@ -254,7 +335,7 @@ function DetailDrawer({ detail, onClose }) {
               <Box component="table" sx={{ width: "100%", borderCollapse: "collapse", mb: 2 }}>
                 <Box component="thead">
                   <Box component="tr">
-                    {["Farmer", "Village", "Taluka", "District", "Plants"].map((label) => (
+                    {["Farmer", "Village", "Taluka", "District", "Plants", "Cover"].map((label) => (
                       <Box
                         component="th"
                         key={label}
@@ -295,6 +376,9 @@ function DetailDrawer({ detail, onClose }) {
                       </Box>
                       <Box component="td" sx={{ py: 0.5, textAlign: "right", fontSize: 13, fontWeight: 900, fontVariantNumeric: "tabular-nums", borderBottom: `1px solid ${HEAD}` }}>
                         {fmt(order.plants)}
+                      </Box>
+                      <Box component="td" sx={{ py: 0.5, pl: 0.75, fontSize: 12, fontWeight: 900, color: coverColor(order.cover), borderBottom: `1px solid ${HEAD}` }}>
+                        {order.cover || "Not covered"}
                       </Box>
                     </Box>
                   ))}
@@ -426,6 +510,14 @@ export default function DispatchSchedule() {
   }
 
   const tableWidth = PERIOD_W + varieties.length * (METRIC_W * 2 + POSITION_W)
+  const weekend = data?.weekendDispatched || { friday: "", saturday: "", orders: [] }
+  const weekendOrders = weekend.orders || []
+  const coveredCount = weekendOrders.filter((order) => order.cover === "Covered").length
+  const uncoveredCount = weekendOrders.filter((order) => order.cover !== "Covered").length
+
+  const onExport = () => {
+    downloadSheetsXlsx(`dispatch-schedule-${data?.today || "list"}`, scheduleExportSheets(data), { stamp: false })
+  }
 
   return (
     <Box>
@@ -478,6 +570,15 @@ export default function DispatchSchedule() {
           <IconButton onClick={() => load(windowDays, true)} disabled={loading} aria-label="Refresh schedule" sx={{ bgcolor: "#fff", border: `1px solid ${LINE}` }}>
             <RefreshIcon fontSize="small" />
           </IconButton>
+          <Button
+            variant="outlined"
+            startIcon={<FileDownloadOutlinedIcon />}
+            onClick={onExport}
+            disabled={!data}
+            sx={{ textTransform: "none", fontWeight: 700, bgcolor: "#fff", borderColor: LINE, color: INK }}
+          >
+            Export
+          </Button>
         </Stack>
       </Stack>
 
@@ -749,6 +850,66 @@ export default function DispatchSchedule() {
             <Typography sx={{ fontSize: 12, fontWeight: 700, color: MUTED }}>Red — not enough plants</Typography>
           </Stack>
         </Stack>
+      </Box>
+
+      <Box sx={{ mt: 1.5, bgcolor: "#fff", border: `1px solid ${GRID}`, overflow: "hidden", boxShadow: "0 8px 24px rgba(15,23,42,0.04)" }}>
+        <Stack direction={{ xs: "column", md: "row" }} spacing={1} justifyContent="space-between" alignItems={{ md: "center" }} sx={{ px: 1.5, py: 1.25, borderBottom: `1px solid ${GRID}`, bgcolor: HEAD }}>
+          <Box>
+            <Typography sx={{ fontWeight: 900, fontSize: 16, color: INK }}>
+              Dispatched Friday and Saturday
+            </Typography>
+            <Typography sx={{ fontSize: 12.5, color: MUTED, fontWeight: 600 }}>
+              {weekend.friday && weekend.saturday
+                ? `All banana, papaya, and watermelon orders dispatched on ${shortDay(weekend.friday)} and ${shortDay(weekend.saturday)}. Covered when sowing is done, otherwise Not covered.`
+                : "Orders that left on Friday and Saturday."}
+            </Typography>
+          </Box>
+          <Stack direction="row" spacing={1}>
+            <Chip label={`${fmt(coveredCount)} covered`} sx={{ fontWeight: 800, bgcolor: "#ecfdf5", color: "#047857" }} />
+            <Chip label={`${fmt(uncoveredCount)} not covered`} sx={{ fontWeight: 800, bgcolor: "#fff1f2", color: "#be123c" }} />
+          </Stack>
+        </Stack>
+        {weekendOrders.length ? (
+          <TableContainer sx={{ overflowX: "auto" }}>
+            <Table size="small" sx={{ minWidth: 920 }}>
+              <TableHead>
+                <TableRow>
+                  {["Day", "Cover", "Crop", "Variety", "Farmer", "Village", "Taluka", "District", "Plants"].map((label) => (
+                    <TableCell
+                      key={label}
+                      align={label === "Plants" ? "right" : "left"}
+                      sx={{ bgcolor: "#fff", color: MUTED, fontSize: 10.5, fontWeight: 800, letterSpacing: 0.3, textTransform: "uppercase", borderBottom: `1px solid ${GRID}` }}
+                    >
+                      {label}
+                    </TableCell>
+                  ))}
+                </TableRow>
+              </TableHead>
+              <TableBody>
+                {weekendOrders.map((order) => (
+                  <TableRow key={`${order.orderId}-${order.day}-${order.farmerName}`} hover>
+                    <TableCell sx={{ fontWeight: 800, color: INK, borderBottom: `1px solid ${LINE}` }}>
+                      {order.dayLabel}
+                      <Typography sx={{ fontSize: 10.5, fontWeight: 700, color: MUTED }}>{shortDay(order.day)}</Typography>
+                    </TableCell>
+                    <TableCell sx={{ fontWeight: 900, color: coverColor(order.cover), borderBottom: `1px solid ${LINE}`, whiteSpace: "nowrap" }}>{order.cover || "Not covered"}</TableCell>
+                    <TableCell sx={{ fontWeight: 700, color: INK, borderBottom: `1px solid ${LINE}`, textTransform: "capitalize" }}>{order.crop || order.plantName}</TableCell>
+                    <TableCell sx={{ fontWeight: 700, color: INK, borderBottom: `1px solid ${LINE}` }}>{order.subtypeName}</TableCell>
+                    <TableCell sx={{ fontWeight: 800, color: INK, borderBottom: `1px solid ${LINE}` }}>{order.farmerName}</TableCell>
+                    <TableCell sx={{ fontWeight: 700, color: INK, borderBottom: `1px solid ${LINE}` }}>{order.village || "—"}</TableCell>
+                    <TableCell sx={{ fontWeight: 700, color: INK, borderBottom: `1px solid ${LINE}` }}>{order.taluka || "—"}</TableCell>
+                    <TableCell sx={{ fontWeight: 700, color: INK, borderBottom: `1px solid ${LINE}` }}>{order.district || "—"}</TableCell>
+                    <TableCell align="right" sx={{ fontWeight: 900, fontVariantNumeric: "tabular-nums", borderBottom: `1px solid ${LINE}` }}>{fmt(order.plants)}</TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </TableContainer>
+        ) : (
+          <Alert severity="info" sx={{ m: 1.5 }}>
+            No orders dispatched on Friday or Saturday.
+          </Alert>
+        )}
       </Box>
 
       <DetailDrawer detail={detail} onClose={() => setDetail(null)} />

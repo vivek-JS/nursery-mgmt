@@ -294,15 +294,17 @@ export default function SowingCapacitySheet() {
           >
             Ready plants message
           </Button>
-          <Button
-            variant="outlined"
-            startIcon={<FileDownloadOutlinedIcon />}
-            onClick={onExport}
-            disabled={!board.rows.length}
-            sx={{ textTransform: "none", fontWeight: 700, bgcolor: "#fff", borderColor: "#e2e8f0", color: "#334155" }}
-          >
-            Export
-          </Button>
+          {tab !== SCHEDULE_TAB ? (
+            <Button
+              variant="outlined"
+              startIcon={<FileDownloadOutlinedIcon />}
+              onClick={onExport}
+              disabled={!board.rows.length}
+              sx={{ textTransform: "none", fontWeight: 700, bgcolor: "#fff", borderColor: "#e2e8f0", color: "#334155" }}
+            >
+              Export
+            </Button>
+          ) : null}
           {board.today ? <SowingCapacityAsk from={board.today} to={plusDays(board.today, ASK_RANGE_DAYS)} /> : null}
         </Stack>
       </Stack>
