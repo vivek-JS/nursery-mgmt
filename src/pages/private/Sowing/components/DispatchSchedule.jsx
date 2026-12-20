@@ -122,47 +122,33 @@ function Count({ value, onOpen }) {
   )
 }
 
+function positionColor(value) {
+  const n = Number(value) || 0
+  if (!n) return FAINT
+  return n < 0 ? "#be123c" : "#047857"
+}
+
 function Position({ value, onOpen }) {
   const n = Number(value) || 0
-  if (!n) {
-    return (
-      <Button
-        onClick={(event) => {
-          event.stopPropagation()
-          onOpen?.()
-        }}
-        sx={{ minWidth: 0, p: 0, fontWeight: 900, fontSize: 14, color: FAINT, "&:hover": { bgcolor: "transparent" } }}
-      >
-        0
-      </Button>
-    )
-  }
-  const short = n < 0
   return (
-    <Box
-      component="button"
-      type="button"
+    <Button
       onClick={(event) => {
         event.stopPropagation()
         onOpen?.()
       }}
       sx={{
-        display: "inline-flex",
-        px: 0.85,
-        py: 0.2,
-        border: 0,
-        borderRadius: 0.75,
-        bgcolor: short ? "#ffe4e6" : "#dbeafe",
-        color: short ? "#be123c" : "#1d4ed8",
+        minWidth: 0,
+        p: 0,
         fontWeight: 900,
-        fontSize: 12,
+        fontSize: 14,
+        color: positionColor(n),
         fontVariantNumeric: "tabular-nums",
-        whiteSpace: "nowrap",
-        cursor: "pointer",
+        lineHeight: 1.2,
+        "&:hover": { bgcolor: "transparent", color: positionColor(n) },
       }}
     >
-      {short ? "Short" : "Excess"} {fmt(Math.abs(n))}
-    </Box>
+      {fmt(Math.abs(n))}
+    </Button>
   )
 }
 
@@ -199,13 +185,13 @@ function DetailDrawer({ detail, onClose }) {
 
           <Stack direction="row" spacing={1} sx={{ px: 2, py: 1.25, borderBottom: `1px solid ${LINE}` }}>
             {[
-              ["Delivery", fmt(cell.delivery || 0)],
-              ["Stock", fmt(stockOf(cell))],
-              ["Position", `${(cell.position || 0) < 0 ? "Short" : "Excess"} ${fmt(Math.abs(cell.position || 0))}`],
-            ].map(([label, value]) => (
+              ["Delivery", fmt(cell.delivery || 0), INK],
+              ["Stock", fmt(stockOf(cell)), INK],
+              ["Position", fmt(Math.abs(cell.position || 0)), positionColor(cell.position)],
+            ].map(([label, value, color]) => (
               <Box key={label} sx={{ flex: 1, bgcolor: "#f8fafc", border: `1px solid ${LINE}`, px: 1, py: 0.75 }}>
                 <Typography sx={{ fontSize: 10.5, fontWeight: 800, color: MUTED, textTransform: "uppercase" }}>{label}</Typography>
-                <Typography sx={{ fontSize: 15, fontWeight: 900, color: INK, fontVariantNumeric: "tabular-nums" }}>{value}</Typography>
+                <Typography sx={{ fontSize: 15, fontWeight: 900, color, fontVariantNumeric: "tabular-nums" }}>{value}</Typography>
               </Box>
             ))}
           </Stack>
@@ -755,12 +741,12 @@ export default function DispatchSchedule() {
 
         <Stack direction="row" spacing={2} sx={{ px: 2, py: 1.1, borderTop: `1px solid ${GRID}` }}>
           <Stack direction="row" spacing={0.75} alignItems="center">
-            <Box sx={{ width: 8, height: 8, borderRadius: "50%", bgcolor: "#1d4ed8" }} />
-            <Typography sx={{ fontSize: 12, fontWeight: 700, color: MUTED }}>Excess — plants left after delivery</Typography>
+            <Box sx={{ width: 8, height: 8, borderRadius: "50%", bgcolor: "#047857" }} />
+            <Typography sx={{ fontSize: 12, fontWeight: 700, color: MUTED }}>Green — plants left after delivery</Typography>
           </Stack>
           <Stack direction="row" spacing={0.75} alignItems="center">
             <Box sx={{ width: 8, height: 8, borderRadius: "50%", bgcolor: "#be123c" }} />
-            <Typography sx={{ fontSize: 12, fontWeight: 700, color: MUTED }}>Short — not enough plants</Typography>
+            <Typography sx={{ fontSize: 12, fontWeight: 700, color: MUTED }}>Red — not enough plants</Typography>
           </Stack>
         </Stack>
       </Box>
