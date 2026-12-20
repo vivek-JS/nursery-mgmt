@@ -11,7 +11,8 @@ import {
   FileText,
   Ban,
   Trash2,
-  Download
+  Download,
+  Printer
 } from "lucide-react"
 import { NetworkManager, API } from "network/core"
 import { Toast } from "helpers/toasts/toastHelper"
@@ -28,8 +29,14 @@ import InstantOrderCompleteDialog from "../DispatchedVehicles/InstantOrderComple
 import CompletedDeliveryViewDialog from "./CompletedDeliveryViewDialog"
 import {
   withFreshOrderPricing,
+  saveOrderPrintAdvanceOnDc,
 } from "../DispatchedVehicles/dispatchDocumentActions"
-import { canShowInvoice } from "../DispatchedVehicles/dispatchVehiclesUtils"
+import {
+  canShowInvoice,
+  dispatchAllDcPdfsGenerated,
+  orderHasFinalDcPdf,
+  orderPrintsAdvanceOnDc,
+} from "../DispatchedVehicles/dispatchVehiclesUtils"
 import { useInvoiceAadharPrompt } from "../DispatchedVehicles/useInvoiceAadharPrompt"
 import { useDuplicateInvoicePrompt } from "../DispatchedVehicles/useDuplicateInvoicePrompt"
 import { buildInvoiceNumberOverrides } from "../DispatchedVehicles/invoiceNumberUtils"
@@ -60,6 +67,7 @@ const DispatchAccordion = ({
   const [pdfBusy, setPdfBusy] = useState(false)
   const [orderDcPdfBusy, setOrderDcPdfBusy] = useState({})
   const [dcRegenWarnId, setDcRegenWarnId] = useState("")
+  const [printAdvanceSavingId, setPrintAdvanceSavingId] = useState("")
   const { prompt: promptInvoiceAadhar, dialog: invoiceAadharDialog } = useInvoiceAadharPrompt()
   const { prompt: promptDuplicateInvoice, dialog: duplicateInvoiceDialog } =
     useDuplicateInvoicePrompt()
@@ -157,14 +165,24 @@ const DispatchAccordion = ({
           if (manual != null && officialStr && String(manual).trim() === officialStr) {
             manual = null
           }
+          const listOrder = (dispatch?.orderIds || []).find(
+            (item) => String(item?._id || "") === String(row?._id || "")
+          )
+          const printAdvanceOnDc =
+            row?.printAdvanceOnDc !== undefined
+              ? row.printAdvanceOnDc !== false
+              : listOrder?.printAdvanceOnDc !== false &&
+                listOrder?.details?.printAdvanceOnDc !== false
           return {
             ...row,
             officialDeliveryChallanNumber: official,
             deliveryChallanInvoiceNumber: manual,
+            printAdvanceOnDc,
             details: {
               ...(row.details || {}),
               ...(official ? { officialDeliveryChallanNumber: official } : {}),
               deliveryChallanInvoiceNumber: manual,
+              printAdvanceOnDc,
             },
           }
         })
@@ -266,6 +284,7 @@ const DispatchAccordion = ({
 
   const ordersForTotals =
     relatedOrders?.length > 0 ? relatedOrders : dispatch?.orderIds || []
+  const allDcGenerated = dispatchAllDcPdfsGenerated(dispatch, ordersForTotals)
 
   const getTotalAmount = () => {
     if (!ordersForTotals.length) return 0
@@ -341,6 +360,34 @@ const DispatchAccordion = ({
       })
     } finally {
       setPdfBusy(false)
+    }
+  }
+
+  const handlePrintAdvanceToggle = async (order, next) => {
+    const orderId = String(order?._id || "")
+    if (!orderId || printAdvanceSavingId) return
+    if (orderHasFinalDcPdf(order)) {
+      Toast.error("DC PDF already generated — print advance cannot be changed")
+      return
+    }
+    setPrintAdvanceSavingId(orderId)
+    try {
+      await saveOrderPrintAdvanceOnDc(orderId, next)
+      setRelatedOrders((prev) =>
+        (prev || []).map((item) =>
+          String(item?._id || "") === orderId
+            ? {
+                ...item,
+                printAdvanceOnDc: next,
+                details: { ...(item.details || {}), printAdvanceOnDc: next },
+              }
+            : item
+        )
+      )
+    } catch (error) {
+      Toast.error(error?.response?.data?.message || error?.message || "Could not save print advance")
+    } finally {
+      setPrintAdvanceSavingId("")
     }
   }
 
@@ -829,6 +876,28 @@ const DispatchAccordion = ({
                   </button>
                   ) : null}
                   
+                  {allDcGenerated ? (
+                    <>
+                      <span className="inline-flex items-center justify-center px-4 py-2 rounded-lg bg-green-50 text-green-800 border border-green-200 text-sm font-semibold">
+                        All DC generated
+                      </span>
+                      <button
+                        onClick={(e) => {
+                          e.stopPropagation()
+                          void handleDeliveryChallanClick()
+                        }}
+                        disabled={agriLoadBlocked || pdfBusy}
+                        title="Print delivery challans"
+                        className={`inline-flex items-center justify-center px-4 py-2 rounded-lg transition-colors ${
+                          agriLoadBlocked || pdfBusy
+                            ? "bg-gray-100 text-gray-400 cursor-not-allowed"
+                            : "bg-purple-50 text-purple-700 hover:bg-purple-100"
+                        }`}>
+                        <Printer size={16} className="mr-2" />
+                        Print
+                      </button>
+                    </>
+                  ) : (
                   <button
                     onClick={(e) => {
                       e.stopPropagation()
@@ -850,6 +919,7 @@ const DispatchAccordion = ({
                     <FileText size={16} className="mr-2" />
                     {pdfBusy ? "Preparing DC…" : "Delivery Challan"}
                   </button>
+                  )}
                   <button
                     onClick={(e) => {
                       e.stopPropagation()
@@ -1158,6 +1228,29 @@ const DispatchAccordion = ({
                                 </div>
                               </div>
                             ) : null}
+                            <label
+                              className={`mb-2 flex items-center gap-1.5 text-[11px] font-semibold ${
+                                orderHasFinalDcPdf(order) ? "text-gray-400" : "text-stone-800 cursor-pointer"
+                              }`}
+                              title={
+                                orderHasFinalDcPdf(order)
+                                  ? "DC PDF already generated — print advance cannot be changed"
+                                  : "Print advance on this order's delivery challan"
+                              }
+                            >
+                              <input
+                                type="checkbox"
+                                checked={orderPrintsAdvanceOnDc(order)}
+                                disabled={
+                                  orderHasFinalDcPdf(order) ||
+                                  printAdvanceSavingId === String(order._id || "")
+                                }
+                                onChange={(e) =>
+                                  void handlePrintAdvanceToggle(order, e.target.checked)
+                                }
+                              />
+                              Print advance
+                            </label>
                             <div className="text-[10px] font-medium text-stone-700 mb-0.5">
                               Optional manual DC
                             </div>

@@ -234,6 +234,41 @@ export const LOAD_STATE_LABEL = {
   partial: "Partially loaded",
   not_loaded: "Not loaded",
 };
+/** Same rule as backend isFinalDcPdf: real http(s) URL, not mock/localhost. */
+export function isFinalDcPdfUrl(url) {
+  const value = String(url || "").trim();
+  if (!/^https?:\/\//i.test(value)) return false;
+  if (/mock-reports\.example\.com|example\.com|YOUR_DOMAIN|localhost|127\.0\.0\.1/i.test(value)) {
+    return false;
+  }
+  return true;
+}
+
+export function getOrderDcPdfUrl(order) {
+  return String(order?.deliveryChallanPdfUrl || order?.details?.deliveryChallanPdfUrl || "").trim();
+}
+
+export function orderHasFinalDcPdf(order) {
+  return isFinalDcPdfUrl(getOrderDcPdfUrl(order));
+}
+
+export function dispatchAllDcPdfsGenerated(dispatch, orders) {
+  const list =
+    Array.isArray(orders) && orders.length
+      ? orders
+      : Array.isArray(dispatch?.orderIds)
+        ? dispatch.orderIds
+        : [];
+  if (!list.length) return false;
+  return list.every((order) => orderHasFinalDcPdf(order));
+}
+
+export function orderPrintsAdvanceOnDc(order) {
+  if (order?.printAdvanceOnDc === false) return false;
+  if (order?.details?.printAdvanceOnDc === false) return false;
+  return true;
+}
+
 export function summarizeDispatchRow(dispatch) {
   const orders = Array.isArray(dispatch?.orderIds) ? dispatch.orderIds : [];
   let plantTotal = 0;
@@ -269,6 +304,7 @@ export function summarizeDispatchRow(dispatch) {
     const plantFmt = formatPlantSubtypeBoldLabel(plant, subtype);
     if (plantFmt.combined !== "—") plantLabels.add(plantFmt.combined);
     orderRows.push({
+      mongoId: String(entry?._id || det?.orderid || ""),
       orderId: entry?.order ?? entry?.orderId ?? det?.orderid ?? "—",
       farmerName: name,
       plantName: plantFmt.plant,
@@ -292,6 +328,9 @@ export function summarizeDispatchRow(dispatch) {
       loadSowingDates: sources.sowingDates,
       returnReason: String(entry?.returnReason || "").trim(),
       freightRemark: String(entry?.freightRemark || entry?.freight?.remark || "").trim(),
+      dcPdfUrl: getOrderDcPdfUrl(entry),
+      printAdvanceOnDc: orderPrintsAdvanceOnDc(entry),
+      dcPdfFinal: orderHasFinalDcPdf(entry),
     });
   }
 
@@ -358,6 +397,7 @@ export function summarizeDispatchRow(dispatch) {
         : uniqueFarmers.join(", ") || "—",
     dcPdfUrl: String(dispatch?.deliveryChallanPdfUrl || "").trim(),
     invPdfUrl: String(dispatch?.completeInvoicePdfUrl || "").trim(),
+    allDcGenerated: dispatchAllDcPdfsGenerated(dispatch),
     orderRows,
     raw: dispatch,
   };

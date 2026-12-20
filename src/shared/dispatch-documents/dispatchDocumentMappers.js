@@ -146,9 +146,12 @@ export function mapOrderToChallanPage(order, dispatch, today = formatDateMr(), p
   const instantSale = Boolean(
     dispatch?.isInstantPickup || order?.instantDispatch || order?.details?.instantDispatch
   );
-  const paymentEntries = plantsOnly ? [] : getPaymentEntries(order, { includePending: instantSale });
-  const totalPaid = paymentEntries.reduce((s, p) => s + (Number(p?.paidAmount) || 0), 0);
+  const collectedPayments = plantsOnly ? [] : getPaymentEntries(order, { includePending: instantSale });
+  const totalPaid = collectedPayments.reduce((s, p) => s + (Number(p?.paidAmount) || 0), 0);
   const remaining = Math.max(0, dispatchTotal - totalPaid);
+  const printAdvance =
+    order?.printAdvanceOnDc !== false && order?.details?.printAdvanceOnDc !== false;
+  const paymentEntries = printAdvance ? collectedPayments : [];
   const namedFromLines =
     Array.isArray(lineItems) && lineItems.length
       ? multiPlantDisplayName(order, dispatch?.plantsDetails, {

@@ -152,6 +152,92 @@ test("non-billable order still prints collected advance on its challan", () => {
   expect(html).not.toContain("कोणतेही पेमेंट नाही")
 })
 
+test("unchecked print advance omits payment rows and keeps remaining", () => {
+  const dispatch = {
+    transportId: "1391",
+    driverName: "Kiran",
+    vehicleName: "MH48",
+    orderIds: [
+      {
+        _id: "o4546",
+        orderId: 4546,
+        numberOfPlants: 3000,
+        rate: 11,
+        farmer: { _id: "f4546", name: "Dinesh", mobileNumber: "9823180369", village: "Dambhurni" },
+        plantName: { name: "Banana" },
+        officialDeliveryChallanNumber: "R3636",
+        printAdvanceOnDc: false,
+        payment: [
+          { paymentStatus: "COLLECTED", paidAmount: 7000, modeOfPayment: "UPI", paymentDate: "2026-11-02" },
+        ],
+      },
+    ],
+    orderDispatchDetails: [{ orderId: "o4546", dispatchQuantity: 3000, crates: [] }],
+  }
+
+  const pages = mapDispatchToChallanPages(dispatch, "24/11/2026")
+  expect(pages).toHaveLength(1)
+  expect(pages[0].paymentEntries).toHaveLength(0)
+  expect(pages[0].totalPaid).toBe(7000)
+  expect(pages[0].remaining).toBe(26000)
+
+  const html = renderDeliveryChallanBody(pages)
+  expect(html).not.toContain("पेमेंट तपशील")
+  expect(html).not.toContain("₹7,000")
+})
+
+test("combined farmer challan omits advance only for the unchecked order", () => {
+  const dispatch = {
+    driverName: "Ananda Rathod",
+    vehicleName: "MH19CY4382",
+    orderIds: [
+      {
+        _id: "o4945",
+        orderId: 4945,
+        numberOfPlants: 2200,
+        rate: 11,
+        farmer,
+        plantName: { name: "Papaya" },
+        officialDeliveryChallanNumber: "R3694",
+        printAdvanceOnDc: false,
+        payment: [
+          { paymentStatus: "COLLECTED", paidAmount: 20000, modeOfPayment: "UPI", paymentDate: "2026-11-25" },
+        ],
+      },
+      {
+        _id: "o4946",
+        orderId: 4946,
+        numberOfPlants: 2500,
+        rate: 2.8,
+        farmer,
+        plantName: { name: "Watermelon" },
+        officialDeliveryChallanNumber: "R3693",
+        payment: [
+          { paymentStatus: "COLLECTED", paidAmount: 1000, modeOfPayment: "Cash", paymentDate: "2026-11-25" },
+        ],
+      },
+    ],
+    orderDispatchDetails: [
+      { orderId: "o4945", dispatchQuantity: 2200, crates: [] },
+      { orderId: "o4946", dispatchQuantity: 2500, crates: [] },
+    ],
+  }
+
+  const pages = mapDispatchToChallanPages(dispatch, "27/11/2026")
+  const main = pages.find((page) => !page.slip)
+  expect(main.totalPaid).toBe(21000)
+  expect(main.remaining).toBe(10200)
+  const papaya = main.orders.find((order) => String(order.orderRef).includes("4945"))
+  const melon = main.orders.find((order) => String(order.orderRef).includes("4946"))
+  expect(papaya.paymentEntries).toHaveLength(0)
+  expect(melon.paymentEntries).toHaveLength(1)
+
+  const html = renderDeliveryChallanBody(pages)
+  expect(html).toContain("पेमेंट तपशील")
+  expect(html).toContain("₹1,000")
+  expect(html).not.toContain("₹20,000")
+})
+
 test("mixed plants on one order print as one challan", () => {
   const dispatch = {
     driverName: "Raju",

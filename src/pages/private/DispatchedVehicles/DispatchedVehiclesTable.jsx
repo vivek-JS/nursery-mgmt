@@ -11,6 +11,7 @@ import {
   CheckCircle,
   Receipt,
   Truck,
+  Printer,
   X,
 } from "lucide-react";
 import {
@@ -55,6 +56,8 @@ export default function DispatchedVehiclesTable({
   loading = false,
   pdfBusyId = null,
   onDeliveryChallan,
+  onPrintDc,
+  onTogglePrintAdvance,
   onInvoice,
   onOpenForm,
   onCollectSlip,
@@ -304,25 +307,49 @@ export default function DispatchedVehiclesTable({
                             ) : null}
                             {!readOnly ? (
                               <>
-                                <ActionBtn
-                                  disabled={agriLoadBlocked || pdfBusy}
-                                  onClick={() => onDeliveryChallan?.(dispatch)}
-                                  className={
-                                    agriLoadBlocked || pdfBusy
-                                      ? "border-gray-200 text-gray-400"
-                                      : "border-purple-200 text-purple-700 hover:bg-purple-50"
-                                  }
-                                  title={
-                                    agriLoadBlocked
-                                      ? "Agri Input pending load by Agri admin"
-                                      : pdfBusy
-                                        ? "Preparing DC…"
-                                        : "Delivery Challan"
-                                  }
-                                >
-                                  <FileText size={10} />
-                                  {pdfBusy ? "DC…" : "Delivery Challan"}
-                                </ActionBtn>
+                                {row.allDcGenerated ? (
+                                  <>
+                                    <span
+                                      className="inline-flex items-center gap-1 px-2 py-1 text-[10px] font-semibold rounded-md border border-green-200 bg-green-50 text-green-800"
+                                      title="All delivery challan PDFs are generated"
+                                    >
+                                      All DC generated
+                                    </span>
+                                    <ActionBtn
+                                      disabled={agriLoadBlocked || pdfBusy}
+                                      onClick={() => onPrintDc?.(dispatch)}
+                                      className={
+                                        agriLoadBlocked || pdfBusy
+                                          ? "border-gray-200 text-gray-400"
+                                          : "border-purple-200 text-purple-700 hover:bg-purple-50"
+                                      }
+                                      title="Print delivery challans"
+                                    >
+                                      <Printer size={10} />
+                                      Print
+                                    </ActionBtn>
+                                  </>
+                                ) : (
+                                  <ActionBtn
+                                    disabled={agriLoadBlocked || pdfBusy}
+                                    onClick={() => onDeliveryChallan?.(dispatch)}
+                                    className={
+                                      agriLoadBlocked || pdfBusy
+                                        ? "border-gray-200 text-gray-400"
+                                        : "border-purple-200 text-purple-700 hover:bg-purple-50"
+                                    }
+                                    title={
+                                      agriLoadBlocked
+                                        ? "Agri Input pending load by Agri admin"
+                                        : pdfBusy
+                                          ? "Preparing DC…"
+                                          : "Delivery Challan"
+                                    }
+                                  >
+                                    <FileText size={10} />
+                                    {pdfBusy ? "DC…" : "Delivery Challan"}
+                                  </ActionBtn>
+                                )}
                                 <ActionBtn
                                   disabled={pdfBusy}
                                   onClick={() => {
@@ -408,6 +435,7 @@ export default function DispatchedVehiclesTable({
                                 !readOnly && !isDelivered ? () => onCompleteOrder?.(dispatch) : null
                               }
                               onViewCompleteForm={() => onViewCompleteForm?.(dispatch)}
+                              onTogglePrintAdvance={onTogglePrintAdvance}
                             />
                           </td>
                         </tr>
@@ -424,7 +452,16 @@ export default function DispatchedVehiclesTable({
   );
 }
 
-function ExpandedDispatchDetail({ row, dispatch, readOnly = false, onOpenForm, onCompleteOrder, onViewCompleteForm }) {
+function ExpandedDispatchDetail({
+  row,
+  dispatch,
+  readOnly = false,
+  onOpenForm,
+  onCompleteOrder,
+  onViewCompleteForm,
+  onTogglePrintAdvance,
+}) {
+  const [savingAdvanceId, setSavingAdvanceId] = useState("");
   const delivered = String(row.status || "").toUpperCase() === "DELIVERED";
   const notes = [
     row.routeNotes && `Route: ${row.routeNotes}`,
@@ -497,6 +534,7 @@ function ExpandedDispatchDetail({ row, dispatch, readOnly = false, onOpenForm, o
               <th className="px-2 py-2 text-right">Qty</th>
               <th className="px-2 py-2 text-right">Rate</th>
               <th className="px-2 py-2 text-left">DC #</th>
+              <th className="px-2 py-2 text-center">Print advance</th>
               <th className="px-2 py-2 text-right">Paid</th>
               <th className="px-2 py-2 text-right">Remaining</th>
               <th className="px-2 py-2 text-left">Office note</th>
@@ -511,7 +549,7 @@ function ExpandedDispatchDetail({ row, dispatch, readOnly = false, onOpenForm, o
                 .filter(Boolean)
                 .join(" · ");
               return (
-              <tr key={i} className="border-t border-gray-100 hover:bg-green-50/40">
+              <tr key={o.mongoId || i} className="border-t border-gray-100 hover:bg-green-50/40">
                 <td className="px-2 py-1.5 font-semibold">{o.orderId}</td>
                 <td className="px-2 py-1.5">{o.farmerName}</td>
                 <td className="px-2 py-1.5">
@@ -533,7 +571,56 @@ function ExpandedDispatchDetail({ row, dispatch, readOnly = false, onOpenForm, o
                 <td className="px-2 py-1.5">{o.village || "—"}</td>
                 <td className="px-2 py-1.5 text-right">{o.quantity.toLocaleString()}</td>
                 <td className="px-2 py-1.5 text-right">₹{o.rate}</td>
-                <td className="px-2 py-1.5">{o.dcNo || "—"}</td>
+                <td className="px-2 py-1.5">
+                  <div className="flex items-center gap-1.5">
+                    <span>{o.dcNo || "—"}</span>
+                    {o.dcPdfUrl ? (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          if (!openDispatchPdfUrl(o.dcPdfUrl)) {
+                            Toast.error("Could not open DC PDF");
+                          }
+                        }}
+                        className="text-[10px] font-semibold text-blue-700 hover:underline"
+                      >
+                        Open DC
+                      </button>
+                    ) : null}
+                  </div>
+                </td>
+                <td className="px-2 py-1.5 text-center" onClick={(e) => e.stopPropagation()}>
+                  <label
+                    className={`inline-flex items-center gap-1 text-[10px] font-semibold ${
+                      readOnly || o.dcPdfFinal ? "text-gray-400" : "text-gray-700 cursor-pointer"
+                    }`}
+                    title={
+                      o.dcPdfFinal
+                        ? "DC PDF already generated — print advance cannot be changed"
+                        : "Print advance on this order's delivery challan"
+                    }
+                  >
+                    <input
+                      type="checkbox"
+                      checked={o.printAdvanceOnDc !== false}
+                      disabled={readOnly || o.dcPdfFinal || savingAdvanceId === o.mongoId}
+                      onChange={async (e) => {
+                        const next = e.target.checked;
+                        if (!o.mongoId || typeof onTogglePrintAdvance !== "function") return;
+                        setSavingAdvanceId(o.mongoId);
+                        try {
+                          await onTogglePrintAdvance(dispatch, o.mongoId, next);
+                        } catch {
+                          /* parent already toasts the save failure */
+                        } finally {
+                          setSavingAdvanceId("");
+                        }
+                      }}
+                    />
+                    Advance
+                  </label>
+                </td>
                 <td className="px-2 py-1.5 text-right text-green-700">₹{o.paid.toLocaleString()}</td>
                 <td className="px-2 py-1.5 text-right font-medium text-amber-700">₹{o.due.toLocaleString()}</td>
                 <td className="px-2 py-1.5 max-w-[220px] text-gray-700" title={note || undefined}>

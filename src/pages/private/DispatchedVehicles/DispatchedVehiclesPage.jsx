@@ -22,6 +22,7 @@ import { useDuplicateInvoicePrompt } from "./useDuplicateInvoicePrompt";
 import {
   runDeliveryChallanFlow,
   runInvoiceFlow,
+  saveOrderPrintAdvanceOnDc,
 } from "./dispatchDocumentActions";
 import {
   STATUS_TABS,
@@ -170,13 +171,46 @@ export default function DispatchedVehiclesPage() {
         await runDeliveryChallanFlow(dispatch, {
           agriLoadBlocked: Boolean(dispatch?.agriLoadBlocked),
           onOpenDcPreview: (merged) => dialogs.openDc(merged),
+          onRefresh: refreshList,
         });
       } finally {
         setPdfBusyId(null);
       }
     },
-    [dialogs, pdfBusyId]
+    [dialogs, pdfBusyId, refreshList]
   );
+
+  const handlePrintDc = useCallback(
+    async (dispatch) => {
+      await dialogs.openDc(dispatch);
+    },
+    [dialogs]
+  );
+
+  const handleTogglePrintAdvance = useCallback(async (dispatch, orderMongoId, printAdvanceOnDc) => {
+    try {
+      await saveOrderPrintAdvanceOnDc(orderMongoId, printAdvanceOnDc);
+      setDispatches((prev) =>
+        prev.map((row) => {
+          if (String(row._id) !== String(dispatch?._id)) return row;
+          return {
+            ...row,
+            orderIds: (row.orderIds || []).map((order) =>
+              String(order?._id) === String(orderMongoId)
+                ? {
+                    ...order,
+                    printAdvanceOnDc,
+                    details: { ...(order.details || {}), printAdvanceOnDc },
+                  }
+                : order
+            ),
+          };
+        })
+      );
+    } catch (error) {
+      Toast.error(error?.response?.data?.message || error?.message || "Could not save print advance");
+    }
+  }, []);
 
   const handleInvoice = useCallback(
     async (dispatch, force = false) => {
@@ -433,6 +467,8 @@ export default function DispatchedVehiclesPage() {
             loading={loading}
             pdfBusyId={pdfBusyId}
             onDeliveryChallan={handleDeliveryChallan}
+            onPrintDc={handlePrintDc}
+            onTogglePrintAdvance={handleTogglePrintAdvance}
             onInvoice={handleInvoice}
             onOpenForm={dialogs.openForm}
             onCollectSlip={dialogs.openCollectSlip}

@@ -124,9 +124,12 @@ async function mapPool(items, concurrency, fn) {
  * Generate missing per-order DC PDFs in the background (does not block preview).
  * HTML DC preview does not need these URLs — they are for "Open DC" / WhatsApp later.
  */
-export function scheduleMissingOrderDcPdfs(orders) {
+export function scheduleMissingOrderDcPdfs(orders, { onDone } = {}) {
   const missing = (orders || []).filter((o) => orderHasDcNumber(o) && !getOrderDcPdfUrl(o));
-  if (!missing.length) return;
+  if (!missing.length) {
+    void onDone?.();
+    return;
+  }
 
   void (async () => {
     let generated = 0;
@@ -152,14 +155,34 @@ export function scheduleMissingOrderDcPdfs(orders) {
     } else if (failed > 0) {
       console.warn(`[DC] background PDF gen failed for ${failed} order(s)`);
     }
+    await onDone?.();
   })();
+}
+
+export async function saveOrderPrintAdvanceOnDc(orderId, printAdvanceOnDc) {
+  const id = String(orderId || "").trim();
+  if (!id) throw new Error("Order id is required");
+  const inst = NetworkManager(API.ORDER.UPDATE_ORDER);
+  const res = await inst.request({ id, printAdvanceOnDc: Boolean(printAdvanceOnDc) });
+  if (res?.data?.status !== "Success") {
+    throw new Error(res?.data?.message || res?.error || "Could not save print advance");
+  }
+  const rejected = Array.isArray(res?.data?.rejectedFields) ? res.data.rejectedFields : [];
+  const blocked = rejected.find((row) => row?.field === "printAdvanceOnDc");
+  if (blocked) {
+    throw new Error(blocked.detail || blocked.reason || "Print advance was not saved");
+  }
+  return Boolean(printAdvanceOnDc);
 }
 
 /**
  * Dispatched Vehicles → Delivery Challan only:
  * issue R numbers → open preview → save per-order PDFs in background.
  */
-export async function runDeliveryChallanFlow(dispatch, { onOpenDcPreview, agriLoadBlocked } = {}) {
+export async function runDeliveryChallanFlow(
+  dispatch,
+  { onOpenDcPreview, agriLoadBlocked, onRefresh } = {}
+) {
   if (agriLoadBlocked) {
     Toast.error("Agri Input pending load — delivery challan is blocked until loaded");
     return;
@@ -177,7 +200,7 @@ export async function runDeliveryChallanFlow(dispatch, { onOpenDcPreview, agriLo
       orderIds: list,
     });
 
-    scheduleMissingOrderDcPdfs(list);
+    scheduleMissingOrderDcPdfs(list, { onDone: onRefresh });
   } catch (error) {
     Toast.error(
       error?.response?.data?.message || error?.message || "Failed to prepare delivery challan"
