@@ -104,21 +104,21 @@ export const DashboardMenus = [
     <DirectionsBusIcon />,
     "/u/dispatched-vehicles",
     null,
-    ["DISPATCH_MANAGER", "ADMIN", "SUPER_ADMIN", "SUPERADMIN", "OFFICE_ADMIN", "OFFICEADMIN", "ACCOUNTANT_ASSISTANT"]
+    ["ADMIN", "SUPER_ADMIN", "SUPERADMIN", "OFFICE_ADMIN", "OFFICEADMIN", "ACCOUNTANT_ASSISTANT"]
   ),
   new MenuPath(
     "Unlinked WA loads",
     <LocalShippingIcon />,
     "/u/unlinked-shed-loads",
     null,
-    ["DISPATCH_MANAGER", "ADMIN", "SUPER_ADMIN", "SUPERADMIN", "OFFICE_ADMIN", "OFFICEADMIN"]
+    ["ADMIN", "SUPER_ADMIN", "SUPERADMIN", "OFFICE_ADMIN", "OFFICEADMIN"]
   ),
   new MenuPath(
     "WhatsApp activity",
     <WhatsAppIcon />,
     "/u/whatsapp-loads",
     null,
-    ["DISPATCH_MANAGER", "ADMIN", "SUPER_ADMIN", "SUPERADMIN", "OFFICE_ADMIN", "OFFICEADMIN"]
+    ["ADMIN", "SUPER_ADMIN", "SUPERADMIN", "OFFICE_ADMIN", "OFFICEADMIN"]
   ),
   new MenuPath(
     "Dispatch Orders",
@@ -132,7 +132,7 @@ export const DashboardMenus = [
     <LocalShippingOutlinedIcon />,
     "/u/delivery-report",
     null,
-    ["DISPATCH_MANAGER", "ADMIN", "SUPER_ADMIN", "SUPERADMIN"]
+    ["ADMIN", "SUPER_ADMIN", "SUPERADMIN"]
   ),
   new MenuPath("Employees", <GroupIcon />, "/u/employeese"),
   new MenuPath("Attendance", <EventNoteIcon />, "/u/attendance", null, [
@@ -145,7 +145,7 @@ export const DashboardMenus = [
     <DirectionsBusIcon />,
     "/u/fleet",
     null,
-    ["DISPATCH_MANAGER", "ADMIN", "SUPER_ADMIN", "SUPERADMIN", "ACCOUNTANT"]
+    ["ADMIN", "SUPER_ADMIN", "SUPERADMIN", "ACCOUNTANT"]
   ),
   new MenuPath("Hardening", <BiotechIcon />, "/u/hardening"),
   new MenuPath("Inventory", <InventoryIcon />, "/u/inventory"),
@@ -176,7 +176,7 @@ export const DashboardMenus = [
     <MonitorHeartIcon />,
     "/u/secondary-dispatch-monitor",
     null,
-    ["SUPER_ADMIN", "SUPERADMIN", "ADMIN", "DISPATCH_MANAGER"]
+    ["SUPER_ADMIN", "SUPERADMIN", "ADMIN"]
   ),
   new MenuPath("Slots Managment", <BiotechIcon />, "/u/slots"),
   new MenuPath("Lagwad Analysis", <InsightsIcon />, "/u/lagwad-analysis"),

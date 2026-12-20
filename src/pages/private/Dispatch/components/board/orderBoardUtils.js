@@ -166,15 +166,11 @@ export function parseFreightAmount(value) {
   return Math.round(amount * 100) / 100;
 }
 
-export function farmerFreightCollects(orderId, freightCollectByOrderId, freightByOrderId) {
-  if (
-    orderId &&
-    freightCollectByOrderId &&
-    Object.prototype.hasOwnProperty.call(freightCollectByOrderId, orderId)
-  ) {
+export function farmerFreightCollects(orderId, freightCollectByOrderId, amount) {
+  if (freightCollectByOrderId && Object.prototype.hasOwnProperty.call(freightCollectByOrderId, orderId)) {
     return Boolean(freightCollectByOrderId[orderId]);
   }
-  return parseFreightAmount(freightByOrderId?.[orderId]) > 0;
+  return parseFreightAmount(amount) > 0;
 }
 
 export function buildBoardDispatchPayload({ orders, fleet, freightByOrderId, freightCollectByOrderId }) {
@@ -198,7 +194,11 @@ export function buildBoardDispatchPayload({ orders, fleet, freightByOrderId, fre
       driverName,
       driverMobile,
       vehicleName,
-      freightCharges: farmerFreightCollects(orderId, freightCollectByOrderId, freightByOrderId)
+      freightCharges: farmerFreightCollects(
+        orderId,
+        freightCollectByOrderId,
+        orderFreightDraftValue(order, freightByOrderId)
+      )
         ? parseFreightAmount(orderFreightDraftValue(order, freightByOrderId))
         : 0,
     });

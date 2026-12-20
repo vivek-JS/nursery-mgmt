@@ -309,6 +309,7 @@ export default function CompletedSowingEntriesGrid({
             >
               <TableCell sx={{ ...gridCell, bgcolor: idx % 2 === 0 ? "#fff" : "#f7fee7", fontWeight: 800 }}>
                 {row.subtypeName || row.plantName}
+                {row.nurseryCode ? ` ${row.nurseryCode}` : ""}
                 {bedExcess ? <VarietyTag name={row.subtypeName} /> : null}
                 {row.subtypeName && row.plantName ? (
                   <Typography component="span" sx={{ color: "#64748b", fontWeight: 600 }}>

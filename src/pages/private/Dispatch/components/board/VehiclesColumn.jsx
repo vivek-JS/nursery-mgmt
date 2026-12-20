@@ -1,14 +1,5 @@
 import React, { useMemo, useState } from "react";
-import {
-  Box,
-  Button,
-  Checkbox,
-  FormControlLabel,
-  TextField,
-  ToggleButton,
-  ToggleButtonGroup,
-  Typography,
-} from "@mui/material";
+import { Box, Button, Checkbox, FormControlLabel, TextField, ToggleButton, ToggleButtonGroup, Typography } from "@mui/material";
 import { Close, FlashOn } from "@mui/icons-material";
 import FleetAssignmentPanel from "components/fleet/FleetAssignmentPanel";
 import { DayChip, OrderMeta } from "./boardOrderBits";
@@ -265,10 +256,11 @@ export default function VehiclesColumn({
                           checked={Boolean(freightCollectByOrderId[row.id])}
                           onChange={(event) => onFreightCollectChange?.(row.id, event.target.checked)}
                           inputProps={{ "aria-label": `Collect freight from ${row.name}` }}
+                          sx={{ py: 0.2 }}
                         />
                       }
                       label={
-                        <Typography sx={{ fontSize: "0.74rem", fontWeight: 800, color: "#0f172a" }}>
+                        <Typography sx={{ fontSize: "0.72rem", fontWeight: 800, color: "#0f172a" }}>
                           शेतकऱ्याकडून घेणे
                         </Typography>
                       }

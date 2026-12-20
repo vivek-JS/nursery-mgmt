@@ -1,4 +1,9 @@
-import { buildDispatchOrderEditPayload, orderEditQty } from "./dispatchEditSowing";
+import {
+  buildDispatchOrderEditPayload,
+  orderEditQty,
+  pickDispatchEditApiFlags,
+  sowingFlagsFromSaveArg,
+} from "./dispatchEditSowing";
 
 const slot = "664f0b0b0b0b0b0b0b0b0b0b";
 
@@ -54,4 +59,36 @@ test("a changed delivery slot is still sent", () => {
   expect(payload.numberOfPlants).toBeUndefined();
   expect(payload.bookingSlot).toBe("774f0b0b0b0b0b0b0b0b0b0b");
   expect(payload.deliveryDate).toBe("2026-12-20T00:00:00.000Z");
+});
+
+test("save payload drops click-event fields so JSON can be sent", () => {
+  const button = { nodeName: "BUTTON" };
+  button.self = button;
+  const clickEvent = {
+    preventDefault() {},
+    nativeEvent: {},
+    target: button,
+    isTrusted: true,
+  };
+  expect(sowingFlagsFromSaveArg(clickEvent)).toEqual({});
+  expect(sowingFlagsFromSaveArg({ keepOwnSowing: true, dateChosen: true })).toEqual({
+    keepOwnSowing: true,
+    dateChosen: true,
+  });
+  expect(pickDispatchEditApiFlags({ ...clickEvent, keepOwnSowing: true })).toEqual({
+    keepOwnSowing: true,
+  });
+
+  const payload = buildDispatchOrderEditPayload(
+    order(),
+    {
+      rate: 10,
+      quantity: "3000",
+      deliveryDate: "2026-12-16",
+      bookingSlot: slot,
+    },
+    { ...clickEvent, keepOwnSowing: true }
+  );
+  expect(payload).toEqual({ id: "order-4997", keepOwnSowing: true });
+  expect(() => JSON.stringify(payload)).not.toThrow();
 });

@@ -53,6 +53,33 @@ export function orderEditQty(order) {
   return Math.max(0, Math.trunc(total))
 }
 
+const DISPATCH_EDIT_API_FLAGS = [
+  "keepOwnSowing",
+  "releaseOwnSowing",
+  "excessCoverPicks",
+  "excessCoverWindowDays",
+  "excessCoverPastWindowDays",
+  "excessCoverNeed",
+  "mortalityCoverEntryId",
+  "mortalityCoverPlants",
+]
+
+/** Click events must not ride along on the save body — they contain DOM nodes. */
+export function pickDispatchEditApiFlags(flags) {
+  const src = flags && typeof flags === "object" ? flags : {}
+  const out = {}
+  for (const key of DISPATCH_EDIT_API_FLAGS) {
+    if (src[key] !== undefined) out[key] = src[key]
+  }
+  return out
+}
+
+export function sowingFlagsFromSaveArg(extra) {
+  if (!extra || typeof extra !== "object") return {}
+  if (typeof extra.preventDefault === "function" || extra.nativeEvent || extra.target) return {}
+  return extra
+}
+
 /**
  * Save body for the dispatch edit modal.
  * Quantity on the form is booked + additional. Only the booked count is written.
@@ -69,7 +96,7 @@ export function buildDispatchOrderEditPayload(order, formData, apiFlags = {}) {
   )
   const updateData = {
     id: order?._id || order?.id,
-    ...(apiFlags || {}),
+    ...pickDispatchEditApiFlags(apiFlags),
   }
   if (nextBooked !== prevBooked) updateData.numberOfPlants = nextBooked
 

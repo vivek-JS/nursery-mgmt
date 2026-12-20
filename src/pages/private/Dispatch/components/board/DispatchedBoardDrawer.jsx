@@ -289,18 +289,18 @@ export default function DispatchedBoardDrawer({ open, onClose, embedded = false,
                       ))}
                     </Box>
                   ) : null}
-                  <Box sx={{ display: "flex", alignItems: "center", gap: 0.6, mt: 0.7 }}>
-                    <Typography sx={{ flex: 1, minWidth: 0, fontSize: "0.7rem", fontWeight: 700, color: "#64748b" }} noWrap>
+                  <Box sx={{ display: "flex", alignItems: "center", gap: 0.75, mt: 0.85, flexWrap: "wrap" }}>
+                    <Typography sx={{ flex: "1 1 120px", minWidth: 0, fontSize: "0.72rem", fontWeight: 700, color: "#64748b" }} noWrap>
                       {orderCountLabel(row.orderCount)} · {Number(row.plantTotal || 0).toLocaleString()} plants
                     </Typography>
                     <Box
                       component="span"
                       sx={{
                         flexShrink: 0,
-                        px: 0.7,
-                        py: 0.15,
+                        px: 0.85,
+                        py: 0.35,
                         borderRadius: 99,
-                        fontSize: "0.62rem",
+                        fontSize: "0.7rem",
                         fontWeight: 800,
                         bgcolor: loaded ? "#dcfce7" : partial ? "#fef3c7" : "#f1f5f9",
                         color: loaded ? "#166534" : partial ? "#92400e" : "#64748b",
@@ -308,40 +308,63 @@ export default function DispatchedBoardDrawer({ open, onClose, embedded = false,
                     >
                       {LOAD_STATE_LABEL[row.loadState] || "Not loaded"}
                     </Box>
+                    <Button
+                      variant="outlined"
+                      onClick={() => setPlantDispatch(dispatch)}
+                      sx={{
+                        textTransform: "none",
+                        fontWeight: 800,
+                        borderRadius: 2,
+                        fontSize: "0.86rem",
+                        minHeight: 36,
+                        minWidth: 0,
+                        px: 1.2,
+                        py: 0.55,
+                        color: "#166534",
+                        borderColor: "#86efac",
+                        borderWidth: 1.5,
+                        bgcolor: "#f0fdf4",
+                        "&:hover": { borderColor: "#16a34a", bgcolor: "#dcfce7", borderWidth: 1.5 },
+                      }}
+                    >
+                      रोपे
+                    </Button>
                     {typeof onQuickOrder === "function" ? (
                       <Button
-                        size="small"
                         variant="outlined"
-                        startIcon={<FlashOn sx={{ fontSize: 14 }} />}
+                        startIcon={<FlashOn sx={{ fontSize: 18 }} />}
                         onClick={() => onQuickOrder(dispatch)}
                         sx={{
                           textTransform: "none",
                           fontWeight: 800,
                           borderRadius: 2,
-                          fontSize: "0.72rem",
-                          minWidth: 0,
-                          px: 0.9,
-                          py: 0.2,
+                          fontSize: "0.86rem",
+                          minHeight: 36,
+                          minWidth: 84,
+                          px: 1.4,
+                          py: 0.55,
                           color: "#4f46e5",
-                          borderColor: "#c7d2fe",
-                          "&:hover": { borderColor: "#4f46e5", bgcolor: "#eef2ff" },
+                          borderColor: "#818cf8",
+                          borderWidth: 1.5,
+                          bgcolor: "#eef2ff",
+                          "&:hover": { borderColor: "#4f46e5", bgcolor: "#e0e7ff", borderWidth: 1.5 },
                         }}
                       >
                         Quick
                       </Button>
                     ) : null}
                     <Button
-                      size="small"
                       variant="contained"
-                      onClick={() => setPlantDispatch(dispatch)}
+                      onClick={() => dialogs.openForm(dispatch)}
                       sx={{
                         textTransform: "none",
                         fontWeight: 800,
                         borderRadius: 2,
-                        fontSize: "0.72rem",
-                        minWidth: 52,
-                        px: 1.1,
-                        py: 0.25,
+                        fontSize: "0.86rem",
+                        minHeight: 36,
+                        minWidth: 72,
+                        px: 1.6,
+                        py: 0.55,
                         bgcolor: "#4f46e5",
                         boxShadow: "none",
                         "&:hover": { bgcolor: "#4338ca", boxShadow: "none" },

@@ -29,6 +29,9 @@ const KIND = {
   gap_minus: { label: "Decrease", color: "warning" },
   gap_add: { label: "Increase", color: "success" },
   edit: { label: "Edit", color: "default" },
+  primary_receive: { label: "Primary receive", color: "success" },
+  primary_lagwad: { label: "Primary lagwad", color: "info" },
+  primary_dispatch: { label: "Primary dispatch", color: "warning" },
 }
 
 function fmtQty(n) {
@@ -172,6 +175,9 @@ export default function WhatsAppCompletedLoadsPage() {
     gap_minus: "A higher number takes more off the vehicle into stock. A lower number, or Delete, puts them back on the vehicle.",
     edit: "A higher number takes more off the vehicle into stock. A lower number, or Delete, puts them back on the vehicle.",
     gap_add: "A higher number takes more from excess onto the vehicle. A lower number, or Delete, returns them to stock.",
+    primary_receive: "Delete returns the bottles only when none of them have been sown. A different count has to be a new WhatsApp slip.",
+    primary_lagwad: "A new plant count updates this size. Delete returns the bottles when none of these plants have been dispatched.",
+    primary_dispatch: "A higher number sends more from this sowing. A lower number, or Delete, takes them back when secondary has not received them.",
   }[edit?.kind] || "Delete reverses this move and puts the plants back."
 
   return (

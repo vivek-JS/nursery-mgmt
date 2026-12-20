@@ -122,6 +122,7 @@ export default function PrivateLayout(props) {
   const accountantRedirectRef = useRef(false)
   const accountantAssistantRedirectRef = useRef(false)
   const cashierRedirectRef = useRef(false)
+  const dispatchManagerRedirectRef = useRef(false)
   const lastPathRef = useRef(location.pathname)
   const { isAgriMode } = useWorkspace()
   const agriLocked = isAgriLockedRole(userData)
@@ -143,6 +144,10 @@ export default function PrivateLayout(props) {
   const jtUpper = String(userData?.jobTitle || "").toUpperCase().trim()
   const roleUpper = String(userRole || "").toUpperCase().trim()
   const isCashier = userType === "CASHIER" || userRole === "CASHIER" || userData?.jobTitle === "CASHIER"
+  const isDispatchManagerOnly =
+    !isSuperAdmin &&
+    !isAdmin &&
+    (userData?.jobTitle === "DISPATCH_MANAGER" || userRole === "DISPATCH_MANAGER")
 
   // Reset redirect flags when path changes (user navigated to a different route)
   useEffect(() => {
@@ -154,6 +159,7 @@ export default function PrivateLayout(props) {
       accountantRedirectRef.current = false
       accountantAssistantRedirectRef.current = false
       cashierRedirectRef.current = false
+      dispatchManagerRedirectRef.current = false
       lastPathRef.current = location.pathname
     }
   }, [location.pathname])
@@ -297,6 +303,19 @@ export default function PrivateLayout(props) {
     }
   }, [isCashier, isSuperAdmin, isAdmin, location.pathname, navigate, userData])
 
+  // DISPATCH_MANAGER: only Dispatch Orders board and its nested paths
+  useEffect(() => {
+    if (!userData) return
+    if (dispatchManagerRedirectRef.current) return
+    if (!isDispatchManagerOnly) return
+    const p = location.pathname
+    const allowed = p === "/u/dispatch-orders" || p.startsWith("/u/dispatch-orders/")
+    if (!allowed) {
+      dispatchManagerRedirectRef.current = true
+      navigate("/u/dispatch-orders", { replace: true })
+    }
+  }, [isDispatchManagerOnly, location.pathname, navigate, userData])
+
   // OFFICEADMIN / OFFICE_ADMIN: restrict sidebar & routes to a subset of menus
   useEffect(() => {
     if (!userData) return
@@ -411,6 +430,13 @@ export default function PrivateLayout(props) {
       const allowedTitles = ["कॅशियर पेमेंट"]
       const allowedRoutes = ["/u/cashier"]
       return allowedTitles.includes(menuItem.title) || allowedRoutes.includes(menuItem.route)
+    }
+
+    if (isDispatchManagerOnly) {
+      return (
+        menuItem.title === "Dispatch Orders" ||
+        menuItem.route === "/u/dispatch-orders"
+      )
     }
 
     // OFFICEADMIN / OFFICE_ADMIN: sidebar order follows DashboardMenus (alphabetical)
@@ -670,7 +696,7 @@ export default function PrivateLayout(props) {
         <DailyNoteFab bottomOffset={hideSidebar ? 96 : 24} />
       )}
 
-      {/* WhatsApp sowing + lagwad approvals — block Office Admin until handled */}
+      {/* WhatsApp sowing + lagwad approvals — Office Admin and Super Admin; can minimize */}
       {!showPasswordModal && <WhatsAppPendingApprovalsGate />}
     </Box>
   )

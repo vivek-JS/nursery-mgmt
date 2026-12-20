@@ -218,7 +218,7 @@ export default function DispatchBoard() {
       stagedIds.forEach((id) => {
         if (next[id] != null) return;
         const order = readyById.get(id);
-        next[id] = parseFreightAmount(orderFreightDraftValue(order || { _id: id }, null)) > 0;
+        next[id] = Number(orderFreightDraftValue(order || { _id: id }, null)) > 0;
         changed = true;
       });
       Object.keys(next).forEach((id) => {
@@ -313,16 +313,15 @@ export default function DispatchBoard() {
       Toast.error(ids.length ? "Those orders are no longer ready" : "Assign orders to this vehicle first");
       return;
     }
-    const missingFreight = orders.find(
-      (order) =>
-        freightCollectByOrderId[orderMongoId(order)] &&
-        parseFreightAmount(freightByOrderId[orderMongoId(order)]) <= 0
-    );
+    const vehicleId = fleetAssignment.vehicleId;
+    const missingFreight = orders.find((order) => {
+      const id = orderMongoId(order);
+      return freightCollectByOrderId[id] && parseFreightAmount(freightByOrderId[id]) <= 0;
+    });
     if (missingFreight) {
       Toast.error("शेतकऱ्याकडून घेणे ticked — enter freight amount");
       return;
     }
-    const vehicleId = fleetAssignment.vehicleId;
     const payload = buildBoardDispatchPayload({
       orders,
       freightByOrderId,

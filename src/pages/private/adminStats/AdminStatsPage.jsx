@@ -29,9 +29,11 @@ import StorefrontIcon from "@mui/icons-material/Storefront"
 import WarningAmberIcon from "@mui/icons-material/WarningAmber"
 import MenuBookIcon from "@mui/icons-material/MenuBook"
 import Inventory2Icon from "@mui/icons-material/Inventory2"
+import LocalShippingOutlinedIcon from "@mui/icons-material/LocalShippingOutlined"
 import WhatsAppIcon from "@mui/icons-material/WhatsApp"
 import { API, NetworkManager } from "network/core"
 import AvailableStockView from "../dashboard/AvailableStockView"
+import DispatchSchedule from "../Sowing/components/DispatchSchedule"
 import { saveStockPrefill } from "../dashboard/availableStockUtils"
 import moment from "moment"
 import MisOrderDrawer from "./MisOrderDrawer"
@@ -49,6 +51,7 @@ const TAB_SALES = 2
 const TAB_DEALER = 3
 const TAB_DAILY = 4
 const TAB_STOCK = 5
+const TAB_SCHEDULE = 6
 
 function dateParams(startDate, endDate, dueOnly, includeAllPastDue) {
   const params = {
@@ -439,6 +442,7 @@ function AdminStatsPage() {
       setStockRefreshKey((k) => k + 1)
       return
     }
+    if (tab === TAB_SCHEDULE) return
     if (tab === TAB_SALES) {
       salesFetchedKeyRef.current = null
       fetchSalesMisStamped(true)
@@ -476,7 +480,7 @@ function AdminStatsPage() {
   }, [isAdmin, waMisLoading, endDate])
 
   const tabLoading =
-    tab === TAB_STOCK
+    tab === TAB_STOCK || tab === TAB_SCHEDULE
       ? false
       : tab === TAB_SALES
         ? salesLoading
@@ -487,7 +491,7 @@ function AdminStatsPage() {
             : misLoading
 
   const tabError =
-    tab === TAB_STOCK
+    tab === TAB_STOCK || tab === TAB_SCHEDULE
       ? ""
       : tab === TAB_SALES
         ? salesError
@@ -758,7 +762,7 @@ function AdminStatsPage() {
       <Box
         sx={{
           p: { xs: 1.5, sm: 2.5 },
-          maxWidth: 1600,
+          maxWidth: tab === TAB_SCHEDULE ? "100%" : 1600,
           mx: "auto",
           minHeight: "100%",
           background: "linear-gradient(160deg, #e8f5e9 0%, #f5f7fa 35%, #fff 100%)",
@@ -781,7 +785,9 @@ function AdminStatsPage() {
               <Typography variant="body2" sx={{ opacity: 0.92, maxWidth: 560, mt: 0.5 }}>
                 {tab === TAB_STOCK
                   ? "Slot-wise plants available to book · all plants in one view · GET /slots/availability-overview"
-                  : tab === TAB_DUE
+                  : tab === TAB_SCHEDULE
+                    ? "Banana, papaya, and watermelon delivery against ready stock · click delivery for orders, stock for sowing or lagwad"
+                    : tab === TAB_DUE
                     ? "Open pipeline orders only · delivery cells show orders + plants · GET /order/admin-mis-due"
                     : tab === TAB_SALES
                       ? "Sales-wise booking & delivery — loaded from dedicated API when you open this tab."
@@ -843,7 +849,7 @@ function AdminStatsPage() {
               <Tooltip title="Click any number → order drawer. Hover header/cell → Hinglish tip.">
                 <InfoOutlinedIcon fontSize="small" sx={{ opacity: 0.85 }} />
               </Tooltip>
-              {tab !== TAB_STOCK && (
+              {tab !== TAB_STOCK && tab !== TAB_SCHEDULE && (
                 <Tooltip title={tab === TAB_SALES ? "Export sales CSV" : tab === TAB_DEALER ? "Export dealer CSV" : "Export plant & daily CSV"}>
                   <span>
                     <IconButton
@@ -905,7 +911,7 @@ function AdminStatsPage() {
             </Box>
           </Box>
 
-          {tab !== TAB_STOCK && summaryChips.length > 0 && (
+          {tab !== TAB_STOCK && tab !== TAB_SCHEDULE && summaryChips.length > 0 && (
             <Box display="flex" flexWrap="wrap" gap={1} mt={2}>
               {summaryChips.map((c) => (
                 <Box
@@ -983,7 +989,7 @@ function AdminStatsPage() {
           </Alert>
         )}
 
-        {tab !== TAB_STOCK && (
+        {tab !== TAB_STOCK && tab !== TAB_SCHEDULE && (
         <Box
           data-tour="mis-filters"
           sx={{
@@ -1100,6 +1106,7 @@ function AdminStatsPage() {
           <Tab icon={<StorefrontIcon sx={{ fontSize: 18 }} />} iconPosition="start" label="Dealer" />
           <Tab icon={<CalendarMonthIcon sx={{ fontSize: 18 }} />} iconPosition="start" label="Daily calendar" />
           <Tab icon={<Inventory2Icon sx={{ fontSize: 18 }} />} iconPosition="start" label="Available stock" />
+          <Tab icon={<LocalShippingOutlinedIcon sx={{ fontSize: 18 }} />} iconPosition="start" label="Dispatch schedule" />
         </Tabs>
 
         {tab === TAB_PLANT && (
@@ -1210,6 +1217,8 @@ function AdminStatsPage() {
             showBookAction
           />
         )}
+
+        {tab === TAB_SCHEDULE && <DispatchSchedule />}
 
         <MisOrderDrawer
           open={drawerOpen}

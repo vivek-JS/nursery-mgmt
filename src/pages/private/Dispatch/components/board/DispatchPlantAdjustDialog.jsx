@@ -20,6 +20,7 @@ import { Toast } from "helpers/toasts/toastHelper";
 import EditOrderCavityField from "../EditOrderCavityField";
 import { getCavityIdString } from "utils/cavityDisplay";
 import { buildOrderCavityPatch } from "utils/dispatchOrderCavityUtils";
+import { parseFreightAmount } from "./orderBoardUtils";
 
 function idOf(value) {
   if (value == null) return "";
@@ -52,25 +53,20 @@ function plantLabel(order) {
 }
 
 function freightOf(order) {
-  const structured = Number(order?.freight?.farmerShareAmount);
-  const legacy = Number(order?.freightCharges);
-  if (Number.isFinite(structured) && structured > 0) return structured;
-  if (Number.isFinite(legacy) && legacy > 0) return legacy;
-  return 0;
-}
-
-function parseFreightAmount(value) {
-  if (value == null || String(value).trim() === "") return 0;
-  const amount = Number(value);
-  if (!Number.isFinite(amount) || amount < 0) return 0;
-  return Math.round(amount * 100) / 100;
+  const legacy = Math.max(0, Number(order?.freightCharges ?? order?.details?.freightCharges ?? 0) || 0);
+  const structured = order?.freight ?? order?.details?.freight;
+  if (structured && typeof structured === "object" && structured.farmerShareAmount != null && structured.farmerShareAmount !== "") {
+    const share = Math.max(0, Number(structured.farmerShareAmount) || 0);
+    return share > 0 || legacy === 0 ? share : legacy;
+  }
+  return legacy;
 }
 
 function paymentOf(order) {
   const rate = Number(order?.rate) || 0;
   const plants = orderTotalOf(order);
-  const freightCharges = freightOf(order);
-  const total = Math.max(0, rate * plants + freightCharges);
+  const freight = freightOf(order);
+  const total = Math.max(0, rate * plants + freight);
   const payments = Array.isArray(order?.payment) ? order.payment : [];
   const collected = payments.reduce((sum, row) => sum + (Number(row?.paidAmount) || 0), 0);
   const remaining = Math.max(0, total - collected);
@@ -85,7 +81,6 @@ function paymentOf(order) {
     rate,
     collected,
     remaining,
-    freightCharges,
     remark: payRemark || orderRemark || "",
   };
 }
@@ -120,7 +115,7 @@ function buildRows(doc) {
         rate: pay.rate,
         collected: pay.collected,
         remaining: pay.remaining,
-        freightCharges: pay.freightCharges,
+        freightCharges: freightOf(order),
         remark: pay.remark,
         orderRef: order,
         driverName: row.driverName || doc.driverName || "",
@@ -209,7 +204,18 @@ export default function DispatchPlantAdjustDialog({
         }
       } catch (error) {
         console.error(error);
-        if (!cancelled) setRows(buildRows(dispatch || {}));
+        if (!cancelled) {
+          const next = buildRows(dispatch || {});
+          setRows(next);
+          const freight = {};
+          const collect = {};
+          next.forEach((row) => {
+            freight[row.orderId] = row.freightCharges > 0 ? String(row.freightCharges) : "";
+            collect[row.orderId] = row.freightCharges > 0;
+          });
+          setFreightDrafts(freight);
+          setFreightCollectDrafts(collect);
+        }
       } finally {
         if (!cancelled) setLoading(false);
       }
@@ -314,7 +320,6 @@ export default function DispatchPlantAdjustDialog({
     }));
     setSaving(true);
     try {
-      // Crate/cavity first so UPDATE_DISPATCH rebuilds crates from the new tray.
       const waOrderIds = new Set();
       for (const row of freightChanges) {
         const amount = freightCollectDrafts[row.orderId]
@@ -330,6 +335,8 @@ export default function DispatchPlantAdjustDialog({
           return;
         }
       }
+
+      // Crate/cavity first so UPDATE_DISPATCH rebuilds crates from the new tray.
       for (const row of cavityChanges) {
         const nextCavity = String(cavityDrafts[row.orderId] ?? "");
         const patch = buildOrderCavityPatch(
@@ -348,8 +355,8 @@ export default function DispatchPlantAdjustDialog({
         waOrderIds.add(row.orderId);
       }
 
-      // Rebuild vehicle crates when qty or crate changes. Freight-only saves stay on the order.
       if (typed.length || cavityChanges.length) {
+        // Rebuild vehicle crates when qty or crate changes.
         const res = await NetworkManager(API.DISPATCHED.UPDATE_DISPATCH).request(
           {
             orderIds: orderDispatchDetails.map((row) => row.orderId),
@@ -368,9 +375,9 @@ export default function DispatchPlantAdjustDialog({
       Toast.success(
         cavityChanges.length
           ? "Dispatch updated · crate saved · WhatsApp resent"
-          : freightChanges.length && !typed.length
-            ? "Freight saved"
-            : "Dispatch plants updated"
+          : typed.length
+            ? "Dispatch plants updated"
+            : "Freight saved"
       );
       if (typeof window !== "undefined") window.dispatchEvent(new CustomEvent("dispatchCreated"));
       onSaved?.();

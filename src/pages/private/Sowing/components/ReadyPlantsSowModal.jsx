@@ -30,9 +30,27 @@ function subtypeIdOf(s) {
   return String(s?._id || s?.id || "")
 }
 
+function varietyKey(name) {
+  return String(name || "")
+    .trim()
+    .toLowerCase()
+    .replace(/[\s_-]+/g, "")
+}
+
+/** GH15 is not a separate variety. Greenhouse is a nursery on Pandurang. */
+function isGreenhouseAlias(name) {
+  return varietyKey(name) === "gh15"
+}
+
+function bookableSubtypes(plant) {
+  return (plant?.subtypes || []).filter((row) => !isGreenhouseAlias(row?.name))
+}
+
 function firstSubtype(plant) {
-  const subs = plant?.subtypes || []
-  return subs[0] ? subtypeIdOf(subs[0]) : ""
+  const subs = bookableSubtypes(plant)
+  const pandurang = subs.find((row) => varietyKey(row?.name) === "pandurang")
+  const chosen = pandurang || subs[0]
+  return chosen ? subtypeIdOf(chosen) : ""
 }
 
 function isPapaya(plant) {
@@ -87,12 +105,14 @@ export default function ReadyPlantsSowModal({ open, onClose, onSuccess }) {
   const [truckQty, setTruckQty] = useState("")
   const [shedName, setShedName] = useState("")
   const [sheds, setSheds] = useState([])
+  const [nurseries, setNurseries] = useState([])
   const lineKey = useRef(1)
 
-  const makeLine = (plantId = "", subtypeId = "") => ({
+  const makeLine = (plantId = "", subtypeId = "", nurseryCode = "") => ({
     key: lineKey.current++,
     plantId,
     subtypeId,
+    nurseryCode,
     qty: "",
   })
 
@@ -126,6 +146,16 @@ export default function ReadyPlantsSowModal({ open, onClose, onSuccess }) {
           .filter((p) => p?.sowingAllowed)
           .sort((a, b) => String(a.name || "").localeCompare(String(b.name || "")))
         setPlants(sowingPlants)
+        try {
+          const nurseryRes = await NetworkManager(API.NURSERY_SITE.LIST).request(
+            {},
+            { activeOnly: "true" }
+          )
+          const nurseryRows = nurseryRes?.data?.data
+          if (!cancelled) setNurseries(Array.isArray(nurseryRows) ? nurseryRows : [])
+        } catch {
+          if (!cancelled) setNurseries([])
+        }
         try {
           const shadeRes = await NetworkManager(API.SHADE.GET_SHADES).request(
             {},
@@ -183,6 +213,10 @@ export default function ReadyPlantsSowModal({ open, onClose, onSuccess }) {
       setError("Add a crop, variety, and quantity")
       return
     }
+    if (ready.some((line) => !String(line.nurseryCode || "").trim())) {
+      setError("Select nursery")
+      return
+    }
 
     const firstTruck = alreadyReceived
       ? 0
@@ -212,6 +246,7 @@ export default function ReadyPlantsSowModal({ open, onClose, onSuccess }) {
         const res = await instance.request({
           plantId: line.plantId,
           subtypeId: line.subtypeId,
+          nurseryCode: String(line.nurseryCode || "").trim().toUpperCase(),
           plantsSowed: line.qty,
           shedName: alreadyReceived || truckNow ? shedName : "Pending receive",
           ...(alreadyReceived || truckNow || batch
@@ -280,7 +315,7 @@ export default function ReadyPlantsSowModal({ open, onClose, onSuccess }) {
             {error ? <Alert severity="error">{error}</Alert> : null}
             {lines.map((line, index) => {
               const plant = plants.find((p) => plantIdOf(p) === line.plantId) || null
-              const subtypes = plant?.subtypes || []
+              const subtypes = bookableSubtypes(plant)
               return (
                 <Box
                   key={line.key}
@@ -337,6 +372,27 @@ export default function ReadyPlantsSowModal({ open, onClose, onSuccess }) {
                           {s.name}
                         </MenuItem>
                       ))}
+                    </TextField>
+                    <TextField
+                      select
+                      label="Nursery"
+                      value={line.nurseryCode}
+                      onChange={(e) => patchLine(line.key, { nurseryCode: e.target.value })}
+                      fullWidth
+                      size="small"
+                      disabled={!nurseries.length}
+                    >
+                      {nurseries.map((site) => {
+                        const code = String(site.code || "").trim().toUpperCase()
+                        const name = String(site.name || "").trim().toUpperCase()
+                        const token = name && name.length <= 4 ? name : code && code.length <= 4 ? code : code || name
+                        const detail = token === name ? code : name
+                        return (
+                          <MenuItem key={site._id || token} value={token}>
+                            {detail && detail !== token ? `${token} — ${detail}` : token}
+                          </MenuItem>
+                        )
+                      })}
                     </TextField>
                     <TextField
                       label="Plants (planned)"

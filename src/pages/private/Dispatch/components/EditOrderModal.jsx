@@ -27,7 +27,7 @@ import DeliveryDateModal from "./DeliveryDateModal";
 import { useUserData } from "utils/roleUtils";
 import CollectionExcessPopup from "../../order/CollectionExcessPopup";
 import OwnSowingDateChoice from "../../order/OwnSowingDateChoice";
-import { buildDispatchOrderEditPayload, orderEditQty, orderSlotId, plantIds, resolveSowingChange } from "./dispatchEditSowing";
+import { buildDispatchOrderEditPayload, orderEditQty, orderSlotId, plantIds, resolveSowingChange, sowingFlagsFromSaveArg } from "./dispatchEditSowing";
 import EditOrderCavityField from "./EditOrderCavityField";
 import { getCavityIdString } from "utils/cavityDisplay";
 
@@ -229,7 +229,7 @@ const EditOrderModal = ({ open, onClose, order, onSuccess, openDatePicker = fals
       return;
     }
 
-    const flags = { ...(sowFlags.current || {}), ...(extra || {}) };
+    const flags = { ...(sowFlags.current || {}), ...sowingFlagsFromSaveArg(extra) };
     sowFlags.current = flags;
     setLoading(true);
     try {
@@ -549,7 +549,7 @@ const EditOrderModal = ({ open, onClose, order, onSuccess, openDatePicker = fals
             Cancel
           </Button>
           <Button
-            onClick={handleSave}
+            onClick={() => handleSave()}
             variant="contained"
             disabled={loading}
             startIcon={loading ? <CircularProgress size={16} /> : null}

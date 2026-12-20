@@ -3996,11 +3996,15 @@ const AddOrderForm = ({
       setRate(parseFloat(draft.rate))
       setRateManuallySet(true)
     }
-    if (draft?.advance || draft?.advanceMode) {
+    if (draft?.advance || draft?.advanceMode || draft?.utrNumber || draft?.receiptPayeeName || draft?.receiptPhoto?.length) {
       setNewPayment((prev) => ({
         ...prev,
         ...(draft.advance ? { paidAmount: String(draft.advance) } : {}),
         ...(draft.advanceMode ? { modeOfPayment: draft.advanceMode } : {}),
+        ...(draft.utrNumber ? { transactionId: String(draft.utrNumber) } : {}),
+        ...(draft.receiptPayeeName ? { receiptPayeeName: draft.receiptPayeeName } : {}),
+        ...(draft.paymentDate ? { paymentDate: draft.paymentDate } : {}),
+        ...(draft.receiptPhoto?.length ? { receiptPhoto: draft.receiptPhoto } : {}),
       }))
       setPaymentAccordionExpanded(true)
     }
@@ -4077,6 +4081,10 @@ const AddOrderForm = ({
           rate: parsed.rate,
           advance: parsed.advance,
           advanceMode: parsed.advanceMode,
+          utrNumber: parsed.utrNumber || parsed.transactionId,
+          receiptPayeeName: parsed.receiptPayeeName,
+          paymentDate: parsed.paymentDate,
+          receiptPhoto: Array.isArray(parsed.receiptPhoto) ? parsed.receiptPhoto : [],
           cavityCount: parsed.cavityCount,
           deliveryDate,
           salesId: salesId ? String(salesId) : "",
