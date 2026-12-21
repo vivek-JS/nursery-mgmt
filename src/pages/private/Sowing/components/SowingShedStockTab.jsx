@@ -517,6 +517,7 @@ const entryColumns = [
     ),
   },
   { key: "cavity", label: "Cavity", sortValue: (r) => r.cavity || "", render: (r) => r.cavity || "—" },
+  { key: "label", label: "Label", sortValue: (r) => r.label || "", render: (r) => r.label || "—" },
   { key: "lagwadDate", label: "Lagwad date", sortValue: (r) => istDay(r.lagwadDate), render: (r) => formatDate(r.lagwadDate) },
   { key: "readyDay", label: "Ready on", sortValue: (r) => r.readyDay, render: (r) => formatDate(r.readyDate) },
   {
@@ -643,7 +644,25 @@ function BatchTable({ batches, showShed = false, showReturned = false, maxHeight
     const list = []
     if (showShed) list.push({ key: "shed", label: "Shed", minWidth: 110, sortValue: (r) => r.shed, render: (r) => <b>{r.shed}</b> })
     list.push(
-      { key: "batchNumber", label: "Batch", minWidth: 120, sortValue: (r) => r.batchNumber || "", render: (r) => <b>{r.batchNumber || "Batch"}</b> },
+      {
+        key: "batchNumber",
+        label: "Batch",
+        minWidth: 120,
+        sortValue: (r) => r.batchNumber || "",
+        render: (r) => {
+          const labels = [...new Set((r.lines || []).filter((line) => n(line.remaining) > 0 && line.label).map((line) => line.label))]
+          return (
+            <Stack direction="row" spacing={0.75} alignItems="baseline" sx={{ whiteSpace: "nowrap" }}>
+              <b>{r.batchNumber || "Batch"}</b>
+              {labels.length ? (
+                <Typography component="span" sx={{ fontSize: 12, color: C.muted, fontWeight: 700 }}>
+                  {labels.join(" · ")}
+                </Typography>
+              ) : null}
+            </Stack>
+          )
+        },
+      },
       {
         key: "plant",
         label: "Plant · subtype",
