@@ -31,6 +31,12 @@ function fmt(n) {
   return Math.floor(Number(n) || 0).toLocaleString("en-IN")
 }
 
+function fmtTray(n) {
+  const value = Number(n) || 0
+  if (Number.isInteger(value)) return value.toLocaleString("en-IN")
+  return value.toLocaleString("en-IN", { maximumFractionDigits: 2 })
+}
+
 function fmtDay(value) {
   if (!value) return "—"
   const date = new Date(value)
@@ -85,6 +91,7 @@ function groupEntries(rows) {
   for (const group of groups) {
     group.rows.sort((a, b) => String(a.size).localeCompare(String(b.size)))
     group.bottles = group.rows.reduce((sum, row) => sum + (row.bottlesUsed || 0), 0)
+    group.trays = group.rows.reduce((sum, row) => sum + (Number(row.trays) || (row.bottlesUsed || 0) / 30), 0)
     group.plants = group.rows.reduce((sum, row) => sum + (row.expectedPlants || 0), 0)
     group.still = group.rows.reduce((sum, row) => sum + (row.plantsNotSent || 0), 0)
     group.sent = group.rows.reduce((sum, row) => sum + (row.plantsSent || 0), 0)
@@ -160,10 +167,10 @@ function SizeRow({ row }) {
           Lab
         </Typography>
         <Typography fontWeight={800} fontSize={15}>
-          {fmt(row.bottlesUsed)}
+          {fmtTray(row.trays || (row.bottlesUsed || 0) / 30)}/{fmt(row.bottlesUsed)}
         </Typography>
         <Typography variant="caption" color="text.secondary">
-          bottles sown
+          tray / bottles sown
         </Typography>
       </Box>
       <Box>
@@ -381,6 +388,7 @@ export default function PrimaryLagwadPage() {
                       {(group.laboursLadies || group.laboursGents)
                         ? ` · ${fmt(group.laboursLadies)} ladies · ${fmt(group.laboursGents)} gents`
                         : ""}
+                      {group.bottles ? ` · bottle tray ${fmtTray(group.trays)}/${fmt(group.bottles)}` : ""}
                       {group.supervisorName ? ` · ${group.supervisorName}` : ""}
                     </Typography>
                   </Box>

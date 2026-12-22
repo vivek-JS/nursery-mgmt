@@ -293,6 +293,9 @@ export default function WhatsAppPendingPrimaryDialog({ canApprove }) {
             {slip.laboursLadies || slip.laboursGents
               ? ` · ${slip.laboursLadies} ladies · ${slip.laboursGents} gents`
               : ""}
+            {slip.kind !== "dispatch" && (slip.trays || slip.totalBottles)
+              ? ` · bottle tray ${slip.trays || (Number(slip.totalBottles) || 0) / 30}/${slip.totalBottles || 0}`
+              : ""}
             {slip.supervisorName ? ` · ${slip.supervisorName}` : ""}
           </Typography>
           <Autocomplete
