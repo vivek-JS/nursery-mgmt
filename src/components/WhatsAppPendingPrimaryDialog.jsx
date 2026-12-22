@@ -296,6 +296,9 @@ export default function WhatsAppPendingPrimaryDialog({ canApprove }) {
             {slip.kind !== "dispatch" && (slip.trays || slip.totalBottles)
               ? ` · bottle tray ${slip.trays || (Number(slip.totalBottles) || 0) / 30}/${slip.totalBottles || 0}`
               : ""}
+            {slip.kind === "lagwad" && (slip.plantsPerPerson || slip.totalPlants)
+              ? ` · per person ${slip.plantsPerPerson || Math.round((Number(slip.totalPlants) || 0) / Math.max(1, (Number(slip.laboursLadies) || 0) + (Number(slip.laboursGents) || 0)))}`
+              : ""}
             {slip.supervisorName ? ` · ${slip.supervisorName}` : ""}
           </Typography>
           <Autocomplete
