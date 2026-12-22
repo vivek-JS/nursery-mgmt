@@ -82,11 +82,56 @@ function shadeMatches(shade, slipShed) {
   return primaryNumber(shade?.name) === want || String(shade?.number || "").toUpperCase() === `P${want}`
 }
 
+function whole(value) {
+  const n = Math.floor(Number(String(value ?? "").replace(/,/g, "")))
+  return Number.isFinite(n) && n >= 0 ? n : 0
+}
+
+function ymd(value) {
+  const text = String(value || "").slice(0, 10)
+  return /^\d{4}-\d{2}-\d{2}$/.test(text) ? text : ""
+}
+
+function addDays(day, days) {
+  const start = ymd(day)
+  if (!start) return ""
+  const [year, month, date] = start.split("-").map(Number)
+  const next = new Date(Date.UTC(year, month - 1, date + Math.max(0, Math.floor(Number(days) || 0))))
+  return next.toISOString().slice(0, 10)
+}
+
+function readyDaysForSize(batch, size) {
+  const base = Math.max(1, Math.floor(Number(batch?.primaryPlantReadyDays) || 0) || 1)
+  const key = String(size || "").toUpperCase()
+  const specific =
+    key === "R2"
+      ? Math.floor(Number(batch?.primaryR2PlantReadyDays) || 0)
+      : key === "R3"
+        ? Math.floor(Number(batch?.primaryR3PlantReadyDays) || 0)
+        : base
+  return specific > 0 ? specific : base
+}
+
+function readyDateLabel(batch, sowDate, lines) {
+  if (!batch || !ymd(sowDate)) return ""
+  const sizes = (lines || []).map((line) => line.size).filter(Boolean)
+  const rows = (sizes.length ? sizes : ["R1"]).map((size) => ({
+    size,
+    date: addDays(sowDate, readyDaysForSize(batch, size)),
+  }))
+  const unique = [...new Set(rows.map((row) => row.date).filter(Boolean))]
+  if (unique.length <= 1) return unique[0] || ""
+  return rows.map((row) => `${row.size} ${row.date}`).join(" · ")
+}
+
 function blankForm(slip) {
   return {
     batchId: slip.batchId || "",
     batchNumber: slip.batchNumber || "",
     shed: slip.shed || "",
+    ladies: String(slip.laboursLadies ?? 0),
+    gents: String(slip.laboursGents ?? 0),
+    sowDate: ymd(slip.sowDate),
     lines: (slip.lines || []).map((line) => ({
       size: line.size,
       plants: String(line.plants ?? ""),
@@ -218,6 +263,9 @@ export default function WhatsAppPendingPrimaryDialog({ canApprove }) {
           batchId: form.batchId || undefined,
           batchNumber: form.batchNumber,
           shed: form.shed,
+          laboursLadies: form.ladies,
+          laboursGents: form.gents,
+          sowDate: form.sowDate,
           lines: form.lines.map((line) => ({
             size: line.size,
             plants: line.plants,
@@ -264,6 +312,13 @@ export default function WhatsAppPendingPrimaryDialog({ canApprove }) {
   if (!canApprove || !slip || !form) return null
 
   const plantsLabel = slip.kind === "receive" ? "Bottles" : "Quantity"
+  const selectedBatch = batches.find((row) => String(row._id) === String(form.batchId)) || null
+  const totalPlants = form.lines.reduce((sum, line) => sum + whole(line.plants), 0)
+  const totalBottles = form.lines.reduce((sum, line) => sum + whole(line.bottles), 0)
+  const trays = totalBottles > 0 ? totalBottles / 30 : whole(slip.trays)
+  const people = whole(form.ladies) + whole(form.gents)
+  const perPerson = people > 0 && totalPlants > 0 ? Math.round(totalPlants / people) : 0
+  const readyDate = slip.kind === "lagwad" ? readyDateLabel(selectedBatch, form.sowDate, form.lines) : ""
 
   return (
     <Dialog
@@ -290,17 +345,84 @@ export default function WhatsAppPendingPrimaryDialog({ canApprove }) {
           {error ? <Alert severity="error">{error}</Alert> : null}
           <Typography variant="body2" color="text.secondary">
             Filled from the message
-            {slip.laboursLadies || slip.laboursGents
-              ? ` · ${slip.laboursLadies} ladies · ${slip.laboursGents} gents`
-              : ""}
-            {slip.kind !== "dispatch" && (slip.trays || slip.totalBottles)
-              ? ` · bottle tray ${slip.trays || (Number(slip.totalBottles) || 0) / 30}/${slip.totalBottles || 0}`
-              : ""}
-            {slip.kind === "lagwad" && (slip.plantsPerPerson || slip.totalPlants)
-              ? ` · per person ${slip.plantsPerPerson || Math.round((Number(slip.totalPlants) || 0) / Math.max(1, (Number(slip.laboursLadies) || 0) + (Number(slip.laboursGents) || 0)))}`
-              : ""}
             {slip.supervisorName ? ` · ${slip.supervisorName}` : ""}
           </Typography>
+          {slip.kind === "lagwad" ? (
+            <Stack direction="row" spacing={1}>
+              <TextField
+                label="Ladies"
+                size="small"
+                value={form.ladies}
+                onChange={(event) =>
+                  setForm((current) => (current ? { ...current, ladies: event.target.value } : current))
+                }
+                inputProps={{ inputMode: "numeric" }}
+                fullWidth
+              />
+              <TextField
+                label="Gents"
+                size="small"
+                value={form.gents}
+                onChange={(event) =>
+                  setForm((current) => (current ? { ...current, gents: event.target.value } : current))
+                }
+                inputProps={{ inputMode: "numeric" }}
+                fullWidth
+              />
+            </Stack>
+          ) : null}
+          {slip.kind !== "dispatch" ? (
+            <Stack direction="row" spacing={1}>
+              <TextField
+                label="Bottle tray"
+                size="small"
+                value={`${trays}/${totalBottles || slip.totalBottles || 0}`}
+                InputProps={{ readOnly: true }}
+                fullWidth
+              />
+              {slip.kind === "lagwad" ? (
+                <TextField
+                  label="Per person"
+                  size="small"
+                  value={perPerson || ""}
+                  helperText="Total plants / (ladies + gents)"
+                  InputProps={{ readOnly: true }}
+                  fullWidth
+                />
+              ) : null}
+            </Stack>
+          ) : null}
+          {slip.kind === "lagwad" || slip.kind === "receive" ? (
+            <Stack direction="row" spacing={1}>
+              <TextField
+                label={slip.kind === "receive" ? "Inward date" : "Lagwad date"}
+                size="small"
+                type="date"
+                value={form.sowDate}
+                onChange={(event) =>
+                  setForm((current) => (current ? { ...current, sowDate: event.target.value } : current))
+                }
+                InputLabelProps={{ shrink: true }}
+                fullWidth
+              />
+              {slip.kind === "lagwad" ? (
+                <TextField
+                  label="Ready date"
+                  size="small"
+                  value={readyDate}
+                  helperText={
+                    selectedBatch
+                      ? readyDate.includes("R")
+                        ? "Each size uses its batch ready days"
+                        : `Lagwad date + ${readyDaysForSize(selectedBatch, "R1")} days`
+                      : "Select batch to calculate"
+                  }
+                  InputProps={{ readOnly: true }}
+                  fullWidth
+                />
+              ) : null}
+            </Stack>
+          ) : null}
           <Autocomplete
             options={batches}
             value={batches.find((row) => String(row._id) === String(form.batchId)) || null}
