@@ -50,6 +50,9 @@ export const NEAR_WINDOW_DAYS = NEAR_FUTURE_DAYS
 export const WIDE_FUTURE_DAYS = 15
 export const WIDE_WINDOW_DAYS = WIDE_FUTURE_DAYS
 export const PAPAYA_WINDOW_DAYS = 40
+/** Cover form: ready from 3 days before delivery through 15 days after. */
+export const COVER_PAST_DAYS = 3
+export const COVER_FUTURE_DAYS = 15
 
 /**
  * Days from delivery through the last day of the next month.

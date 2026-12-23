@@ -10,21 +10,21 @@ import {
   DialogActions,
   DialogContent,
   DialogTitle,
+  FormControlLabel,
   Paper,
   Stack,
+  Switch,
   TextField,
   Typography,
 } from "@mui/material"
 import { NetworkManager, API } from "network/core"
 import {
+  COVER_FUTURE_DAYS,
   COVER_LABEL,
-  NEAR_FUTURE_DAYS,
-  NEAR_PAST_DAYS,
+  COVER_PAST_DAYS,
   PAPAYA_WINDOW_DAYS,
   SOW_LABEL,
-  WIDE_FUTURE_DAYS,
   fmtNum,
-  futureDaysThroughNextMonth,
   isPapayaPlantName,
   offsetChipLabel,
   windowRangeLabel,
@@ -47,7 +47,7 @@ async function fetchCollectionExcess(query) {
   return res.data.data || null
 }
 
-/** Excess from sowingentries. Near window first, then a wider future window when it cannot cover. */
+/** Excess from sowingentries. Default cover window is −3 / +15. Papaya stays ±40. */
 export async function fetchCollectionExcessWithFallback({
   plantId,
   subtypeId,
@@ -55,11 +55,12 @@ export async function fetchCollectionExcessWithFallback({
   need,
   plantName = "",
   releaseOrderId = null,
+  allSowings = false,
 }) {
   const needQty = Math.max(0, Math.floor(Number(need) || 0))
   const papaya = isPapayaPlantName(plantName)
-  const past = papaya ? PAPAYA_WINDOW_DAYS : NEAR_PAST_DAYS
-  const future = Math.max(papaya ? PAPAYA_WINDOW_DAYS : WIDE_FUTURE_DAYS, futureDaysThroughNextMonth(deliveryDate))
+  const past = papaya ? PAPAYA_WINDOW_DAYS : COVER_PAST_DAYS
+  const future = papaya ? PAPAYA_WINDOW_DAYS : COVER_FUTURE_DAYS
   const preview = await fetchCollectionExcess({
     plantId: String(plantId),
     subtypeId: String(subtypeId),
@@ -67,12 +68,14 @@ export async function fetchCollectionExcessWithFallback({
     need: needQty,
     pastWindowDays: past,
     windowDays: future,
+    ...(allSowings ? { allSowings: 1 } : {}),
     ...(releaseOrderId ? { releaseOrderId: String(releaseOrderId) } : {}),
   })
   return {
     preview,
     windowDays: future,
     pastWindowDays: past,
+    allSowings: Boolean(allSowings),
     widened: false,
     nearFree: Number(preview?.totalFree) || 0,
   }
@@ -122,6 +125,7 @@ export default function CollectionExcessPopup({
   const [widened, setWidened] = useState(false)
   const [nearFree, setNearFree] = useState(0)
   const [picks, setPicks] = useState({})
+  const [showAll, setShowAll] = useState(false)
   const plantId = query?.plantId || ""
   const subtypeId = query?.subtypeId || ""
   const deliveryDate = query?.deliveryDate || ""
@@ -133,6 +137,7 @@ export default function CollectionExcessPopup({
       setData(null)
       setPicks({})
       setError("")
+      setShowAll(false)
       return undefined
     }
     let alive = true
@@ -145,6 +150,7 @@ export default function CollectionExcessPopup({
       need,
       plantName,
       releaseOrderId,
+      allSowings: showAll,
     })
       .then((result) => {
         if (!alive) return
@@ -163,7 +169,7 @@ export default function CollectionExcessPopup({
     return () => {
       alive = false
     }
-  }, [open, plantId, subtypeId, deliveryDate, need, plantName, releaseOrderId])
+  }, [open, plantId, subtypeId, deliveryDate, need, plantName, releaseOrderId, showAll])
 
   const excludeSet = useMemo(
     () => new Set((excludeEntryIds || []).map(String).filter(Boolean)),
@@ -177,7 +183,9 @@ export default function CollectionExcessPopup({
   const needQty = Math.max(0, Math.floor(Number(need) || 0))
   const totalFree = entries.reduce((sum, row) => sum + Math.max(0, Math.floor(Number(row.freePlants) || 0)), 0)
   const isFull = needQty > 0 && totalFree >= needQty
-  const rangeLabel = windowRangeLabel(data?.pastWindowDays ?? NEAR_PAST_DAYS, data?.windowDays ?? NEAR_FUTURE_DAYS)
+  const rangeLabel = showAll
+    ? "all"
+    : windowRangeLabel(data?.pastWindowDays ?? COVER_PAST_DAYS, data?.windowDays ?? COVER_FUTURE_DAYS)
 
   useEffect(() => {
     if (!open || !data) return
@@ -239,19 +247,31 @@ export default function CollectionExcessPopup({
         }
       })
       .filter(Boolean)
-    onCover?.(list, picks, data?.windowDays, data?.pastWindowDays)
+    onCover?.(list, picks, data?.windowDays, data?.pastWindowDays, showAll)
   }
 
   return (
     <Dialog open={open} onClose={saving ? undefined : onClose} maxWidth="sm" fullWidth>
       <DialogTitle sx={{ fontWeight: 900, pb: 1 }}>
-        {title || (totalFree > 0 || loading ? `Excess sowing (${rangeLabel} days)` : "Excess sowing check")}
+        {title || (totalFree > 0 || loading ? (showAll ? "Excess sowing (all sowings)" : `Excess sowing (${rangeLabel} days)`) : "Excess sowing check")}
         <Typography component="div" fontWeight={800} fontSize="0.9rem" color="text.secondary">
-          {titleMr || (totalFree > 0 || loading ? `जास्तीची पेरणी (${rangeLabel} दिवस)` : "जास्तीची पेरणी तपासणी")}
+          {titleMr || (totalFree > 0 || loading ? (showAll ? "जास्तीची पेरणी (सर्व पेरणी)" : `जास्तीची पेरणी (${rangeLabel} दिवस)`) : "जास्तीची पेरणी तपासणी")}
         </Typography>
       </DialogTitle>
       <DialogContent dividers>
         <Stack spacing={1.5}>
+          <FormControlLabel
+            control={
+              <Switch
+                size="small"
+                checked={showAll}
+                onChange={(event) => setShowAll(event.target.checked)}
+                disabled={loading || saving}
+              />
+            }
+            label="Show all sowings · सर्व पेरणी"
+            sx={{ ml: 0, "& .MuiFormControlLabel-label": { fontWeight: 800, fontSize: "0.85rem" } }}
+          />
           <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
             <Chip size="small" label={`Need · गरज ${fmtNum(needQty)}`} sx={{ fontWeight: 800 }} />
             <Chip

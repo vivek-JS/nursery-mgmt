@@ -622,7 +622,7 @@ const EditOrderModal = ({ open, onClose, order, onSuccess, openDatePicker = fals
           releaseOrderId: coverAsk?.mode === "date" ? order?._id || order?.id || "" : "",
           plantName: plantIds(order || {}).plantName,
         }}
-        onCover={(picks, _picksMap, windowDays, pastDays) => {
+        onCover={(picks, _picksMap, windowDays, pastDays, allSowings) => {
           const mode = coverAsk?.mode;
           const need = coverAsk?.need || 0;
           const mortEntry = coverAsk?.mortalityCoverEntryId;
@@ -633,8 +633,9 @@ const EditOrderModal = ({ open, onClose, order, onSuccess, openDatePicker = fals
               entryId: p.entryId,
               plants: p.plants,
             })),
-            excessCoverWindowDays: windowDays || coverAsk?.result?.windowDays || 3,
-            excessCoverPastWindowDays: pastDays || coverAsk?.result?.pastWindowDays || 12,
+            excessCoverWindowDays: windowDays || coverAsk?.result?.windowDays || 15,
+            excessCoverPastWindowDays: pastDays || coverAsk?.result?.pastWindowDays || 3,
+            ...(allSowings ? { excessCoverAllSowings: true } : {}),
             dateChosen: true,
             qtyChosen: true,
             ...(mode === "qty" ? { excessCoverNeed: need } : {}),

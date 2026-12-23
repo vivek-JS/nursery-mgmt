@@ -69,8 +69,8 @@ import {
   COVER_LABEL,
   isPapayaPlantName,
   PAPAYA_WINDOW_DAYS,
-  NEAR_PAST_DAYS,
-  NEAR_FUTURE_DAYS,
+  COVER_PAST_DAYS,
+  COVER_FUTURE_DAYS,
   windowRangeLabel,
   fmtNum as fmtCoverNum,
   offsetChipLabel,
@@ -3100,6 +3100,7 @@ const AddOrderForm = ({
           }))
           if (coverChoice.windowDays) payload.sowingCoverWindowDays = coverChoice.windowDays
           if (coverChoice.pastWindowDays != null) payload.sowingCoverPastWindowDays = coverChoice.pastWindowDays
+          if (coverChoice.allSowings) payload.sowingCoverAllSowings = true
         } else if (coverChoice?.decision === "SOW") {
           payload.sowingCoverDecision = "SOW"
           if (coverChoice.offered > 0) payload.sowingCoverOffered = coverChoice.offered
@@ -3775,8 +3776,8 @@ const AddOrderForm = ({
     }
   }
 
-  const handleExcessCover = (picks, picksMap, windowDays, pastWindowDays) => {
-    finishCoverChoice({ decision: "COVER", picks, picksMap, windowDays, pastWindowDays })
+  const handleExcessCover = (picks, picksMap, windowDays, pastWindowDays, allSowings) => {
+    finishCoverChoice({ decision: "COVER", picks, picksMap, windowDays, pastWindowDays, allSowings: Boolean(allSowings) })
   }
 
   const handleExcessSow = (offered) => {
@@ -3793,8 +3794,8 @@ const AddOrderForm = ({
     const plantLabel = excessCoverPlantName
     const papaya = isPapayaPlantName(plantLabel)
     const checkingRange = windowRangeLabel(
-      papaya ? PAPAYA_WINDOW_DAYS : NEAR_PAST_DAYS,
-      papaya ? PAPAYA_WINDOW_DAYS : NEAR_FUTURE_DAYS
+      papaya ? PAPAYA_WINDOW_DAYS : COVER_PAST_DAYS,
+      papaya ? PAPAYA_WINDOW_DAYS : COVER_FUTURE_DAYS
     )
     if (excessLoading && !excessPreview) {
       return (
@@ -3812,8 +3813,8 @@ const AddOrderForm = ({
     }
     const totalFree = Number(excessPreview?.totalFree) || 0
     const excessRange = windowRangeLabel(
-      excessPreview?.pastWindowDays ?? (papaya ? PAPAYA_WINDOW_DAYS : NEAR_PAST_DAYS),
-      excessPreview?.windowDays ?? (papaya ? PAPAYA_WINDOW_DAYS : NEAR_FUTURE_DAYS)
+      excessPreview?.pastWindowDays ?? (papaya ? PAPAYA_WINDOW_DAYS : COVER_PAST_DAYS),
+      excessPreview?.windowDays ?? (papaya ? PAPAYA_WINDOW_DAYS : COVER_FUTURE_DAYS)
     )
     const isFull = totalFree >= excessCoverNeed
     const pct = excessCoverNeed > 0 ? Math.round((totalFree / excessCoverNeed) * 100) : 0

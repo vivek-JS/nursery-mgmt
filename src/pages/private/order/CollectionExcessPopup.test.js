@@ -54,3 +54,34 @@ test("the collection form selects a sowing and offers cover and full sowing", as
   fireEvent.click(coverBtn)
   expect(onCover.mock.calls[0][0][0]).toMatchObject({ entryId: "e1", plants: 400 })
 })
+
+test("show all sowings reloads the excess list", async () => {
+  const request = jest.fn(async (_payload, query) => ({
+    data: {
+      success: true,
+      data: {
+        totalFree: query?.allSowings ? 1500 : 1000,
+        windowDays: 15,
+        pastWindowDays: 3,
+        entries: query?.allSowings
+          ? [entry, { ...entry, entryId: "e2", requestNumber: "SR2", sowingName: "Old sow", freePlants: 500 }]
+          : [entry],
+      },
+    },
+  }))
+  NetworkManager.mockReturnValue({ request })
+  render(
+    <CollectionExcessPopup
+      open
+      need={400}
+      onClose={() => {}}
+      onCover={() => {}}
+      onSow={() => {}}
+      query={{ plantId: "p", subtypeId: "s", deliveryDate: "2027-01-07", plantName: "Watermelon" }}
+    />
+  )
+  expect(await screen.findByText("Ready pingat")).toBeTruthy()
+  fireEvent.click(screen.getByLabelText(/Show all sowings/))
+  expect(await screen.findByText("Old sow")).toBeTruthy()
+  expect(request.mock.calls.some((call) => call[1]?.allSowings)).toBe(true)
+})

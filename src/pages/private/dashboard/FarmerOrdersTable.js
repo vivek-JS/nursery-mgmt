@@ -8166,7 +8166,7 @@ const mapSlotForUi = (slotData) => {
   const acceptAfterCoverChoice = (row, extra = {}) =>
     pacthOrders({ id: row?.details?.orderid, orderStatus: "ACCEPTED", ...extra }, row)
 
-  const handleAcceptCover = async (picks, _rowPicks, windowDays) => {
+  const handleAcceptCover = async (picks, _rowPicks, windowDays, pastWindowDays, allSowings) => {
     const { row, mode, pendingPatch, qtyDelta, need } = acceptCover
     if (!row || !picks?.length) return
     if (mode === "beforeDeliveryChange" || mode === "beforeQtyIncrease") {
@@ -8179,8 +8179,9 @@ const mapSlotForUi = (slotData) => {
             entryId: p.entryId,
             plants: p.plants
           })),
-          excessCoverWindowDays: windowDays || acceptCover.windowDays || 3,
-          excessCoverPastWindowDays: acceptCover.pastWindowDays || 12,
+          excessCoverWindowDays: windowDays || acceptCover.windowDays || 15,
+          excessCoverPastWindowDays: pastWindowDays || acceptCover.pastWindowDays || 3,
+          ...(allSowings ? { excessCoverAllSowings: true } : {}),
           ...(mode === "beforeQtyIncrease"
             ? { excessCoverNeed: Math.max(0, Number(qtyDelta || need) || 0) }
             : {}),
@@ -8195,8 +8196,9 @@ const mapSlotForUi = (slotData) => {
       const res = await instance.request(
         {
           picks: picks.map((p) => ({ entryId: p.entryId, plants: p.plants })),
-          windowDays: windowDays || acceptCover.windowDays || 3,
-          pastWindowDays: acceptCover.pastWindowDays || 12,
+          windowDays: windowDays || acceptCover.windowDays || 15,
+          pastWindowDays: pastWindowDays || acceptCover.pastWindowDays || 3,
+          ...(allSowings ? { allSowings: true } : {}),
           ...(mode === "beforeQtyIncrease"
             ? { additionalNeed: Math.max(0, Number(qtyDelta || need) || 0) }
             : {})

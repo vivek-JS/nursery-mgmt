@@ -67,6 +67,10 @@ function fmtNum(n) {
   return (Number(n) || 0).toLocaleString("en-IN")
 }
 
+function bookingDateRaw(row) {
+  return row?.bookingDate ?? row?.orderBookingDate ?? row?.createdAt ?? null
+}
+
 const SOW_DAY_OPTIONS = [
   { id: "all", label: "All" },
   { id: -3, label: "−3d" },
@@ -81,6 +85,7 @@ const COVER_WINDOW_DAYS = 3
 
 const COLUMNS = [
   { id: "orderNumber", label: "Order", numeric: true },
+  { id: "bookingDate", label: "Book date", minWidth: 108 },
   { id: "farmerName", label: "Farmer" },
   { id: "plantName", label: "Variety" },
   { id: "subtypeName", label: "Subtype" },
@@ -105,7 +110,7 @@ function compareRows(a, b, key, dir) {
   if (key === "remainingPlants" || key === "orderNumber") {
     return ((Number(av) || 0) - (Number(bv) || 0)) * sign
   }
-  if (key === "deliveryDate") {
+  if (key === "deliveryDate" || key === "bookingDate") {
     return (new Date(av || 0).getTime() - new Date(bv || 0).getTime()) * sign
   }
   return String(av || "").localeCompare(String(bv || ""), "en", { sensitivity: "base" }) * sign
@@ -285,7 +290,7 @@ export default function UnsownSowBoard({ refreshToken = 0 }) {
     }))
   }
 
-  const handleCover = async (picks, _rowPicks, windowDays, pastWindowDays) => {
+  const handleCover = async (picks, _rowPicks, windowDays, pastWindowDays, allSowings) => {
     const row = cover.row
     if (!row || !picks?.length) return
     setCover((prev) => ({ ...prev, saving: true }))
@@ -294,8 +299,9 @@ export default function UnsownSowBoard({ refreshToken = 0 }) {
       const res = await instance.request(
         {
           picks: picks.map((pick) => ({ entryId: pick.entryId, plants: pick.plants })),
-          windowDays: windowDays || COVER_WINDOW_DAYS,
-          pastWindowDays: pastWindowDays || 12,
+          windowDays: windowDays || 15,
+          pastWindowDays: pastWindowDays || 3,
+          ...(allSowings ? { allSowings: true } : {}),
         },
         [row.orderId]
       )
@@ -444,18 +450,31 @@ export default function UnsownSowBoard({ refreshToken = 0 }) {
         </Alert>
       )}
 
-      <TableContainer sx={{ borderRadius: 2, border: "1px solid #e2e8f0", maxHeight: "calc(100vh - 280px)" }}>
-        <Table stickyHeader size="small">
+      <TableContainer
+        sx={{
+          borderRadius: 2,
+          border: "1px solid #e2e8f0",
+          maxHeight: "calc(100vh - 280px)",
+          overflowX: "auto",
+        }}
+      >
+        <Table stickyHeader size="small" sx={{ minWidth: 1180 }}>
           <TableHead>
             <TableRow>
               {COLUMNS.map((col) => {
                 const key = col.sortId || col.id
                 return (
                   <TableCell
-                    key={col.label}
+                    key={`${col.id}-${col.label}`}
                     align={col.align || "left"}
                     sortDirection={sortKey === key ? sortDir : false}
-                    sx={{ bgcolor: "#0f766e", color: "#fff", fontWeight: 800, whiteSpace: "nowrap" }}
+                    sx={{
+                      bgcolor: "#0f766e",
+                      color: "#fff",
+                      fontWeight: 800,
+                      whiteSpace: "nowrap",
+                      ...(col.minWidth ? { minWidth: col.minWidth } : null),
+                    }}
                   >
                     <TableSortLabel
                       active={sortKey === key}
@@ -476,14 +495,14 @@ export default function UnsownSowBoard({ refreshToken = 0 }) {
           <TableBody>
             {loading && (
               <TableRow>
-                <TableCell colSpan={10} align="center" sx={{ py: 6 }}>
+                <TableCell colSpan={11} align="center" sx={{ py: 6 }}>
                   <CircularProgress size={28} />
                 </TableCell>
               </TableRow>
             )}
             {!loading && visible.length === 0 && (
               <TableRow>
-                <TableCell colSpan={10} align="center" sx={{ py: 5, color: "text.secondary", fontWeight: 700 }}>
+                <TableCell colSpan={11} align="center" sx={{ py: 5, color: "text.secondary", fontWeight: 700 }}>
                   No not-sown, partial, or in-progress orders for this filter.
                 </TableCell>
               </TableRow>
@@ -495,6 +514,9 @@ export default function UnsownSowBoard({ refreshToken = 0 }) {
                 return (
                   <TableRow key={row.orderId} hover sx={{ bgcolor: late.row }}>
                     <TableCell sx={{ fontWeight: 800 }}>#{row.orderNumber}</TableCell>
+                    <TableCell sx={{ fontWeight: 700, whiteSpace: "nowrap", minWidth: 108 }}>
+                      {fmtDay(bookingDateRaw(row))}
+                    </TableCell>
                     <TableCell sx={{ fontWeight: 700, maxWidth: 180 }}>{row.farmerName || "—"}</TableCell>
                     <TableCell>
                       <Chip
