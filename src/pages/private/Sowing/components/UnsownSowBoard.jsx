@@ -85,12 +85,12 @@ const COVER_WINDOW_DAYS = 3
 
 const COLUMNS = [
   { id: "orderNumber", label: "Order", numeric: true },
-  { id: "bookingDate", label: "Book date", minWidth: 108 },
   { id: "farmerName", label: "Farmer" },
   { id: "plantName", label: "Variety" },
   { id: "subtypeName", label: "Subtype" },
   { id: "remainingPlants", label: "Plants", numeric: true, align: "right" },
   { id: "status", label: "Sow" },
+  { id: "bookingDate", label: "Book date", minWidth: 108 },
   { id: "deliveryDate", label: "Delivery" },
   { id: "daysUntilSow", label: "Sow date" },
   { id: "daysUntilSow", label: "Late", sortId: "late" },
@@ -514,9 +514,6 @@ export default function UnsownSowBoard({ refreshToken = 0 }) {
                 return (
                   <TableRow key={row.orderId} hover sx={{ bgcolor: late.row }}>
                     <TableCell sx={{ fontWeight: 800 }}>#{row.orderNumber}</TableCell>
-                    <TableCell sx={{ fontWeight: 700, whiteSpace: "nowrap", minWidth: 108 }}>
-                      {fmtDay(bookingDateRaw(row))}
-                    </TableCell>
                     <TableCell sx={{ fontWeight: 700, maxWidth: 180 }}>{row.farmerName || "—"}</TableCell>
                     <TableCell>
                       <Chip
@@ -555,6 +552,9 @@ export default function UnsownSowBoard({ refreshToken = 0 }) {
                           {row.requestNumber}
                         </Typography>
                       ) : null}
+                    </TableCell>
+                    <TableCell sx={{ fontWeight: 700, whiteSpace: "nowrap", minWidth: 108 }}>
+                      {fmtDay(bookingDateRaw(row))}
                     </TableCell>
                     <TableCell sx={{ fontWeight: 700, whiteSpace: "nowrap" }}>{fmtDay(row.deliveryDate)}</TableCell>
                     <TableCell sx={{ fontWeight: 800, whiteSpace: "nowrap", color: "#0f172a" }}>
