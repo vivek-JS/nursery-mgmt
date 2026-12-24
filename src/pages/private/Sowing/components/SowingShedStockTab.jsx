@@ -5,6 +5,9 @@ import {
   Button,
   Chip,
   CircularProgress,
+  Dialog,
+  DialogContent,
+  DialogTitle,
   Drawer,
   IconButton,
   InputAdornment,
@@ -37,6 +40,7 @@ import DestroyPlantsDialog from "pages/private/LagwadAnalysis/DestroyPlantsDialo
 import { fmt } from "../capacitySheetUtils"
 
 const ReloadStock = React.createContext(() => {})
+const OpenGone = React.createContext(null)
 
 /* ───────────────────────── look & feel ───────────────────────── */
 
@@ -94,6 +98,97 @@ function formatDate(value) {
   return new Date(`${day}T12:00:00+05:30`).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric", timeZone: "Asia/Kolkata" })
 }
 
+function formatDateTime(value) {
+  if (!value) return "—"
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return "—"
+  return date.toLocaleString("en-IN", {
+    day: "2-digit",
+    month: "short",
+    hour: "2-digit",
+    minute: "2-digit",
+    timeZone: "Asia/Kolkata",
+  })
+}
+
+function goneLoadsOf(batch, inwardId) {
+  const loads = batch.loads || []
+  const rows = loads.length
+    ? loads
+    : (batch.orders || []).map((order) => ({
+        ...order,
+        loadId: order.orderId,
+        loadedAt: order.loadedAt || order.lastAt || null,
+        inwardId: "",
+      }))
+  return rows
+    .filter((row) => !inwardId || row.inwardId === inwardId)
+    .map((row) => ({
+      ...row,
+      key: row.loadId || `${batch.batchId}-${row.orderId}-${row.loadedAt || ""}`,
+      shed: batch.shed,
+      batchNumber: batch.batchNumber,
+      plantName: batch.plantName,
+      subtypeName: batch.subtypeName,
+      loadedAt: row.loadedAt || row.lastAt || null,
+    }))
+}
+
+function buildGonePopup(scope, data) {
+  if (!scope) return null
+  if (scope.kind === "all") {
+    const batches = (data.sheds || []).flatMap((shed) => shed.batches || [])
+    return {
+      title: "All sheds",
+      gone: n(data.totals?.gone),
+      toOrders: n(data.totals?.toOrders),
+      destroyed: n(data.totals?.destroyed),
+      otherGone: n(data.totals?.otherGone),
+      showShed: true,
+      showBatch: true,
+      rows: batches.flatMap((batch) => goneLoadsOf(batch)),
+    }
+  }
+  if (scope.kind === "shed") {
+    const shed = scope.shed
+    return {
+      title: shed.shed,
+      gone: n(shed.gone),
+      toOrders: n(shed.toOrders),
+      destroyed: n(shed.destroyed),
+      otherGone: n(shed.otherGone),
+      showShed: false,
+      showBatch: true,
+      rows: (shed.batches || []).flatMap((batch) => goneLoadsOf(batch)),
+    }
+  }
+  if (scope.kind === "line") {
+    const { batch, line } = scope
+    const rows = goneLoadsOf(batch, line.inwardId)
+    return {
+      title: `${batchTitle(batch)} · ${formatDate(line.lagwadDate)}`,
+      gone: n(line.gone),
+      toOrders: rows.reduce((total, row) => total + n(row.plants), 0),
+      destroyed: n(line.destroyed),
+      otherGone: Math.max(0, n(line.gone) - rows.reduce((total, row) => total + n(row.plants), 0) - n(line.destroyed)),
+      showShed: false,
+      showBatch: false,
+      rows,
+    }
+  }
+  const batch = scope.batch
+  return {
+    title: batchTitle(batch),
+    gone: n(batch.gone),
+    toOrders: n(batch.toOrders),
+    destroyed: n(batch.destroyed),
+    otherGone: n(batch.otherGone),
+    showShed: Boolean(batch.shed),
+    showBatch: false,
+    rows: goneLoadsOf(batch),
+  }
+}
+
 function relDays(days) {
   if (days == null) return ""
   if (days === 0) return "today"
@@ -114,38 +209,33 @@ function buildSchedule(lines, today) {
 }
 
 /**
- * Adds the figures the table needs to what the API returns.
- * Current  = plants in the shed that are ready today.
- * Expected = plants in the shed that are not ready yet (they become ready on the line's ready date).
+ * Counts stay exactly as the shed-stock API returned them.
+ * This only adds ready-date labels used by the table.
  */
-function enrichData(sheds) {
-  const today = istDay(new Date())
+function enrichData(sheds, today) {
+  const day = today || istDay(new Date())
   return sheds.map((shed) => {
     const batches = (shed.batches || []).map((batch) => {
       const lines = (batch.lines || []).map((line) => {
-        const remaining = n(line.remaining)
         const ready = Boolean(line.ready)
         const readyDay = istDay(line.readyDate)
-        // Prefer API readyNow (min(stock, synced)) so Current matches slot Actual ready.
-        const current = ready ? (line.readyNow != null ? n(line.readyNow) : remaining) : 0
         return {
           ...line,
-          current,
-          expected: Math.max(0, remaining - current),
+          current: n(line.current),
+          expected: n(line.expected),
           readyDay,
-          daysToReady: ready ? 0 : readyDay ? dayDiff(today, readyDay) : null,
+          daysToReady: ready ? 0 : readyDay ? dayDiff(day, readyDay) : null,
         }
       })
-      const current = n(batch.readyRemaining)
-      const schedule = buildSchedule(lines, today)
+      const schedule = buildSchedule(lines, day)
       const nextReady = schedule.find((item) => item.day) || null
       return {
         ...batch,
         shed: shed.shed,
         lines,
         orders: batch.orders || [],
-        current,
-        expected: Math.max(0, n(batch.remaining) - current),
+        current: n(batch.current),
+        expected: n(batch.expected),
         schedule,
         nextReady,
         nextReadyDay: nextReady ? nextReady.day : null,
@@ -153,15 +243,14 @@ function enrichData(sheds) {
     })
     const schedule = buildSchedule(
       batches.flatMap((batch) => batch.lines),
-      today
+      day
     )
     const nextReady = schedule.find((item) => item.day) || null
-    const current = n(shed.readyRemaining)
     return {
       ...shed,
       batches,
-      current,
-      expected: Math.max(0, n(shed.remaining) - current),
+      current: n(shed.current),
+      expected: n(shed.expected),
       schedule,
       nextReady,
       nextReadyDay: nextReady ? nextReady.day : null,
@@ -202,6 +291,38 @@ function Num({ value, color }) {
     <Box component="span" sx={{ fontVariantNumeric: "tabular-nums", fontWeight: v ? 800 : 500, color: v ? color : C.faint }}>
       {v ? fmt(v) : "–"}
     </Box>
+  )
+}
+
+function GoneNum({ value, scope }) {
+  const openGone = React.useContext(OpenGone)
+  const v = n(value)
+  if (!v || !openGone || !scope) return <Num value={value} color={C.gone} />
+  return (
+    <Tooltip arrow title="Orders · dispatch date · load date">
+      <Box
+        component="button"
+        type="button"
+        aria-label={`Gone ${fmt(v)} · orders, dispatch date and load date`}
+        onClick={(event) => {
+          event.stopPropagation()
+          openGone(scope)
+        }}
+        sx={{
+          border: 0,
+          background: "none",
+          p: 0,
+          m: 0,
+          cursor: "pointer",
+          font: "inherit",
+          textDecoration: "underline",
+          textDecorationStyle: "dotted",
+          textUnderlineOffset: 3,
+        }}
+      >
+        <Num value={value} color={C.gone} />
+      </Box>
+    </Tooltip>
   )
 }
 
@@ -282,11 +403,36 @@ function Legend() {
   )
 }
 
-function Tile({ label, value, color, hint }) {
+function Tile({ label, value, color, hint, onClick }) {
   const body = (
-    <Box sx={{ bgcolor: "#fff", border: `1px solid ${C.line}`, borderRadius: 2, px: 1.75, py: 1 }}>
+    <Box
+      onClick={onClick}
+      role={onClick ? "button" : undefined}
+      tabIndex={onClick ? 0 : undefined}
+      aria-label={onClick ? `${label} ${fmt(value)} · orders, dispatch date and load date` : undefined}
+      onKeyDown={
+        onClick
+          ? (event) => {
+              if (event.key === "Enter" || event.key === " ") {
+                event.preventDefault()
+                onClick(event)
+              }
+            }
+          : undefined
+      }
+      sx={{
+        bgcolor: "#fff",
+        border: `1px solid ${C.line}`,
+        borderRadius: 2.5,
+        px: 1.75,
+        py: 1.15,
+        boxShadow: "0 1px 0 rgba(15, 23, 42, 0.03)",
+        cursor: onClick ? "pointer" : "default",
+        "&:hover": onClick ? { borderColor: color } : undefined,
+      }}
+    >
       <Typography sx={{ fontSize: 10.5, fontWeight: 800, letterSpacing: 0.5, color: C.muted, textTransform: "uppercase" }}>{label}</Typography>
-      <Typography sx={{ fontWeight: 900, fontSize: 22, lineHeight: 1.2, color: n(value) ? color : C.faint, fontVariantNumeric: "tabular-nums" }}>{fmt(value)}</Typography>
+      <Typography sx={{ fontWeight: 900, fontSize: 22, lineHeight: 1.2, color: n(value) ? color : C.faint, fontVariantNumeric: "tabular-nums", textDecoration: onClick ? "underline" : "none", textDecorationStyle: "dotted", textUnderlineOffset: 3 }}>{fmt(value)}</Typography>
     </Box>
   )
   return hint ? (
@@ -298,22 +444,28 @@ function Tile({ label, value, color, hint }) {
   )
 }
 
-function SummaryStrip({ totals }) {
+function SummaryStrip({ totals, onGoneClick }) {
   if (!totals) return null
-  const current = n(totals.readyRemaining)
-  const expected = Math.max(0, n(totals.remaining) - current)
+  const current = n(totals.current)
+  const expected = n(totals.expected)
   const tiles = [
     { label: "Sheds", value: totals.sheds, color: C.ink },
     { label: "Sowed", value: totals.sowed, color: C.sowed, hint: "Plants lagwad-ed into sheds (active batches)." },
     ...(n(totals.returned) > 0
       ? [{ label: "Returned", value: totals.returned, color: C.returned, hint: "Plants brought back from vehicles into sheds." }]
       : []),
-    { label: "Gone", value: totals.gone, color: C.gone, hint: "Sowed (+ returned) minus remaining." },
+    {
+      label: "Gone",
+      value: totals.gone,
+      color: C.gone,
+      hint: "Sowed (+ returned) minus remaining. Click to see orders, dispatch date and load date.",
+      onClick: n(totals.gone) && onGoneClick ? onGoneClick : undefined,
+    },
     { label: "To orders", value: totals.toOrders, color: C.orders, hint: "Gone plants that were loaded or delivered against an order." },
     { label: "Destroyed", value: totals.destroyed, color: C.destroyed, hint: "Gone plants recorded as destroyed (dead / damaged / old stock)." },
-    { label: "Remaining", value: totals.remaining, color: C.remaining, hint: "Still in sheds = current + expected." },
+    { label: "Remaining", value: totals.remaining, color: C.remaining, hint: "Plants still in the sheds." },
     { label: "Current", value: current, color: C.current, hint: "Ready now and can be sold or dispatched today." },
-    { label: "Expected", value: expected, color: C.expected, hint: "In the shed but not ready yet. Open a row to see the date each entry gets ready." },
+    { label: "Expected", value: expected, color: C.expected, hint: "Not ready yet, after 10% mortality. Ready plants not counted as Current stay here. Open a row to see the date each entry gets ready." },
   ]
   return (
     <Box sx={{ display: "grid", gridTemplateColumns: { xs: "repeat(2, 1fr)", md: "repeat(4, 1fr)", xl: `repeat(${tiles.length}, 1fr)` }, gap: 1.25, mb: 2 }}>
@@ -536,7 +688,7 @@ const entryColumns = [
       ),
   },
   { key: "sowed", label: "Sowed", numeric: true, render: (r) => <Num value={r.sowed} color={C.sowed} />, total: (rows) => fmt(sumOf(rows, "sowed")) },
-  { key: "gone", label: "Gone", numeric: true, render: (r) => <Num value={r.gone} color={C.gone} />, total: (rows) => fmt(sumOf(rows, "gone")) },
+  { key: "gone", label: "Gone", numeric: true, render: (r) => <GoneNum value={r.gone} />, total: (rows) => fmt(sumOf(rows, "gone")) },
   destroyedCol,
   { key: "remaining", label: "Remaining", numeric: true, render: (r) => <Num value={r.remaining} color={C.remaining} />, total: (rows) => fmt(sumOf(rows, "remaining")) },
   { key: "current", label: "Current", numeric: true, bg: C.currentBg, render: (r) => <Num value={r.current} color={C.current} />, total: (rows) => fmt(sumOf(rows, "current")) },
@@ -547,9 +699,69 @@ const orderColumns = [
   { key: "orderNumber", label: "Order", sortValue: (r) => r.orderNumber ?? r.orderId, render: (r) => (r.orderNumber ? `#${r.orderNumber}` : r.orderId || "—") },
   { key: "farmerName", label: "Farmer", sortValue: (r) => r.farmerName || "", render: (r) => r.farmerName || "—" },
   { key: "farmerMobile", label: "Mobile", sortValue: (r) => r.farmerMobile || "", render: (r) => r.farmerMobile || "—" },
-  { key: "lastAt", label: "Last taken", sortValue: (r) => r.lastAt || "", render: (r) => formatDate(r.lastAt) },
+  { key: "dispatchedAt", label: "Dispatched", sortValue: (r) => r.dispatchedAt || "", render: (r) => formatDateTime(r.dispatchedAt) },
+  { key: "loadedAt", label: "Loaded", sortValue: (r) => r.loadedAt || r.lastAt || "", render: (r) => formatDateTime(r.loadedAt || r.lastAt) },
   { key: "plants", label: "Plants", numeric: true, render: (r) => <Num value={r.plants} color={C.orders} />, total: (rows) => fmt(sumOf(rows, "plants")) },
 ]
+
+function gonePopupColumns(popup) {
+  const columns = []
+  if (popup?.showShed) columns.push({ key: "shed", label: "Shed", sortValue: (r) => r.shed || "", render: (r) => r.shed || "—" })
+  if (popup?.showBatch) {
+    columns.push({
+      key: "batchNumber",
+      label: "Batch",
+      sortValue: (r) => r.batchNumber || "",
+      render: (r) => [r.batchNumber, r.plantName, r.subtypeName].filter(Boolean).join(" · ") || "—",
+    })
+  }
+  columns.push(
+    { key: "orderNumber", label: "Order", sortValue: (r) => r.orderNumber ?? r.orderId, render: (r) => (r.orderNumber ? `#${r.orderNumber}` : r.orderId || "—") },
+    { key: "farmerName", label: "Farmer", sortValue: (r) => r.farmerName || "", render: (r) => r.farmerName || "—" },
+    { key: "plants", label: "Plants", numeric: true, render: (r) => <Num value={r.plants} color={C.orders} />, total: (rows) => fmt(sumOf(rows, "plants")) },
+    { key: "dispatchedAt", label: "Dispatched", sortValue: (r) => r.dispatchedAt || "", render: (r) => formatDateTime(r.dispatchedAt) },
+    { key: "loadedAt", label: "Loaded", sortValue: (r) => r.loadedAt || "", render: (r) => formatDateTime(r.loadedAt) }
+  )
+  return columns
+}
+
+function GoneOrdersDialog({ popup, onClose }) {
+  const columns = useMemo(() => gonePopupColumns(popup), [popup])
+  return (
+    <Dialog open={Boolean(popup)} onClose={onClose} fullWidth maxWidth={false} PaperProps={{ sx: { width: "min(1120px, 96vw)", maxWidth: "96vw" } }}>
+      <DialogTitle sx={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 1, pr: 1 }}>
+        <Box>
+          <Typography sx={{ fontSize: 12, fontWeight: 800, letterSpacing: 0.4, color: C.muted, textTransform: "uppercase" }}>Gone · WhatsApp load flow</Typography>
+          <Typography sx={{ fontWeight: 900, color: C.ink, lineHeight: 1.25 }}>{popup?.title || "Gone"}</Typography>
+        </Box>
+        <IconButton onClick={onClose} aria-label="Close gone orders">
+          <CloseIcon />
+        </IconButton>
+      </DialogTitle>
+      <DialogContent dividers sx={{ overflowX: "auto" }}>
+        {popup ? (
+          <>
+            <Typography variant="body2" color={C.muted} fontWeight={700} mb={1.25}>
+              Gone {fmt(popup.gone)} · to orders {fmt(popup.toOrders)}
+              {n(popup.destroyed) ? ` · destroyed ${fmt(popup.destroyed)}` : ""}
+              {n(popup.otherGone) ? ` · other gone ${fmt(popup.otherGone)}` : ""}
+              . Dispatched is the vehicle date; loaded is the shed WhatsApp load date.
+            </Typography>
+            <SortableTable
+              columns={columns}
+              rows={popup.rows}
+              rowKey={(r) => r.key}
+              defaultSort={{ key: "loadedAt", dir: "desc" }}
+              maxHeight={420}
+              showTotals
+              emptyText="No order load is linked to this gone stock."
+            />
+          </>
+        ) : null}
+      </DialogContent>
+    </Dialog>
+  )
+}
 
 function BatchDetail({ batch }) {
   const [panel, setPanel] = useState("entries")
@@ -559,7 +771,11 @@ function BatchDetail({ batch }) {
   const lines = useMemo(() => batch.lines.slice().sort((a, b) => Number(b.remaining > 0) - Number(a.remaining > 0)), [batch.lines])
   const columns = useMemo(
     () => [
-      ...entryColumns,
+      ...entryColumns.map((column) =>
+        column.key === "gone"
+          ? { ...column, render: (r) => <GoneNum value={r.gone} scope={{ kind: "line", batch, line: r }} /> }
+          : column
+      ),
       {
         key: "destroy",
         label: "",
@@ -589,7 +805,7 @@ function BatchDetail({ batch }) {
           ) : null,
       },
     ],
-    [batch.batchId, batch.batchNumber, batch.shed]
+    [batch]
   )
   return (
     <Box sx={{ p: 1.5 }} onClick={(event) => event.stopPropagation()}>
@@ -612,7 +828,7 @@ function BatchDetail({ batch }) {
             columns={orderColumns}
             rows={batch.orders}
             rowKey={(r) => r.orderId}
-            defaultSort={{ key: "lastAt", dir: "desc" }}
+            defaultSort={{ key: "loadedAt", dir: "desc" }}
             maxHeight={320}
             showTotals
             emptyText="No order has taken plants from this batch in this shed yet."
@@ -672,7 +888,7 @@ function BatchTable({ batches, showShed = false, showReturned = false, maxHeight
       },
       { key: "sowed", label: "Sowed", numeric: true, render: (r) => <Num value={r.sowed} color={C.sowed} />, total: (rows) => fmt(sumOf(rows, "sowed")) },
       ...(showReturned ? [returnedCol] : []),
-      { key: "gone", label: "Gone", numeric: true, render: (r) => <Num value={r.gone} color={C.gone} />, total: (rows) => fmt(sumOf(rows, "gone")) },
+      { key: "gone", label: "Gone", numeric: true, render: (r) => <GoneNum value={r.gone} scope={{ kind: "batch", batch: r }} />, total: (rows) => fmt(sumOf(rows, "gone")) },
       { key: "toOrders", label: "To orders", numeric: true, render: (r) => <Num value={r.toOrders} color={C.orders} />, total: (rows) => fmt(sumOf(rows, "toOrders")) },
       destroyedCol,
       { key: "remaining", label: "Remaining", numeric: true, render: (r) => <Num value={r.remaining} color={C.remaining} />, total: (rows) => fmt(sumOf(rows, "remaining")) },
@@ -764,8 +980,19 @@ function batchSheets(batches, withShed) {
     },
     {
       title: "Orders served",
-      headers: [...shedCol, "Batch", "Order", "Farmer", "Mobile", "Plants", "Last taken"],
-      rows: batches.flatMap((b) => b.orders.map((o) => [...shedVal(b), batchTitle(b), o.orderNumber ?? o.orderId, o.farmerName, o.farmerMobile, o.plants, formatDate(o.lastAt)])),
+      headers: [...shedCol, "Batch", "Order", "Farmer", "Mobile", "Plants", "Dispatched", "Loaded"],
+      rows: batches.flatMap((b) =>
+        (b.loads && b.loads.length ? b.loads : b.orders).map((o) => [
+          ...shedVal(b),
+          batchTitle(b),
+          o.orderNumber ?? o.orderId,
+          o.farmerName,
+          o.farmerMobile,
+          o.plants,
+          formatDateTime(o.dispatchedAt),
+          formatDateTime(o.loadedAt || o.lastAt),
+        ])
+      ),
     },
   ]
 }
@@ -790,6 +1017,7 @@ const shedExportRow = (s) => [
 
 function ShedDrawer({ shed, filter, showReturned = false, onClose }) {
   const [batchSearch, setBatchSearch] = useState("")
+  const openGone = React.useContext(OpenGone)
   const shedKey = shed ? shed.shed : ""
 
   useEffect(() => {
@@ -839,12 +1067,18 @@ function ShedDrawer({ shed, filter, showReturned = false, onClose }) {
 
             <Box sx={{ display: "grid", gridTemplateColumns: { xs: "repeat(3, 1fr)", sm: "repeat(7, 1fr)" }, gap: 1, mt: 1.5 }}>
               <Tile label="Sowed" value={shed.sowed} color={C.sowed} />
-              <Tile label="Gone" value={shed.gone} color={C.gone} />
+              <Tile
+                label="Gone"
+                value={shed.gone}
+                color={C.gone}
+                hint="Click to see orders, dispatch date and load date."
+                onClick={n(shed.gone) && openGone ? () => openGone({ kind: "shed", shed }) : undefined}
+              />
               <Tile label="To orders" value={shed.toOrders} color={C.orders} />
               <Tile label="Destroyed" value={shed.destroyed} color={C.destroyed} hint={n(shed.returned) > 0 ? `Returned from vehicles: ${fmt(shed.returned)}` : undefined} />
               <Tile label="Remaining" value={shed.remaining} color={C.remaining} />
               <Tile label="Current" value={shed.current} color={C.current} hint="Ready now." />
-              <Tile label="Expected" value={shed.expected} color={C.expected} hint="Not ready yet — gets ready on the dates below." />
+              <Tile label="Expected" value={shed.expected} color={C.expected} hint="Not ready yet, after 10% mortality. Ready dates are below." />
             </Box>
             <Box mt={1.25}>
               <ReadySchedule schedule={shed.schedule} />
@@ -887,11 +1121,12 @@ function ShedDrawer({ shed, filter, showReturned = false, onClose }) {
 export default function SowingShedStockTab() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState("")
-  const [data, setData] = useState({ totals: null, sheds: [] })
+  const [data, setData] = useState({ totals: null, sheds: [], today: "", generatedAt: "" })
   const [search, setSearch] = useState("")
   const [filter, setFilter] = useState("stock")
   const [view, setView] = useState("shed")
   const [selectedName, setSelectedName] = useState("")
+  const [gonePopup, setGonePopup] = useState(null)
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -900,9 +1135,14 @@ export default function SowingShedStockTab() {
       const instance = NetworkManager(API.sowing.GET_CAPACITY_SHED_STOCK)
       const res = await instance.request({}, {})
       if (!res?.data?.success) throw new Error(res?.data?.message || "Could not load shed stock")
-      setData({ totals: res.data.totals || null, sheds: enrichData(res.data.sheds || []) })
+      setData({
+        totals: res.data.totals || null,
+        sheds: enrichData(res.data.sheds || [], res.data.today),
+        today: res.data.today || "",
+        generatedAt: res.data.generatedAt || "",
+      })
     } catch (err) {
-      setData({ totals: null, sheds: [] })
+      setData({ totals: null, sheds: [], today: "", generatedAt: "" })
       setError(err?.response?.data?.message || err?.message || "Could not load shed stock")
     } finally {
       setLoading(false)
@@ -953,7 +1193,7 @@ export default function SowingShedStockTab() {
       },
       { key: "sowed", label: "Sowed", numeric: true, render: (r) => <Num value={r.sowed} color={C.sowed} />, total: (rows) => fmt(sumOf(rows, "sowed")) },
       ...(hasReturns ? [returnedCol] : []),
-      { key: "gone", label: "Gone", numeric: true, render: (r) => <Num value={r.gone} color={C.gone} />, total: (rows) => fmt(sumOf(rows, "gone")) },
+      { key: "gone", label: "Gone", numeric: true, render: (r) => <GoneNum value={r.gone} scope={{ kind: "shed", shed: r }} />, total: (rows) => fmt(sumOf(rows, "gone")) },
       { key: "toOrders", label: "To orders", numeric: true, render: (r) => <Num value={r.toOrders} color={C.orders} />, total: (rows) => fmt(sumOf(rows, "toOrders")) },
       destroyedCol,
       { key: "remaining", label: "Remaining", numeric: true, render: (r) => <Num value={r.remaining} color={C.remaining} />, total: (rows) => fmt(sumOf(rows, "remaining")) },
@@ -980,6 +1220,7 @@ export default function SowingShedStockTab() {
   )
 
   const selected = useMemo(() => data.sheds.find((shed) => shed.shed === selectedName) || null, [data.sheds, selectedName])
+  const openGone = useCallback((scope) => setGonePopup(buildGonePopup(scope, data)), [data])
 
   const getExportSheets = () => [
     {
@@ -992,8 +1233,22 @@ export default function SowingShedStockTab() {
 
   return (
     <ReloadStock.Provider value={load}>
-      <Box>
-        <SummaryStrip totals={data.totals} />
+      <OpenGone.Provider value={openGone}>
+      <Box sx={{ minHeight: "calc(100vh - 88px)", bgcolor: "#f4f7fb", mx: { xs: -1, md: -2 }, px: { xs: 1.5, md: 2.5 }, py: 2 }}>
+        <Stack direction={{ xs: "column", md: "row" }} spacing={1} alignItems={{ md: "flex-end" }} justifyContent="space-between" mb={2}>
+          <Box>
+            <Typography sx={{ fontSize: 12, fontWeight: 800, letterSpacing: 0.6, color: C.muted, textTransform: "uppercase" }}>Sowing</Typography>
+            <Typography sx={{ fontSize: 28, fontWeight: 900, color: C.ink, lineHeight: 1.15 }}>Shed-wise stock</Typography>
+            <Typography variant="body2" color={C.muted} fontWeight={700} mt={0.4}>
+              One count from shed stock. Current is ready now. Expected is not ready yet, after 10% mortality.
+            </Typography>
+          </Box>
+          <Stack direction="row" spacing={1} alignItems="center">
+            {data.today ? <Chip size="small" label={`Today ${formatDate(data.today)}`} sx={{ fontWeight: 800, bgcolor: "#fff", border: `1px solid ${C.line}` }} /> : null}
+            {data.generatedAt ? <Chip size="small" label={`Updated ${formatDateTime(data.generatedAt)}`} sx={{ fontWeight: 800, bgcolor: "#fff", border: `1px solid ${C.line}` }} /> : null}
+          </Stack>
+        </Stack>
+        <SummaryStrip totals={data.totals} onGoneClick={() => openGone({ kind: "all" })} />
 
         <Stack direction={{ xs: "column", lg: "row" }} spacing={1.25} alignItems={{ lg: "center" }} justifyContent="space-between" mb={1.5}>
           <Stack direction="row" spacing={1.25} flexWrap="wrap" useFlexGap alignItems="center">
@@ -1063,8 +1318,8 @@ export default function SowingShedStockTab() {
           <Legend />
           <Typography variant="caption" color={C.muted} fontWeight={700}>
             <b style={{ color: C.current }}>Current</b> = ready now (same as slot Actual ready) ·{" "}
-            <b style={{ color: C.expected }}>Expected</b> = in shed but not ready yet / not on slot ·{" "}
-            {view === "shed" ? "click a shed to open its batches" : "click a batch for its entries, ready dates and orders"} · click a column to sort
+            <b style={{ color: C.expected }}>Expected</b> = not ready yet, after 10% mortality · ready plants not on the slot stay here ·{" "}
+            {view === "shed" ? "click a shed to open its batches" : "click a batch for its entries, ready dates and orders"} · click Gone for orders, dispatch date and load date · click a column to sort
           </Typography>
         </Stack>
 
@@ -1089,16 +1344,18 @@ export default function SowingShedStockTab() {
               defaultSort={{ key: "remaining", dir: "desc" }}
               onRowClick={(row) => setSelectedName(row.shed)}
               showTotals
-              maxHeight="calc(100vh - 380px)"
+              maxHeight="calc(100vh - 430px)"
               emptyText="No sheds match this view."
             />
           ) : (
-            <BatchTable batches={batchRows} showShed showReturned={hasReturns} maxHeight="calc(100vh - 380px)" />
+            <BatchTable batches={batchRows} showShed showReturned={hasReturns} maxHeight="calc(100vh - 430px)" />
           )
         ) : null}
 
         <ShedDrawer shed={selected} filter={filter} showReturned={hasReturns} onClose={() => setSelectedName("")} />
+        <GoneOrdersDialog popup={gonePopup} onClose={() => setGonePopup(null)} />
       </Box>
+      </OpenGone.Provider>
     </ReloadStock.Provider>
   )
 }

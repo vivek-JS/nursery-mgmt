@@ -1641,8 +1641,6 @@ export const API = {
     GET_CAPACITY_SHED_STOCK: new APIRouter("/sowing/capacity-sheet/shed-stock", HTTP_METHODS.GET),
     GET_SMART_SHED: new APIRouter("/sowing/capacity-sheet/smart-shed", HTTP_METHODS.GET),
     GET_VIRTUAL_COVER: new APIRouter("/sowing/capacity-sheet/virtual-cover", HTTP_METHODS.GET, OFFLINE.PROFILE),
-    ASK_CAPACITY: new APIRouter("/sowing/capacity-ask", HTTP_METHODS.POST, OFFLINE.PROFILE),
-    GET_CAPACITY_SLOT: new APIRouter("/sowing/capacity-sheet/slot/:slotId", HTTP_METHODS.GET, OFFLINE.PROFILE),
     DESTROY_SOW_BATCH: new APIRouter("/sowing/sow-batch/destroy", HTTP_METHODS.POST),
     SET_SOW_BATCH_IRRELEVANT: new APIRouter("/sowing/sow-batch/irrelevant", HTTP_METHODS.POST),
     RELEASE_SOW_BATCH_MORTALITY: new APIRouter(
