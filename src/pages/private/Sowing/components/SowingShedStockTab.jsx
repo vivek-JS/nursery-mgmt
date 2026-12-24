@@ -111,6 +111,10 @@ function formatDateTime(value) {
   })
 }
 
+function currentWeekLoads(rows) {
+  return rows.filter((row) => !row.isOldGone)
+}
+
 function goneLoadsOf(batch, inwardId) {
   const loads = batch.loads || []
   const rows = loads.length
@@ -120,6 +124,7 @@ function goneLoadsOf(batch, inwardId) {
         loadId: order.orderId,
         loadedAt: order.loadedAt || order.lastAt || null,
         inwardId: "",
+        isOldGone: false,
       }))
   return rows
     .filter((row) => !inwardId || row.inwardId === inwardId)
@@ -165,12 +170,14 @@ function buildGonePopup(scope, data) {
   if (scope.kind === "line") {
     const { batch, line } = scope
     const rows = goneLoadsOf(batch, line.inwardId)
+    const counted = currentWeekLoads(rows)
+    const toOrders = counted.reduce((total, row) => total + n(row.plants), 0)
     return {
       title: `${batchTitle(batch)} · ${formatDate(line.lagwadDate)}`,
       gone: n(line.gone),
-      toOrders: rows.reduce((total, row) => total + n(row.plants), 0),
+      toOrders,
       destroyed: n(line.destroyed),
-      otherGone: Math.max(0, n(line.gone) - rows.reduce((total, row) => total + n(row.plants), 0) - n(line.destroyed)),
+      otherGone: Math.max(0, n(line.gone) - toOrders - n(line.destroyed)),
       showShed: false,
       showBatch: false,
       rows,
@@ -450,7 +457,7 @@ function SummaryStrip({ totals, onGoneClick }) {
   const expected = n(totals.expected)
   const tiles = [
     { label: "Sheds", value: totals.sheds, color: C.ink },
-    { label: "Sowed", value: totals.sowed, color: C.sowed, hint: "Plants lagwad-ed into sheds (active batches)." },
+    { label: "Sowed", value: totals.sowed, color: C.sowed, hint: "Plants lagwad-ed into sheds that still have stock." },
     ...(n(totals.returned) > 0
       ? [{ label: "Returned", value: totals.returned, color: C.returned, hint: "Plants brought back from vehicles into sheds." }]
       : []),
@@ -461,7 +468,7 @@ function SummaryStrip({ totals, onGoneClick }) {
       hint: "Sowed (+ returned) minus remaining. Click to see orders, dispatch date and load date.",
       onClick: n(totals.gone) && onGoneClick ? onGoneClick : undefined,
     },
-    { label: "To orders", value: totals.toOrders, color: C.orders, hint: "Gone plants that were loaded or delivered against an order." },
+    { label: "To orders", value: totals.toOrders, color: C.orders, hint: "Plants loaded against orders from this Sunday (IST). Older loads stay in Gone details." },
     { label: "Destroyed", value: totals.destroyed, color: C.destroyed, hint: "Gone plants recorded as destroyed (dead / damaged / old stock)." },
     { label: "Remaining", value: totals.remaining, color: C.remaining, hint: "Plants still in the sheds." },
     { label: "Current", value: current, color: C.current, hint: "Ready now and can be sold or dispatched today." },
@@ -718,9 +725,19 @@ function gonePopupColumns(popup) {
   columns.push(
     { key: "orderNumber", label: "Order", sortValue: (r) => r.orderNumber ?? r.orderId, render: (r) => (r.orderNumber ? `#${r.orderNumber}` : r.orderId || "—") },
     { key: "farmerName", label: "Farmer", sortValue: (r) => r.farmerName || "", render: (r) => r.farmerName || "—" },
-    { key: "plants", label: "Plants", numeric: true, render: (r) => <Num value={r.plants} color={C.orders} />, total: (rows) => fmt(sumOf(rows, "plants")) },
+    { key: "plants", label: "Plants", numeric: true, render: (r) => <Num value={r.plants} color={C.orders} />, total: (rows) => fmt(sumOf(currentWeekLoads(rows), "plants")) },
     { key: "dispatchedAt", label: "Dispatched", sortValue: (r) => r.dispatchedAt || "", render: (r) => formatDateTime(r.dispatchedAt) },
-    { key: "loadedAt", label: "Loaded", sortValue: (r) => r.loadedAt || "", render: (r) => formatDateTime(r.loadedAt) }
+    {
+      key: "loadedAt",
+      label: "Loaded",
+      sortValue: (r) => r.loadedAt || "",
+      render: (r) => (
+        <Stack direction="row" spacing={0.75} alignItems="center">
+          <span>{formatDateTime(r.loadedAt)}</span>
+          {r.isOldGone ? <Chip size="small" label="Before Sunday" sx={{ height: 18, fontWeight: 800, bgcolor: "#f1f5f9", color: C.muted }} /> : null}
+        </Stack>
+      ),
+    }
   )
   return columns
 }
@@ -745,7 +762,7 @@ function GoneOrdersDialog({ popup, onClose }) {
               Gone {fmt(popup.gone)} · to orders {fmt(popup.toOrders)}
               {n(popup.destroyed) ? ` · destroyed ${fmt(popup.destroyed)}` : ""}
               {n(popup.otherGone) ? ` · other gone ${fmt(popup.otherGone)}` : ""}
-              . Dispatched is the vehicle date; loaded is the shed WhatsApp load date.
+              . To orders counts loads from this Sunday (IST) only; older rows are kept below. Dispatched is the vehicle date; loaded is the shed WhatsApp load date.
             </Typography>
             <SortableTable
               columns={columns}
