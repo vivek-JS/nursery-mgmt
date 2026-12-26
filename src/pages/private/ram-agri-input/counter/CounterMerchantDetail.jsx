@@ -17,11 +17,12 @@ import {
 import { useNavigate, useParams } from "react-router-dom";
 import axiosInstance from "services/axiosConfig";
 import { COUNTER } from "./counterTheme";
-import { formatRupee, decToNumber, formatDateDDMMYYYY } from "./counterFormat";
+import { formatRupee, decToNumber, formatDateDDMMYYYY, partyStatusOf } from "./counterFormat";
 import StatusBadge from "./components/StatusBadge";
 import { canApproveRamAgriParty } from "./counterPermissions";
 import { useUserData } from "utils/roleUtils";
 import { useCounterLayout } from "./CounterLayout";
+import { cardSx, pageCanvasSx, primaryBtnSx } from "./counterUi";
 
 export default function CounterMerchantDetail() {
   const { id } = useParams();
@@ -98,9 +99,18 @@ export default function CounterMerchantDetail() {
     );
   }
 
+  const status = partyStatusOf(party);
+  const pendingApproval = status === "PENDING";
+  const approveDisabledReason = !canApprove
+    ? "Admin only"
+    : !pendingApproval
+      ? `Merchant is ${status}`
+      : undefined;
+
   return (
-    <Stack spacing={2}>
-      {(party.partyStatus === "BLOCKED" || party.partyStatus === "REJECTED") && party.partyRejectReason && (
+    <Box sx={pageCanvasSx}>
+    <Stack spacing={2.5}>
+      {(status === "BLOCKED" || status === "REJECTED") && party.partyRejectReason && (
         <Alert severity="error" sx={{ fontWeight: 600 }}>
           {party.partyRejectReason}
         </Alert>
@@ -112,12 +122,12 @@ export default function CounterMerchantDetail() {
         justifyContent="space-between"
         alignItems={{ md: "flex-start" }}
         spacing={2}
-        sx={{ pb: 1, borderBottom: `1px solid ${COUNTER.line}` }}
+        sx={{ ...cardSx, p: 2.5 }}
       >
         <Box>
           <Stack direction="row" alignItems="center" spacing={1} flexWrap="wrap">
             <Typography sx={{ fontSize: 22, fontWeight: 700 }}>{party.name}</Typography>
-            <StatusBadge status={party.partyStatus} />
+            <StatusBadge status={status} />
           </Stack>
           <Typography sx={{ fontSize: 14, fontWeight: 600, color: COUNTER.onSurfaceVariant, mt: 0.5 }}>
             {party.code} · {(party.partyRoles || []).join(" / ") || "—"}
@@ -130,17 +140,18 @@ export default function CounterMerchantDetail() {
         <Stack direction="row" flexWrap="wrap" gap={1}>
           <Button
             variant="contained"
-            disabled={!canApprove || party.partyStatus !== "PENDING"}
-            title={!canApprove ? "Admin only" : undefined}
+            disabled={!canApprove || !pendingApproval}
+            title={approveDisabledReason}
             onClick={() => setDialog("approve")}
-            sx={{ bgcolor: COUNTER.primary, fontWeight: 700 }}
+            sx={primaryBtnSx}
           >
             Approve
           </Button>
           <Button
             variant="outlined"
             color="warning"
-            disabled={!canApprove || party.partyStatus !== "PENDING"}
+            disabled={!canApprove || !pendingApproval}
+            title={approveDisabledReason}
             onClick={() => setDialog("reject")}
             sx={{ fontWeight: 700 }}
           >
@@ -149,7 +160,7 @@ export default function CounterMerchantDetail() {
           <Button
             variant="outlined"
             color="error"
-            disabled={!canApprove || party.partyStatus === "BLOCKED"}
+            disabled={!canApprove || status === "BLOCKED"}
             onClick={() => setDialog("block")}
             sx={{ fontWeight: 700 }}
           >
@@ -158,14 +169,15 @@ export default function CounterMerchantDetail() {
         </Stack>
       </Stack>
 
-      <Tabs value={tab} onChange={(_, v) => setTab(v)} sx={{ borderBottom: `1px solid ${COUNTER.line}` }}>
+      <Box sx={{ ...cardSx, p: 0 }}>
+      <Tabs value={tab} onChange={(_, v) => setTab(v)} sx={{ px: 2, borderBottom: `1px solid ${COUNTER.line}` }}>
         <Tab label="Profile" sx={{ fontWeight: 700, textTransform: "none" }} />
         <Tab label="Credit & bank" sx={{ fontWeight: 700, textTransform: "none" }} />
         <Tab label="Licences" sx={{ fontWeight: 700, textTransform: "none" }} />
       </Tabs>
 
       {tab === 0 && (
-        <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", sm: "1fr 1fr" }, gap: 2 }}>
+        <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", sm: "1fr 1fr" }, gap: 2, p: 2.5 }}>
           <Field label="Party type" value={party.partyType} />
           <Field label="GSTIN" value={party.gstin || "—"} />
           <Field label="Taluka" value={party.taluka || "—"} />
@@ -175,7 +187,7 @@ export default function CounterMerchantDetail() {
       )}
 
       {tab === 1 && (
-        <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", sm: "1fr 1fr" }, gap: 2 }}>
+        <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", sm: "1fr 1fr" }, gap: 2, p: 2.5 }}>
           <Field label="Requested limit" value={formatRupee(party.raiCredit?.requested)} />
           <Field label="Approved limit" value={formatRupee(party.raiCredit?.approved)} />
           <Field label="Credit days" value={party.raiCredit?.days ?? "—"} />
@@ -185,7 +197,7 @@ export default function CounterMerchantDetail() {
       )}
 
       {tab === 2 && (
-        <Stack spacing={1}>
+        <Stack spacing={1} sx={{ p: 2.5 }}>
           {(party.licences || []).length === 0 ? (
             <Typography sx={{ fontWeight: 600, color: COUNTER.onSurfaceVariant }}>No licences on file.</Typography>
           ) : (
@@ -199,6 +211,7 @@ export default function CounterMerchantDetail() {
           )}
         </Stack>
       )}
+      </Box>
 
       <Dialog open={dialog === "approve"} onClose={() => setDialog(null)} fullWidth maxWidth="xs">
         <DialogTitle sx={{ fontWeight: 700 }}>Approve merchant</DialogTitle>
@@ -287,12 +300,13 @@ export default function CounterMerchantDetail() {
         </DialogActions>
       </Dialog>
     </Stack>
+    </Box>
   );
 }
 
 function Field({ label, value }) {
   return (
-    <Box sx={{ p: 2, borderRadius: 2, border: `1px solid ${COUNTER.line}`, bgcolor: COUNTER.surfaceLow }}>
+    <Box sx={{ p: 2, borderRadius: "10px", border: `1px solid ${COUNTER.line}`, bgcolor: COUNTER.surface, boxShadow: "0 1px 2px rgba(28,36,32,0.04)" }}>
       <Typography sx={{ fontSize: 12, fontWeight: 700, color: COUNTER.onSurfaceVariant, textTransform: "uppercase", letterSpacing: 0.4 }}>
         {label}
       </Typography>

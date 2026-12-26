@@ -16,6 +16,14 @@ export function formatRupee(amount) {
   }).format(n);
 }
 
+/** API party status; fallback for legacy rows missing partyStatus. */
+export function partyStatusOf(party) {
+  if (!party) return "";
+  if (party.partyStatus) return party.partyStatus;
+  if (party.isActive === false) return "PENDING";
+  return "ACTIVE";
+}
+
 export function formatDateDDMMYYYY(d) {
   if (!d) return "—";
   const dt = new Date(d);

@@ -3,6 +3,7 @@ import {
   Box,
   Button,
   CircularProgress,
+  MenuItem,
   Stack,
   Table,
   TableBody,
@@ -15,19 +16,13 @@ import {
 import { useNavigate, useSearchParams } from "react-router-dom";
 import axiosInstance from "services/axiosConfig";
 import { COUNTER } from "./counterTheme";
-import { formatRupee } from "./counterFormat";
+import { formatRupee, partyStatusOf } from "./counterFormat";
 import StatusBadge from "./components/StatusBadge";
+import CounterTableCard from "./components/CounterTableCard";
 import { canApproveRamAgriParty } from "./counterPermissions";
 import { useUserData } from "utils/roleUtils";
 import { useCounterLayout } from "./CounterLayout";
-
-const STATUS_TABS = [
-  { label: "All", value: "" },
-  { label: "Pending", value: "PENDING" },
-  { label: "Active", value: "ACTIVE" },
-  { label: "Blocked", value: "BLOCKED" },
-  { label: "Rejected", value: "REJECTED" },
-];
+import { fieldSx, outlineBtnSx, pageCanvasSx, primaryBtnSx, tableBodyCellSx, tableHeadCellSx } from "./counterUi";
 
 export default function CounterMerchantsList() {
   const user = useUserData();
@@ -86,14 +81,7 @@ export default function CounterMerchantsList() {
     };
   }, [status, qParam, role]);
 
-  const setStatus = (value) => {
-    const next = new URLSearchParams(searchParams);
-    if (value) next.set("status", value);
-    else next.delete("status");
-    setSearchParams(next);
-  };
-
-  const tabCounts = useMemo(() => ({ shown: rows.length, total }), [rows.length, total]);
+  const totalLabel = useMemo(() => `${total} merchant${total === 1 ? "" : "s"}`, [total]);
 
   const quickApprove = async (e, partyId) => {
     e.stopPropagation();
@@ -106,72 +94,53 @@ export default function CounterMerchantsList() {
       });
       if (res.data?.success) setRows(res.data.data.parties || []);
     } catch {
-      /* toast optional */
+      /* noop */
     }
   };
 
   return (
-    <Stack spacing={2}>
-      <Stack direction="row" flexWrap="wrap" gap={1} alignItems="center">
-        {STATUS_TABS.map((tab) => {
-          const active = status === tab.value;
-          return (
-            <Button
-              key={tab.label}
-              onClick={() => setStatus(tab.value)}
-              sx={{
-                fontWeight: 700,
-                borderRadius: 999,
-                px: 2,
-                bgcolor: active ? COUNTER.primaryContainer : COUNTER.surfaceLow,
-                color: active ? COUNTER.primary : COUNTER.ink,
-                border: `1px solid ${active ? COUNTER.primary : COUNTER.line}`,
-              }}
-            >
-              {tab.label}
-            </Button>
-          );
-        })}
-        <Typography sx={{ ml: "auto", fontSize: 13, fontWeight: 600, color: COUNTER.onSurfaceVariant }}>
-          {tabCounts.total} merchants
-        </Typography>
-      </Stack>
+    <Box sx={pageCanvasSx}>
+      <Stack spacing={2.5}>
+        <Typography sx={{ fontSize: 13, fontWeight: 700, color: COUNTER.onSurfaceVariant }}>{totalLabel}</Typography>
 
-      <Stack direction={{ xs: "column", sm: "row" }} spacing={1}>
-        <TextField
-          size="small"
-          placeholder="Search name, mobile, village, code…"
-          value={q}
-          onChange={(e) => setQ(e.target.value)}
-          fullWidth
-          sx={{ maxWidth: 420 }}
-          InputProps={{ sx: { fontWeight: 500, bgcolor: COUNTER.surfaceLow } }}
-        />
-        <TextField
-          size="small"
-          select
-          SelectProps={{ native: true }}
-          label="Role"
-          value={role}
-          onChange={(e) => setRole(e.target.value)}
-          sx={{ minWidth: 140 }}
+        <Stack
+          direction={{ xs: "column", sm: "row" }}
+          spacing={1.25}
+          sx={{ p: 2, ...fieldSx, bgcolor: COUNTER.surface, borderRadius: "12px", border: `1px solid ${COUNTER.line}` }}
         >
-          <option value="">All roles</option>
-          <option value="BUYER">Buyer</option>
-          <option value="SUPPLIER">Supplier</option>
-        </TextField>
-      </Stack>
+          <TextField
+            size="small"
+            fullWidth
+            placeholder="Search name, mobile, village, code…"
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+            sx={{ maxWidth: { sm: 420 }, ...fieldSx }}
+          />
+          <TextField
+            size="small"
+            select
+            label="Role"
+            value={role}
+            onChange={(e) => setRole(e.target.value)}
+            sx={{ minWidth: 160, ...fieldSx }}
+          >
+            <MenuItem value="">All roles</MenuItem>
+            <MenuItem value="BUYER">Buyer</MenuItem>
+            <MenuItem value="SUPPLIER">Supplier</MenuItem>
+          </TextField>
+        </Stack>
 
-      {loading ? (
-        <CircularProgress size={28} sx={{ color: COUNTER.primary }} />
-      ) : (
-        <Box sx={{ border: `1px solid ${COUNTER.line}`, borderRadius: "12px", overflow: "hidden" }}>
-          <Box sx={{ overflowX: "auto" }}>
-            <Table size="small">
+        {loading ? (
+          <Box sx={{ py: 6, display: "flex", justifyContent: "center" }}>
+            <CircularProgress size={36} sx={{ color: COUNTER.primary }} />
+          </Box>
+        ) : (
+          <CounterTableCard>
+            <Table size="medium">
               <TableHead>
-                <TableRow sx={{ bgcolor: COUNTER.surfaceLow }}>
-                  {["Code", "Name", "Village", "Mobile", "Roles", "Credit (approved)", "Status", ""].map((h) => (
-                    <TableCell key={h || "act"} sx={{ fontWeight: 700, fontSize: 12, color: COUNTER.onSurfaceVariant }}>
+                <TableRow>
+                  {["Code", "Name", "Village", "Mobile", "Roles", "Credit", "Status", ""].map((h) => (
+                    <TableCell key={h || "a"} sx={tableHeadCellSx} align={h === "" ? "right" : "left"}>
                       {h}
                     </TableCell>
                   ))}
@@ -180,14 +149,9 @@ export default function CounterMerchantsList() {
               <TableBody>
                 {rows.length === 0 ? (
                   <TableRow>
-                    <TableCell colSpan={8} sx={{ py: 4 }}>
-                      <Typography sx={{ fontWeight: 600, color: COUNTER.onSurfaceVariant }}>
-                        No merchants in this view.
-                      </Typography>
-                      <Button
-                        sx={{ mt: 1, fontWeight: 700, color: COUNTER.primary }}
-                        onClick={() => navigate("/u/ram-agri-input/counter/merchants/new")}
-                      >
+                    <TableCell colSpan={8} sx={{ py: 6, textAlign: "center" }}>
+                      <Typography sx={{ fontWeight: 600, color: COUNTER.onSurfaceVariant, mb: 2 }}>No merchants in this view.</Typography>
+                      <Button variant="contained" onClick={() => navigate("/u/ram-agri-input/counter/merchants/new")} sx={primaryBtnSx}>
                         New merchant
                       </Button>
                     </TableCell>
@@ -197,38 +161,27 @@ export default function CounterMerchantsList() {
                     <TableRow
                       key={p._id}
                       hover
-                      sx={{ cursor: "pointer" }}
+                      sx={{ cursor: "pointer", "&:last-child td": { borderBottom: 0 } }}
                       onClick={() => navigate(`/u/ram-agri-input/counter/merchants/${p._id}`)}
                     >
-                      <TableCell sx={{ fontWeight: 700, fontVariantNumeric: "tabular-nums" }}>{p.code}</TableCell>
-                      <TableCell sx={{ fontWeight: 600 }}>{p.name}</TableCell>
-                      <TableCell sx={{ color: COUNTER.onSurfaceVariant }}>{p.village || "—"}</TableCell>
-                      <TableCell sx={{ fontVariantNumeric: "tabular-nums", fontWeight: 600 }}>{p.phone}</TableCell>
-                      <TableCell sx={{ fontWeight: 600, fontSize: 13 }}>{(p.partyRoles || []).join(", ") || "—"}</TableCell>
-                      <TableCell sx={{ fontVariantNumeric: "tabular-nums", fontWeight: 600 }}>
+                      <TableCell sx={{ ...tableBodyCellSx, fontVariantNumeric: "tabular-nums" }}>{p.code}</TableCell>
+                      <TableCell sx={{ ...tableBodyCellSx, fontWeight: 700 }}>{p.name}</TableCell>
+                      <TableCell sx={{ ...tableBodyCellSx, color: COUNTER.onSurfaceVariant }}>{p.village || "—"}</TableCell>
+                      <TableCell sx={{ ...tableBodyCellSx, fontVariantNumeric: "tabular-nums" }}>{p.phone}</TableCell>
+                      <TableCell sx={{ ...tableBodyCellSx, fontSize: 13 }}>{(p.partyRoles || []).join(" · ") || "—"}</TableCell>
+                      <TableCell sx={{ ...tableBodyCellSx, fontVariantNumeric: "tabular-nums" }}>
                         {p.raiCredit?.approved != null ? formatRupee(p.raiCredit.approved) : "—"}
                       </TableCell>
-                      <TableCell>
-                        <StatusBadge status={p.partyStatus} />
+                      <TableCell sx={tableBodyCellSx}>
+                        <StatusBadge status={partyStatusOf(p)} />
                       </TableCell>
-                      <TableCell align="right" onClick={(e) => e.stopPropagation()}>
-                        {p.partyStatus === "PENDING" && (
-                          <Button
-                            size="small"
-                            disabled={!canApprove}
-                            title={!canApprove ? "Admin approval only" : "Approve with requested limit"}
-                            onClick={(e) => quickApprove(e, p._id)}
-                            sx={{ fontWeight: 700, mr: 0.5 }}
-                          >
+                      <TableCell align="right" sx={tableBodyCellSx} onClick={(e) => e.stopPropagation()}>
+                        {partyStatusOf(p) === "PENDING" && (
+                          <Button size="small" disabled={!canApprove} title={!canApprove ? "Admin only" : ""} onClick={(e) => quickApprove(e, p._id)} sx={{ fontWeight: 700, mr: 0.5 }}>
                             Approve
                           </Button>
                         )}
-                        <Button
-                          size="small"
-                          variant="outlined"
-                          onClick={() => navigate(`/u/ram-agri-input/counter/merchants/${p._id}`)}
-                          sx={{ fontWeight: 700, borderColor: COUNTER.line, color: COUNTER.primary }}
-                        >
+                        <Button size="small" variant="outlined" onClick={() => navigate(`/u/ram-agri-input/counter/merchants/${p._id}`)} sx={outlineBtnSx}>
                           View
                         </Button>
                       </TableCell>
@@ -237,9 +190,9 @@ export default function CounterMerchantsList() {
                 )}
               </TableBody>
             </Table>
-          </Box>
-        </Box>
-      )}
-    </Stack>
+          </CounterTableCard>
+        )}
+      </Stack>
+    </Box>
   );
 }
