@@ -1844,5 +1844,12 @@ export const API = {
     CREATE: new APIRouter("/folio-expenses", HTTP_METHODS.POST),
     CREATE_CATEGORY: new APIRouter("/folio-expenses/categories", HTTP_METHODS.POST),
     REPORT: new APIRouter("/folio-expenses/report.pdf", HTTP_METHODS.GET)
+  },
+  RAM_AGRI_INPUT: {
+    LIST_PARTIES: new APIRouter("/ram-agri-input/parties", HTTP_METHODS.GET),
+    PARTY_DRAFT: new APIRouter("/ram-agri-input/parties/draft", HTTP_METHODS.POST),
+    PARTY_DETAIL: new APIRouter("/ram-agri-input/parties/:id", HTTP_METHODS.GET),
+    LIST_ITEMS: new APIRouter("/ram-agri-input/items", HTTP_METHODS.GET),
+    OPENING_STOCK_DRY_RUN: new APIRouter("/ram-agri-input/opening-stock/dry-run", HTTP_METHODS.POST)
   }
 }

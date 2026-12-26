@@ -34,6 +34,7 @@ export const AGRI_BIOTECH_SEED_TAB = "biotech-seed-master"
 export const BIOTECH_SEED_MASTER_PATH = "/u/inventory/biotech-seed-master"
 
 export const AGRI_HUB_PATH = "/u/ram-agri-input"
+export const AGRI_COUNTER_PATH = "/u/ram-agri-input/counter"
 /** Default landing in Ram Agri workspace — Orders dashboard (Ram Agri Input list). */
 export const AGRI_HOME_PATH = "/u/dashboard"
 /** Deep link: opens Orders + Ram Agri add-order modal. */
@@ -44,6 +45,7 @@ export const ACCOUNTING_PATH = "/u/accountant-dashboard"
 /** Paths allowed in agri workspace (hub + deep links + agri accounting). */
 export const AGRI_ALLOWED_PATH_PREFIXES = [
   AGRI_HUB_PATH,
+  AGRI_COUNTER_PATH,
   ACCOUNTING_PATH,
   "/u/inventory",
   "/u/dashboard",

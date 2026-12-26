@@ -42,6 +42,7 @@ const SeedDualInventoryLinks = React.lazy(() => import("pages/private/inventory/
 const AgriInputSalesOrderPage = React.lazy(() => import("pages/private/inventory/AgriInputSalesOrderPage"))
 const RamAgriSalesDashboard = React.lazy(() => import("pages/private/inventory/RamAgriSalesDashboard"))
 const RamAgriInputHub = React.lazy(() => import("pages/private/ram-agri-input/RamAgriInputHub"))
+const RamAgriCounterApp = React.lazy(() => import("pages/private/ram-agri-input/counter/CounterApp"))
 const OldSalesAnalytics = React.lazy(() => import("pages/private/inventory/OldSalesAnalytics"))
 
 const Transactions = React.lazy(() => import("pages/private/transaction"))
@@ -171,6 +172,7 @@ export const PrivateRoutes = [
   { path: "/u/inventory/ram-agri-input-order/new", component: AgriInputSalesOrderPage },
   { path: "/u/inventory/ram-agri-sales-dashboard", component: RamAgriSalesDashboard },
   { path: "/u/ram-agri-input", component: RamAgriInputHub },
+  { path: "/u/ram-agri-input/counter/*", component: RamAgriCounterApp },
   { path: "/u/inventory/old-sales-analytics", component: OldSalesAnalytics },
 
   { path: "/u/settings", component: Settings },
