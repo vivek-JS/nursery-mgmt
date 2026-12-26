@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import {
   Alert,
+  Box,
   Button,
   Stack,
   Step,
@@ -103,10 +104,8 @@ export default function CounterMerchantNew() {
   };
 
   return (
-    <Stack spacing={2} maxWidth={560}>
-      <Typography variant="h6" fontWeight={800}>
-        New merchant
-      </Typography>
+    <Stack spacing={2} maxWidth={640} sx={{ pb: 10 }}>
+      <Typography sx={{ fontSize: 18, fontWeight: 700 }}>New merchant</Typography>
       <Stepper activeStep={step} alternativeLabel>
         {steps.map((s) => (
           <Step key={s}>
@@ -141,64 +140,88 @@ export default function CounterMerchantNew() {
           <TextField label="Firm" value={form.firm} onChange={(e) => set("firm", e.target.value)} />
           <TextField label="Taluka" value={form.taluka} onChange={(e) => set("taluka", e.target.value)} />
           <TextField label="District" value={form.district} onChange={(e) => set("district", e.target.value)} />
-          <Button disabled={missingBasic} variant="contained" sx={{ bgcolor: COUNTER.primary }} onClick={() => setStep(1)}>
-            Next
-          </Button>
         </Stack>
       )}
 
       {step === 1 && (
         <Stack spacing={1.5}>
-          {form.role.includes("BUYER") && (
+          {(form.role === "BUYER" || form.role === "both" || form.role === "BOTH") && (
             <>
               <TextField label="Credit limit" value={form.creditLimit} onChange={(e) => set("creditLimit", e.target.value)} />
               <TextField label="Credit days" value={form.creditDays} onChange={(e) => set("creditDays", e.target.value)} />
             </>
           )}
-          {form.role.includes("SUPPLIER") && (
+          {(form.role === "SUPPLIER" || form.role === "both" || form.role === "BOTH") && (
             <>
               <TextField label="Account no" type="password" value={form.accountNo} onChange={(e) => set("accountNo", e.target.value)} />
               <TextField label="IFSC" value={form.ifsc} onChange={(e) => set("ifsc", e.target.value.toUpperCase())} />
             </>
           )}
           <TextField label="GSTIN" value={form.gstin} onChange={(e) => set("gstin", e.target.value)} />
-          <Stack direction="row" spacing={1}>
-            <Button onClick={() => setStep(0)}>Back</Button>
-            <Button variant="contained" sx={{ bgcolor: COUNTER.primary }} onClick={() => setStep(2)}>
-              Review
-            </Button>
-          </Stack>
         </Stack>
       )}
 
       {step === 2 && (
         <Stack spacing={1.5}>
-          <Typography variant="body2" component="pre" sx={{ whiteSpace: "pre-wrap", bgcolor: "#f5f5f5", p: 1, borderRadius: 1 }}>
+          <Typography variant="body2" component="pre" sx={{ whiteSpace: "pre-wrap", bgcolor: COUNTER.surfaceLow, p: 2, borderRadius: 2, border: `1px solid ${COUNTER.line}`, fontWeight: 600 }}>
             {JSON.stringify(buildDraft(form).fields, null, 2)}
           </Typography>
           {warn && (
-            <Button variant="outlined" color="warning" onClick={() => setConfirmedSame(true)}>
+            <Button variant="outlined" color="warning" onClick={() => setConfirmedSame(true)} sx={{ fontWeight: 700 }}>
               Create anyway (same village)
             </Button>
           )}
-          <Stack direction="row" spacing={1}>
-            <Button onClick={() => setStep(1)}>Back</Button>
-            <Button
-              variant="contained"
-              disabled={saving || missingBasic}
-              sx={{ bgcolor: COUNTER.primary }}
-              onClick={submit}
-            >
-              {saving ? "Saving…" : "Send for approval"}
-            </Button>
-          </Stack>
           {missingBasic && (
-            <Typography variant="caption" color="error">
+            <Typography variant="caption" color="error" sx={{ fontWeight: 600 }}>
               Mobile, name and village required
             </Typography>
           )}
         </Stack>
       )}
+
+      <Box
+        sx={{
+          position: "fixed",
+          left: 0,
+          right: 0,
+          bottom: 0,
+          py: 1.5,
+          px: 2,
+          bgcolor: COUNTER.surface,
+          borderTop: `1px solid ${COUNTER.line}`,
+          display: "flex",
+          justifyContent: "center",
+          zIndex: 5,
+        }}
+      >
+        <Stack direction="row" spacing={1} sx={{ width: "100%", maxWidth: 640 }}>
+          {step > 0 && (
+            <Button onClick={() => setStep(step - 1)} sx={{ fontWeight: 700 }}>
+              Back
+            </Button>
+          )}
+          {step < 2 && (
+            <Button
+              variant="contained"
+              disabled={(step === 0 && missingBasic)}
+              sx={{ ml: "auto", bgcolor: COUNTER.primary, fontWeight: 700, px: 3 }}
+              onClick={() => setStep(step + 1)}
+            >
+              Next
+            </Button>
+          )}
+          {step === 2 && (
+            <Button
+              variant="contained"
+              disabled={saving || missingBasic}
+              sx={{ ml: "auto", bgcolor: COUNTER.primary, fontWeight: 700, px: 3 }}
+              onClick={submit}
+            >
+              {saving ? "Saving…" : "Send for approval"}
+            </Button>
+          )}
+        </Stack>
+      </Box>
     </Stack>
   );
 }

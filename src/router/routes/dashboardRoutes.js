@@ -17,6 +17,7 @@ import GroupsIcon from "@mui/icons-material/Groups"
 import EventNoteIcon from "@mui/icons-material/EventNote"
 import TrendingDownIcon from "@mui/icons-material/TrendingDown"
 import DashboardIcon from "@mui/icons-material/Dashboard"
+import StorefrontIcon from "@mui/icons-material/Storefront"
 import ParkIcon from "@mui/icons-material/Park"
 import AccountBalanceIcon from "@mui/icons-material/AccountBalance"
 import LocalShippingIcon from "@mui/icons-material/LocalShipping"
@@ -165,7 +166,8 @@ export const DashboardMenus = [
   new MenuPath("Field Leads", <PlaceIcon />, "/u/field-leads", null, ["SUPER_ADMIN", "SUPERADMIN", "ADMIN"]),
   new MenuPath("Field Attendance", <AccessTimeIcon />, "/u/field-attendance", null, ["SUPER_ADMIN", "SUPERADMIN", "ADMIN"]),
   new MenuPath("Rate Approvals", <PriceChangeIcon />, "/u/rate-approvals", null, ["SUPER_ADMIN", "SUPERADMIN"]),
-  new MenuPath("Ram Agri Input", <DashboardIcon />, "/u/ram-agri-input"),
+  new MenuPath("Agri Input", <StorefrontIcon />, "/u/ram-agri-input/counter"),
+  new MenuPath("Ram Agri (legacy)", <DashboardIcon />, "/u/ram-agri-input"),
   new MenuPath("Stock", <WarehouseIcon />, "/u/inventory/ram-agri-stock"),
   new MenuPath("Sell Returns", <UndoIcon />, "/u/inventory/agri-sales-returns"),
   new MenuPath("Purchase Returns", <AssignmentReturnIcon />, "/u/inventory/purchase-returns"),

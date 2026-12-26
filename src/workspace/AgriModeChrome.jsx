@@ -6,6 +6,7 @@ import { useUserData } from "utils/roleUtils"
 import WorkspaceSwitcher from "./WorkspaceSwitcher"
 import { useWorkspace } from "./WorkspaceContext"
 import {
+  AGRI_COUNTER_PATH,
   AGRI_HUB_PATH,
   AGRI_HOME_PATH,
   TAB_META,
@@ -69,7 +70,8 @@ export default function AgriModeChrome() {
 
   // Always show chrome in agri mode (hub keeps its own full header; chrome helps deep links)
   if (!isAgriMode) return null
-  if (location.pathname.startsWith(AGRI_HUB_PATH)) return null
+  if (location.pathname.startsWith(AGRI_COUNTER_PATH)) return null
+  if (location.pathname === AGRI_HUB_PATH) return null
 
   return (
     <Box

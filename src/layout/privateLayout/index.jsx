@@ -28,6 +28,7 @@ import WorkspaceTopBar from "workspace/WorkspaceTopBar"
 import InventoryNavChrome from "pages/private/inventory/InventoryNavChrome"
 import {
   ACCOUNTING_PATH,
+  AGRI_COUNTER_PATH,
   AGRI_HUB_PATH,
   AGRI_HOME_PATH,
   canSeeAgriAccounting,
@@ -605,6 +606,7 @@ export default function PrivateLayout(props) {
                   }
                   const agriMenuOk =
                     item.route === AGRI_HUB_PATH ||
+                    item.route === AGRI_COUNTER_PATH ||
                     item.route === "/u/inventory" ||
                     item.route === "/u/dashboard" ||
                     item.route === "/u/inventory/ram-agri-sales-dashboard" ||
@@ -612,7 +614,8 @@ export default function PrivateLayout(props) {
                     item.route === "/u/inventory/agri-sales-returns" ||
                     item.route === "/u/inventory/purchase-returns" ||
                     item.route === "/u/inventory/ledger" ||
-                    item.title === "Ram Agri Input" ||
+                    item.title === "Agri Input" ||
+                    item.title === "Ram Agri (legacy)" ||
                     item.title === "Inventory" ||
                     item.title === "Orders" ||
                     item.title === "Stock" ||

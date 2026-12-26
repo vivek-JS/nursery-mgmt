@@ -5,6 +5,7 @@ import { Loader } from "redux/dispatcher/Loader"
 import { useSelector } from "react-redux"
 import { NetworkManager, API } from "network/core"
 import { hasSeenTodaysQuote, markQuoteAsSeen } from "utils/quoteUtils"
+import { AGRI_COUNTER_PATH, AGRI_HUB_PATH } from "workspace/agriAccess"
 //import { Toast } from "helpers/toasts/toastHelper"
 
 export const usePrivateLayoutController = (props) => {
@@ -95,7 +96,18 @@ export const usePrivateLayoutController = (props) => {
     }
   }
 
-  const activeMenu = (item) => currentRoute.includes(item.route)
+  const activeMenu = (item) => {
+    if (item.route === AGRI_HUB_PATH) {
+      return (
+        currentRoute === AGRI_HUB_PATH ||
+        (currentRoute.startsWith(`${AGRI_HUB_PATH}/`) && !currentRoute.startsWith(AGRI_COUNTER_PATH))
+      )
+    }
+    if (item.route === AGRI_COUNTER_PATH) {
+      return currentRoute === AGRI_COUNTER_PATH || currentRoute.startsWith(`${AGRI_COUNTER_PATH}/`)
+    }
+    return currentRoute.includes(item.route)
+  }
 
   const handlePasswordChangeSuccess = () => {
     setShowPasswordModal(false)
