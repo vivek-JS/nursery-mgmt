@@ -181,13 +181,8 @@ export function readyDateOf(row) {
   )
 }
 
-/** Named sowings (Old/June, Fresh) show the name. Pending receive still shows its ready date. */
+/** Ready date stays the date. The sowing name is shown in the sow-date column. */
 export function readyDateLabel(row) {
-  const pending = row?.readyPlantsPending === true || row?.readyPlantsReceived === false
-  if (!pending) {
-    const name = String(row?.sowingName || "").trim()
-    if (name) return sowDateLabel(row)
-  }
   return fmtDay(readyDateOf(row))
 }
 

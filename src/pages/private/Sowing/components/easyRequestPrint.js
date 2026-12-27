@@ -1,5 +1,17 @@
 import { fmt, packingsOf } from "./sowingPackingUtils"
 
+function formatRequestDate(value) {
+  if (!value) return ""
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return ""
+  return date.toLocaleDateString("en-IN", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    timeZone: "Asia/Kolkata",
+  })
+}
+
 function plantsForCard(card) {
   return (
     Number(card.totalPlantsToSowWithBuffer) ||
@@ -58,6 +70,7 @@ export function buildEasyRequestPrintHtml({
       <td align="right">${fmt(c.totalPacketsInProgress || c.activeRequest?.packetsRequested || 0, 1)} pkt</td>
       <td align="right">${fmt(c.totalPlantsInProgress || 0)}</td>
       <td>${c.activeRequest?.requestNumber || "—"}</td>
+      <td>${formatRequestDate(c.activeRequest?.requestedDate || c.activeRequest?.issuedDate) || "—"}</td>
     </tr>`
     )
     .join("")
@@ -103,10 +116,10 @@ export function buildEasyRequestPrintHtml({
   <table>
     <thead>
       <tr>
-        <th>#</th><th>Plant</th><th>Subtype</th><th>Packets issued</th><th>Plants expected</th><th>Request #</th>
+        <th>#</th><th>Plant</th><th>Subtype</th><th>Packets issued</th><th>Plants expected</th><th>Request #</th><th>Request date</th>
       </tr>
     </thead>
-    <tbody>${progressRows || '<tr><td colspan="6">None</td></tr>'}</tbody>
+    <tbody>${progressRows || '<tr><td colspan="7">None</td></tr>'}</tbody>
   </table>
 </body>
 </html>`

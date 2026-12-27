@@ -65,6 +65,31 @@ function findMatchingBatch(batches, batchNumber) {
   return batches.find((b) => batchNumbersMatch(b.batchNumber, q)) || null;
 }
 
+/** Upcoming lagwad expected plants: 90% of the plants on the slip, 10% mortality. */
+function lagwadExpected(qty) {
+  const total = Math.max(0, Math.floor(Number(qty) || 0));
+  const expectedPlants = Math.floor((total * 90) / 100);
+  return { expectedPlants, expectedMortality: total - expectedPlants };
+}
+
+function rowPlants(row) {
+  return (row?.sizeSplit?.R1 || 0) + (row?.sizeSplit?.R2 || 0) + (row?.sizeSplit?.R3 || 0);
+}
+
+/** Each size is saved as its own lagwad line, so expected is split per size. */
+function rowExpectedOf(row) {
+  return ["R1", "R2", "R3"].reduce(
+    (sum, code) => {
+      const split = lagwadExpected(row?.sizeSplit?.[code] || 0);
+      return {
+        expectedPlants: sum.expectedPlants + split.expectedPlants,
+        expectedMortality: sum.expectedMortality + split.expectedMortality,
+      };
+    },
+    { expectedPlants: 0, expectedMortality: 0 }
+  );
+}
+
 export default function WhatsAppPendingLagwadDialog({ refreshToken = 0, onApproved }) {
   const isOfficeAdmin = useIsOfficeAdmin();
   const isSuperAdmin = useIsSuperAdmin();
@@ -284,10 +309,14 @@ export default function WhatsAppPendingLagwadDialog({ refreshToken = 0, onApprov
     }
   };
 
-  const grandTotal = draft.items.reduce(
-    (s, it) => s + (it.sizeSplit?.R1 || 0) + (it.sizeSplit?.R2 || 0) + (it.sizeSplit?.R3 || 0),
-    0
-  );
+  const grandTotal = draft.items.reduce((s, it) => s + rowPlants(it), 0);
+  const grandExpected = draft.items.reduce((s, it) => {
+    const split = rowExpectedOf(it);
+    return {
+      expectedPlants: s.expectedPlants + split.expectedPlants,
+      expectedMortality: s.expectedMortality + split.expectedMortality,
+    };
+  }, { expectedPlants: 0, expectedMortality: 0 });
 
   return (
     <Dialog
@@ -306,9 +335,15 @@ export default function WhatsAppPendingLagwadDialog({ refreshToken = 0, onApprov
             <Chip size="small" color="success" label={`${activeIdx + 1} of ${slips.length}`} />
           </Stack>
           <Stack direction="row" alignItems="center" spacing={0.5}>
-            <Typography variant="subtitle2" fontWeight={700} color="success.dark">
-              Total: {grandTotal.toLocaleString("en-IN")} plants
-            </Typography>
+            <Stack alignItems="flex-end" spacing={0}>
+              <Typography variant="subtitle2" fontWeight={700} color="success.dark">
+                Total: {grandTotal.toLocaleString("en-IN")} plants
+              </Typography>
+              <Typography variant="caption" fontWeight={700} color="success.dark">
+                Expected {grandExpected.expectedPlants.toLocaleString("en-IN")} · Exp. mortality{" "}
+                {grandExpected.expectedMortality.toLocaleString("en-IN")}
+              </Typography>
+            </Stack>
             <Tooltip title="Minimize">
               <IconButton
                 size="small"
@@ -356,7 +391,8 @@ export default function WhatsAppPendingLagwadDialog({ refreshToken = 0, onApprov
           {draft.items.map((row, idx) => {
             const plantObj = plants.find((p) => String(p._id) === String(row.plantId));
             const subtypes = plantObj?.subtypes || [];
-            const rowTotal = (row.sizeSplit?.R1 || 0) + (row.sizeSplit?.R2 || 0) + (row.sizeSplit?.R3 || 0);
+            const rowTotal = rowPlants(row);
+            const rowExpected = rowExpectedOf(row);
             return (
               <Paper key={row._id || idx} variant="outlined" sx={{ p: 1.5, borderRadius: 2 }}>
                 <Stack spacing={1.25}>
@@ -515,6 +551,26 @@ export default function WhatsAppPendingLagwadDialog({ refreshToken = 0, onApprov
                     <TextField size="small" label="R3" type="number" value={row.sizeSplit?.R3 ?? 0} onChange={(e) => updateSplit(idx, "R3", e.target.value)} sx={{ width: 100 }} />
                     <TextField size="small" label="Cavity" type="number" value={row.cavity ?? 104} onChange={(e) => updateItem(idx, { cavity: Number(e.target.value) || 104 })} sx={{ width: 90 }} />
                   </Stack>
+                  <Typography variant="body2" fontWeight={700} color="success.dark">
+                    Expected plants {rowExpected.expectedPlants.toLocaleString("en-IN")} · Exp. mortality{" "}
+                    {rowExpected.expectedMortality.toLocaleString("en-IN")}
+                  </Typography>
+                  {["R1", "R2", "R3"].some((code) => (row.sizeSplit?.[code] || 0) > 0) ? (
+                    <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
+                      {["R1", "R2", "R3"].map((code) => {
+                        const qty = row.sizeSplit?.[code] || 0;
+                        if (qty < 1) return null;
+                        const split = lagwadExpected(qty);
+                        return (
+                          <Chip
+                            key={code}
+                            size="small"
+                            label={`${code} expected ${split.expectedPlants.toLocaleString("en-IN")} · mortality ${split.expectedMortality.toLocaleString("en-IN")}`}
+                          />
+                        );
+                      })}
+                    </Stack>
+                  ) : null}
                 </Stack>
               </Paper>
             );

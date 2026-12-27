@@ -112,16 +112,36 @@ function readyDaysForSize(batch, size) {
   return specific > 0 ? specific : base
 }
 
-function readyDateLabel(batch, sowDate, lines) {
-  if (!batch || !ymd(sowDate)) return ""
-  const sizes = (lines || []).map((line) => line.size).filter(Boolean)
-  const rows = (sizes.length ? sizes : ["R1"]).map((size) => ({
-    size,
-    date: addDays(sowDate, readyDaysForSize(batch, size)),
-  }))
-  const unique = [...new Set(rows.map((row) => row.date).filter(Boolean))]
-  if (unique.length <= 1) return unique[0] || ""
-  return rows.map((row) => `${row.size} ${row.date}`).join(" · ")
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+
+function fmtSlipDate(value) {
+  const start = ymd(value)
+  if (!start) return ""
+  const [year, month, day] = start.split("-").map(Number)
+  return `${day}-${MONTHS[month - 1]}-${year}`
+}
+
+function parseSlipDate(value) {
+  const text = String(value || "").trim()
+  if (!text) return ""
+  const iso = ymd(text)
+  if (iso) return iso
+  const named = text.match(/^(\d{1,2})[-/\s]([A-Za-z]{3})[-/\s](\d{4})$/)
+  if (named) {
+    const month = MONTHS.findIndex((name) => name.toLowerCase() === named[2].toLowerCase()) + 1
+    if (month > 0) return `${named[3]}-${String(month).padStart(2, "0")}-${String(named[1]).padStart(2, "0")}`
+  }
+  const dmy = text.match(/^(\d{1,2})[./-](\d{1,2})[./-](\d{2,4})$/)
+  if (!dmy) return ""
+  let year = Number(dmy[3])
+  if (year < 100) year += 2000
+  return `${year}-${String(dmy[2]).padStart(2, "0")}-${String(dmy[1]).padStart(2, "0")}`
+}
+
+function readyDateLabel(sowDate, readyDays) {
+  const days = Math.floor(Number(readyDays) || 0)
+  if (!ymd(sowDate) || days < 1) return ""
+  return fmtSlipDate(addDays(sowDate, days))
 }
 
 function blankForm(slip) {
@@ -132,6 +152,8 @@ function blankForm(slip) {
     ladies: String(slip.laboursLadies ?? 0),
     gents: String(slip.laboursGents ?? 0),
     sowDate: ymd(slip.sowDate),
+    sowDateText: fmtSlipDate(slip.sowDate),
+    readyDays: "",
     lines: (slip.lines || []).map((line) => ({
       size: line.size,
       plants: String(line.plants ?? ""),
@@ -223,6 +245,7 @@ export default function WhatsAppPendingPrimaryDialog({ canApprove }) {
           if (batch) {
             next.batchId = batch._id
             next.batchNumber = batch.batchNumber
+            if (!next.readyDays) next.readyDays = String(readyDaysForSize(batch, "R1"))
             setBatchMissing(false)
           } else if (!next.batchId) {
             setBatchMissing(true)
@@ -266,6 +289,7 @@ export default function WhatsAppPendingPrimaryDialog({ canApprove }) {
           laboursLadies: form.ladies,
           laboursGents: form.gents,
           sowDate: form.sowDate,
+          readyDays: form.readyDays,
           lines: form.lines.map((line) => ({
             size: line.size,
             plants: line.plants,
@@ -318,14 +342,14 @@ export default function WhatsAppPendingPrimaryDialog({ canApprove }) {
   const trays = totalBottles > 0 ? totalBottles / 30 : whole(slip.trays)
   const people = whole(form.ladies) + whole(form.gents)
   const perPerson = people > 0 && totalPlants > 0 ? Math.round(totalPlants / people) : 0
-  const readyDate = slip.kind === "lagwad" ? readyDateLabel(selectedBatch, form.sowDate, form.lines) : ""
+  const readyDate = slip.kind === "lagwad" ? readyDateLabel(form.sowDate, form.readyDays) : ""
 
   return (
     <Dialog
       open
       disableEscapeKeyDown
       onClose={() => {}}
-      maxWidth="sm"
+      maxWidth="md"
       fullWidth
       sx={{ zIndex: 200000 }}
     >
@@ -397,12 +421,26 @@ export default function WhatsAppPendingPrimaryDialog({ canApprove }) {
               <TextField
                 label={slip.kind === "receive" ? "Inward date" : "Lagwad date"}
                 size="small"
-                type="date"
-                value={form.sowDate}
+                value={form.sowDateText || fmtSlipDate(form.sowDate)}
                 onChange={(event) =>
-                  setForm((current) => (current ? { ...current, sowDate: event.target.value } : current))
+                  setForm((current) =>
+                    current
+                      ? {
+                          ...current,
+                          sowDateText: event.target.value,
+                          sowDate: parseSlipDate(event.target.value) || current.sowDate,
+                        }
+                      : current
+                  )
                 }
-                InputLabelProps={{ shrink: true }}
+                onBlur={() =>
+                  setForm((current) => {
+                    if (!current) return current
+                    const parsed = parseSlipDate(current.sowDateText) || current.sowDate
+                    return { ...current, sowDate: parsed, sowDateText: fmtSlipDate(parsed) }
+                  })
+                }
+                placeholder="18-Dec-2026"
                 fullWidth
               />
               {slip.kind === "lagwad" ? (
@@ -411,11 +449,9 @@ export default function WhatsAppPendingPrimaryDialog({ canApprove }) {
                   size="small"
                   value={readyDate}
                   helperText={
-                    selectedBatch
-                      ? readyDate.includes("R")
-                        ? "Each size uses its batch ready days"
-                        : `Lagwad date + ${readyDaysForSize(selectedBatch, "R1")} days`
-                      : "Select batch to calculate"
+                    form.readyDays
+                      ? `Lagwad date + ${form.readyDays} days`
+                      : "Enter ready days to calculate"
                   }
                   InputProps={{ readOnly: true }}
                   fullWidth
@@ -423,7 +459,9 @@ export default function WhatsAppPendingPrimaryDialog({ canApprove }) {
               ) : null}
             </Stack>
           ) : null}
+          <Stack direction="row" spacing={1} alignItems="flex-start">
           <Autocomplete
+            sx={{ flex: 1.4 }}
             options={batches}
             value={batches.find((row) => String(row._id) === String(form.batchId)) || null}
             onChange={(_, value) => {
@@ -434,6 +472,7 @@ export default function WhatsAppPendingPrimaryDialog({ canApprove }) {
                       ...current,
                       batchId: value?._id || "",
                       batchNumber: value?.batchNumber || "",
+                      readyDays: value ? String(readyDaysForSize(value, "R1")) : current.readyDays,
                     }
                   : current
               )
@@ -518,6 +557,7 @@ export default function WhatsAppPendingPrimaryDialog({ canApprove }) {
               ) : null}
             </Stack>
           ))}
+          </Stack>
         </Stack>
       </DialogContent>
       <DialogActions sx={{ px: 3, py: 2, borderTop: "1px solid #e2e8f0", justifyContent: "space-between" }}>

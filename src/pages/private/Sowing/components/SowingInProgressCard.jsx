@@ -2,6 +2,18 @@ import React from "react"
 import { Box, Typography, Stack, Chip, Button, CircularProgress } from "@mui/material"
 import { fmt } from "./sowingPackingUtils"
 
+function formatRequestDate(value) {
+  if (!value) return ""
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return ""
+  return date.toLocaleDateString("en-IN", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    timeZone: "Asia/Kolkata",
+  })
+}
+
 /** Compact card for accepted / issued requests — click to see linked orders / excess */
 export default function SowingInProgressCard({
   card,
@@ -24,6 +36,8 @@ export default function SowingInProgressCard({
     Boolean(req?.isExcessiveSowing) || Boolean(card?.isExcessiveSowing)
   const excess = flaggedExcess && linkedCount === 0
   const excessWithCover = flaggedExcess && linkedCount > 0
+  const requestDate = formatRequestDate(req?.requestedDate || req?.issuedDate)
+  const issuedToday = Boolean(req?.isIssuedToday)
 
   return (
     <Box
@@ -66,7 +80,15 @@ export default function SowingInProgressCard({
           </Typography>
           <Typography variant="caption" color="text.secondary">
             {req?.requestNumber || "—"}
-            {req?.isIssuedToday ? " · issued today" : ""}
+            {requestDate ? (
+              <>
+                {" · "}
+                <Typography component="span" variant="caption" fontWeight={800} color="text.primary">
+                  {requestDate}
+                </Typography>
+              </>
+            ) : null}
+            {issuedToday ? " · issued today" : ""}
             {" · tap for "}
             {excess ? "excess" : "covered orders"}
           </Typography>

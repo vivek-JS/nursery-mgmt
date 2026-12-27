@@ -5,9 +5,10 @@ test("a named sowing shows Old instead of the sow date", () => {
   expect(sowDateLabel({ subtypeName: "Bhujang", sowingDate: "2026-01-08" })).toBe("8 Jan 2026")
 })
 
-test("a named sowing hides the ready date", () => {
-  expect(readyDateLabel({ sowingName: "june", plantReadyDate: "19-11-2026" })).toBe("Old/June")
-  expect(readyDateLabel({ sowingName: "Fresh", plantReadyDate: "19-11-2026" })).toBe("Fresh")
+test("a named sowing still shows the ready date", () => {
+  expect(readyDateLabel({ sowingName: "june", plantReadyDate: "19-11-2026" })).toBe("19 Nov 2026")
+  expect(readyDateLabel({ sowingName: "Fresh", plantReadyDate: "19-11-2026" })).toBe("19 Nov 2026")
+  expect(readyDateLabel({ sowingName: "GH ready", plantReadyDate: "20-12-2026" })).toBe("20 Dec 2026")
   expect(readyDateLabel({ plantReadyDate: "19-11-2026" })).toBe("19 Nov 2026")
 })
 

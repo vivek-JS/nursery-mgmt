@@ -224,28 +224,50 @@ function todoVariety(bundle, lang = "mr") {
   return { total, rows: orders.map((o) => o.row), lines }
 }
 
-/** "*लागवड झाली पाहिजे*" — crop-wise to-do sowing plan with delivery windows. */
+/** "*लागवड झाली पाहिजे*" — short variety totals, then crop-wise order detail. */
 export function buildTodoSection(bundles = [], lang = "mr") {
   const plantBlocks = []
-  for (const group of groupBundles(bundles)) {
+  const summaryLines = []
+  const groups = groupBundles(bundles)
+  const multiCrop = groups.filter((group) =>
+    group.bundles.some((b) => todoVariety(b, lang))
+  ).length > 1
+
+  for (const group of groups) {
     const varieties = group.bundles
       .map((b) => ({ card: b.card, block: todoVariety(b, lang) }))
       .filter((v) => v.block)
       .sort((a, b) => String(a.card.subtypeName).localeCompare(String(b.card.subtypeName)))
     if (!varieties.length) continue
 
+    const crop = cropName(group.plantName, lang)
+    for (const v of varieties) {
+      const variety = varietyName(v.card.subtypeName, lang)
+      const label = multiCrop ? `${crop} ${variety}` : variety
+      summaryLines.push(`${label} - ${fmtNum(v.block.total)}`)
+    }
+
     const total = varieties.reduce((s, v) => s + v.block.total, 0)
     const countLabel =
       lang === "en"
         ? `Total *${fmtNum(total)}* plants · ${varieties.length} variet${varieties.length === 1 ? "y" : "ies"}`
         : `एकूण *${fmtNum(total)}* रोपे · ${varieties.length} वाण`
-    const header = [`*${cropName(group.plantName, lang)}*`, countLabel]
+    const header = [`*${crop}*`, countLabel]
     const varietyText = varieties.map((v) => v.block.lines.join("\n")).join("\n\n")
     plantBlocks.push(`${header.join("\n")}\n\n${varietyText}`)
   }
   if (!plantBlocks.length) return ""
   const title = lang === "en" ? "*Sowing Needed*" : "*लागवड झाली पाहिजे*"
-  return [title, "", plantBlocks.join(`\n\n${PLANT_SEPARATOR}\n\n`)].join("\n")
+  const dateLabel = todaySlipDate()
+  return [
+    title,
+    lang === "en" ? `Date ${dateLabel}` : `दि. ${dateLabel}`,
+    ...summaryLines,
+    "",
+    PLANT_SEPARATOR,
+    "",
+    plantBlocks.join(`\n\n${PLANT_SEPARATOR}\n\n`),
+  ].join("\n")
 }
 
 function excessPlantsOf(it) {

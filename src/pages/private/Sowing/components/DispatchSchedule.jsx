@@ -212,6 +212,30 @@ function placeLine(order) {
   return [order.village, order.taluka, order.district].filter(Boolean).join(" · ") || "—"
 }
 
+function GhTag({ label }) {
+  if (!label) return null
+  return (
+    <Box
+      component="span"
+      sx={{
+        ml: 0.75,
+        px: 0.7,
+        py: 0.1,
+        borderRadius: 999,
+        fontSize: 10.5,
+        fontWeight: 900,
+        letterSpacing: 0.3,
+        bgcolor: "#fff7ed",
+        color: "#c2410c",
+        border: "1px solid #fdba74",
+        verticalAlign: "middle",
+      }}
+    >
+      {label}
+    </Box>
+  )
+}
+
 function OrderCard({ order }) {
   const covered = order.cover === "Covered"
   return (
@@ -231,6 +255,7 @@ function OrderCard({ order }) {
       <Box sx={{ minWidth: 0 }}>
         <Typography sx={{ fontSize: 14, fontWeight: 900, color: INK, lineHeight: 1.25 }}>
           {order.farmerName || "Farmer"}
+          <GhTag label={order.ghTag} />
         </Typography>
         <Typography sx={{ mt: 0.35, fontSize: 12, fontWeight: 800, color: "#1d4ed8" }}>
           {order.salespersonName || "No salesperson"}
@@ -299,7 +324,10 @@ function StockList({ stock, stockLabel, sowingAllowed }) {
           }}
         >
           <Box sx={{ minWidth: 0 }}>
-            <Typography sx={{ fontSize: 13, fontWeight: 800, color: INK }}>{entry.title || stockLabel}</Typography>
+            <Typography sx={{ fontSize: 13, fontWeight: 800, color: INK }}>
+              {entry.title || stockLabel}
+              <GhTag label={entry.ghTag} />
+            </Typography>
             <Typography sx={{ fontSize: 11.5, fontWeight: 700, color: MUTED }}>
               {[entry.subtitle, entry.shed && entry.shed !== entry.subtitle ? entry.shed : "", entry.readyDate ? `Ready ${entry.readyDate}` : ""]
                 .filter(Boolean)
@@ -409,16 +437,17 @@ export default function DispatchSchedule() {
   const [windowDays, setWindowDays] = useState(10)
   const [customDays, setCustomDays] = useState("10")
   const [customMode, setCustomMode] = useState(false)
+  const [dateMode, setDateMode] = useState(false)
   const [hiddenVarieties, setHiddenVarieties] = useState(() => new Set())
   const [detail, setDetail] = useState(null)
 
-  const load = useCallback(async (days = windowDays, bust = false) => {
+  const load = useCallback(async (days = windowDays, bust = false, split = dateMode ? "date" : "days") => {
     setLoading(true)
     setError("")
     try {
       const res = await NetworkManager(API.sowing.GET_DISPATCH_SCHEDULE).request(
         {},
-        { windowDays: days, ...(bust ? { _t: Date.now() } : {}) }
+        { windowDays: days, split, ...(bust ? { _t: Date.now() } : {}) }
       )
       if (res?.data?.success) setData(res.data)
       else setError(res?.data?.message || "Could not load the dispatch schedule")
@@ -428,11 +457,11 @@ export default function DispatchSchedule() {
     } finally {
       setLoading(false)
     }
-  }, [windowDays])
+  }, [windowDays, dateMode])
 
   useEffect(() => {
-    load(windowDays)
-  }, [load, windowDays])
+    load(windowDays, false, dateMode ? "date" : "days")
+  }, [load, windowDays, dateMode])
 
   const crop = useMemo(() => (data?.crops || []).find((row) => row.key === cropKey) || null, [data, cropKey])
   const varieties = useMemo(
@@ -447,7 +476,7 @@ export default function DispatchSchedule() {
 
   useEffect(() => {
     setDetail(null)
-  }, [windowDays])
+  }, [windowDays, dateMode])
 
   const totals = useMemo(() => (crop ? varietyTotals(crop, varieties) : {}), [crop, varieties])
   const updatedAt = data?.generatedAt
@@ -457,9 +486,15 @@ export default function DispatchSchedule() {
   const applyDays = (days) => {
     const next = Math.min(30, Math.max(1, Math.floor(Number(days) || 0)))
     if (!next) return
+    setDateMode(false)
     setCustomDays(String(next))
     setCustomMode(!DAY_CHIPS.includes(next))
     setWindowDays(next)
+  }
+
+  const applyDate = () => {
+    setDateMode(true)
+    setCustomMode(false)
   }
 
   const toggleVariety = (key) => {
@@ -529,7 +564,7 @@ export default function DispatchSchedule() {
           {updatedAt ? (
             <Typography sx={{ fontSize: 12, color: MUTED, fontWeight: 700 }}>Updated {updatedAt}</Typography>
           ) : null}
-          <IconButton onClick={() => load(windowDays, true)} disabled={loading} aria-label="Refresh schedule" sx={{ bgcolor: "#fff", border: `1px solid ${LINE}` }}>
+          <IconButton onClick={() => load(windowDays, true, dateMode ? "date" : "days")} disabled={loading} aria-label="Refresh schedule" sx={{ bgcolor: "#fff", border: `1px solid ${LINE}` }}>
             <RefreshIcon fontSize="small" />
           </IconButton>
           <Button
@@ -556,7 +591,7 @@ export default function DispatchSchedule() {
             <Stack direction="row" spacing={0.75} alignItems="center" flexWrap="wrap" useFlexGap>
               <Typography sx={{ fontSize: 11, fontWeight: 900, color: MUTED, letterSpacing: 0.4, textTransform: "uppercase" }}>Days</Typography>
               {DAY_CHIPS.map((days) => {
-                const selected = !customMode && windowDays === days
+                const selected = !dateMode && !customMode && windowDays === days
                 return (
                   <Chip
                     key={days}
@@ -572,6 +607,17 @@ export default function DispatchSchedule() {
                   />
                 )
               })}
+              <Chip
+                label="Date"
+                onClick={applyDate}
+                sx={{
+                  fontWeight: 800,
+                  height: 28,
+                  bgcolor: dateMode ? INK : "#fff",
+                  color: dateMode ? "#fff" : INK,
+                  border: `1px solid ${dateMode ? INK : LINE}`,
+                }}
+              />
               <TextField
                 size="small"
                 value={customDays}
@@ -579,7 +625,7 @@ export default function DispatchSchedule() {
                 onKeyDown={(event) => {
                   if (event.key === "Enter") applyDays(customDays)
                 }}
-                onBlur={() => customDays && applyDays(customDays)}
+                onBlur={() => !dateMode && customDays && applyDays(customDays)}
                 inputProps={{ "aria-label": "Custom interval days", inputMode: "numeric" }}
                 placeholder="Days"
                 sx={{
@@ -740,9 +786,13 @@ export default function DispatchSchedule() {
                       >
                         <Typography sx={{ fontWeight: 800, fontSize: 13, color: INK }}>{period.label}</Typography>
                         {period.current ? (
-                          <Typography sx={{ fontSize: 10.5, fontWeight: 800, color: "#b45309" }}>Now · {windowDays} days</Typography>
+                          <Typography sx={{ fontSize: 10.5, fontWeight: 800, color: "#b45309" }}>
+                            {dateMode || data?.split === "date" ? `Now · ${period.label}` : `Now · ${windowDays} days`}
+                          </Typography>
                         ) : (
-                          <Typography sx={{ fontSize: 10.5, fontWeight: 700, color: MUTED }}>{windowDays} days</Typography>
+                          <Typography sx={{ fontSize: 10.5, fontWeight: 700, color: MUTED }}>
+                            {dateMode || data?.split === "date" ? "Month split" : `${windowDays} days`}
+                          </Typography>
                         )}
                       </TableCell>
                       {varieties.map((variety) => {

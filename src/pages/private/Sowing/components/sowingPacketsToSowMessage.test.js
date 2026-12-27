@@ -27,6 +27,10 @@ test("to-do sowing message outputs लागवड झाली पाहिज�
   })
 
   expect(text).toContain("*लागवड झाली पाहिजे*")
+  expect(text).toMatch(/दि\. \d{2}\/\d{2}\/\d{2}/)
+  expect(text).toContain("प्रचंड - 5,600")
+  expect(text.indexOf("प्रचंड - 5,600")).toBeLessThan(text.indexOf("────────"))
+  expect(text.indexOf("────────")).toBeLessThan(text.indexOf("*टरबूज*"))
   expect(text).toContain("*टरबूज*")
   expect(text).toContain("*प्रचंड* — *5,600* (+12%)")
   expect(text).toContain("#3567 · 5,600 · 01 Nov → 07 Nov · 3 दिवस उशीर झाला आहे")
@@ -65,6 +69,11 @@ test("sowing-needed section matches the crop / variety / order layout", () => {
   })
 
   expect(text).toContain("*लागवड झाली पाहिजे*")
+  expect(text).toContain("खरबूज लायलपूर - 14,560")
+  expect(text).toContain("टरबूज Bhujang - 10,080")
+  expect(text).toContain("टरबूज Ganraj_555 - 8,736")
+  expect(text.indexOf("खरबूज लायलपूर - 14,560")).toBeLessThan(text.indexOf("────────"))
+  expect(text.indexOf("────────")).toBeLessThan(text.indexOf("*खरबूज*"))
   expect(text).toContain("*खरबूज*\nएकूण *14,560* रोपे · 1 वाण")
   expect(text).toContain("*लायलपूर* — *14,560* (+12%)\n#4806 · 14,560 · 06 Dec · 2 दिवस उशीर झाला आहे")
   expect(text).toContain("────────")
@@ -134,8 +143,11 @@ test("Muskmelon uses 12%, Papaya 15 no uses 40%, other plants use 15%", () => {
     lang: "en",
     rows: [{ orderNumber: "91", numberOfPlants: 1000, daysUntilSow: 2 }],
   })
+  expect(melon).toContain("Vijay - 1,120")
   expect(melon).toContain("*Vijay* — *1,120* (+12%)")
+  expect(papaya).toContain("15 no - 1,400")
   expect(papaya).toContain("*15 no* — *1,400* (+40%)")
+  expect(chilli).toContain("Impact - 1,150")
   expect(chilli).toContain("*Impact* — *1,150* (+15%)")
 })
 

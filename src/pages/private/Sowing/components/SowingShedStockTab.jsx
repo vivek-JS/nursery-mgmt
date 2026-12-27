@@ -66,7 +66,7 @@ const C = {
 const FILTERS = [
   { value: "stock", label: "With stock" },
   { value: "ready", label: "Current (ready)" },
-  { value: "expected", label: "Expected (not ready)" },
+  { value: "expected", label: "Expected" },
   { value: "all", label: "All" },
 ]
 
@@ -177,7 +177,7 @@ function buildGonePopup(scope, data) {
       gone: n(line.gone),
       toOrders,
       destroyed: n(line.destroyed),
-      otherGone: Math.max(0, n(line.gone) - toOrders - n(line.destroyed)),
+      otherGone: n(line.otherGone),
       showShed: false,
       showBatch: false,
       rows,
@@ -202,17 +202,41 @@ function relDays(days) {
   return days > 0 ? `in ${days}d` : `${Math.abs(days)}d ago`
 }
 
-/** Expected plants grouped by the day they become ready, earliest first. */
+/** Plants on one line for "Gets ready" — API readyScheduleQty (same as board Remaining when not ready). */
+function scheduleQtyOnLine(line) {
+  if (line.readyScheduleQty != null && line.readyScheduleQty !== "") return n(line.readyScheduleQty)
+  return n(line.remaining)
+}
+
 function buildSchedule(lines, today) {
   const byDay = new Map()
   lines.forEach((line) => {
-    if (line.expected <= 0) return
+    const qty = scheduleQtyOnLine(line)
+    if (qty <= 0) return
     const key = line.readyDay || "none"
     const entry = byDay.get(key) || { day: line.readyDay, qty: 0, days: line.readyDay ? dayDiff(today, line.readyDay) : null }
-    entry.qty += line.expected
+    entry.qty += qty
     byDay.set(key, entry)
   })
   return [...byDay.values()].sort((a, b) => (a.day && b.day ? a.day.localeCompare(b.day) : a.day ? -1 : b.day ? 1 : 0))
+}
+
+/** API schedule uses readyDay; table chips use day + days. */
+function normalizeScheduleItem(item, today) {
+  if (!item) return null
+  const day = item.day || item.readyDay || null
+  return {
+    day,
+    qty: n(item.qty),
+    days: item.days != null ? item.days : item.daysToReady != null ? item.daysToReady : day ? dayDiff(today, day) : null,
+  }
+}
+
+function normalizeSchedule(apiSchedule, lines, today) {
+  if (Array.isArray(apiSchedule) && apiSchedule.length) {
+    return apiSchedule.map((item) => normalizeScheduleItem(item, today)).filter(Boolean)
+  }
+  return buildSchedule(lines, today)
 }
 
 /**
@@ -229,38 +253,45 @@ function enrichData(sheds, today) {
         return {
           ...line,
           current: n(line.current),
-          expected: n(line.expected),
+          expected: ready ? 0 : n(line.expected),
+          expectedMortality: n(line.expectedMortality),
           readyDay,
           daysToReady: ready ? 0 : readyDay ? dayDiff(day, readyDay) : null,
         }
       })
-      const schedule = buildSchedule(lines, day)
-      const nextReady = schedule.find((item) => item.day) || null
+      const schedule = normalizeSchedule(batch.schedule, lines, day)
+      const nextReady = batch.nextReady
+        ? normalizeScheduleItem(batch.nextReady, day)
+        : schedule.find((item) => item.day) || null
+      const expected = lines.reduce((acc, line) => acc + (line.oldStock ? 0 : line.expected), 0)
       return {
         ...batch,
         shed: shed.shed,
         lines,
         orders: batch.orders || [],
-        current: n(batch.current),
-        expected: n(batch.expected),
+        current: lines.reduce((acc, line) => acc + line.current, 0),
+        expected,
         schedule,
         nextReady,
-        nextReadyDay: nextReady ? nextReady.day : null,
+        nextReadyDay: nextReady ? nextReady.day : batch.nextReadyDay || null,
       }
     })
-    const schedule = buildSchedule(
+    const schedule = normalizeSchedule(
+      shed.schedule,
       batches.flatMap((batch) => batch.lines),
       day
     )
-    const nextReady = schedule.find((item) => item.day) || null
+    const nextReady = shed.nextReady
+      ? normalizeScheduleItem(shed.nextReady, day)
+      : schedule.find((item) => item.day) || null
     return {
       ...shed,
       batches,
-      current: n(shed.current),
-      expected: n(shed.expected),
+      current: batches.reduce((acc, batch) => acc + n(batch.current), 0),
+      expected: batches.reduce((acc, batch) => acc + n(batch.expected), 0),
       schedule,
       nextReady,
-      nextReadyDay: nextReady ? nextReady.day : null,
+      nextReadyDay: nextReady ? nextReady.day : shed.nextReadyDay || null,
     }
   })
 }
@@ -341,6 +372,14 @@ const destroyedCol = {
   total: (rows) => fmt(sumOf(rows, "destroyed")),
 }
 
+const mortalityCol = {
+  key: "expectedMortality",
+  label: "Mortality",
+  numeric: true,
+  render: (r) => <Num value={r.expectedMortality} color={C.muted} />,
+  total: (rows) => fmt(sumOf(rows, "expectedMortality")),
+}
+
 const returnedCol = {
   key: "returned",
   label: "Returned",
@@ -394,7 +433,7 @@ function Legend() {
     ["Remaining", "#22c55e"],
     ["To orders", C.orders],
     ["Destroyed", C.destroyed],
-    ["Other gone", "#f59e0b"],
+    ["Earlier / unlinked out", "#f59e0b"],
   ]
   return (
     <Stack direction="row" spacing={1.5} flexWrap="wrap" useFlexGap>
@@ -455,6 +494,7 @@ function SummaryStrip({ totals, onGoneClick }) {
   if (!totals) return null
   const current = n(totals.current)
   const expected = n(totals.expected)
+  const mortality = n(totals.expectedMortality)
   const tiles = [
     { label: "Sheds", value: totals.sheds, color: C.ink },
     { label: "Sowed", value: totals.sowed, color: C.sowed, hint: "Plants lagwad-ed into sheds that still have stock." },
@@ -465,14 +505,15 @@ function SummaryStrip({ totals, onGoneClick }) {
       label: "Gone",
       value: totals.gone,
       color: C.gone,
-      hint: "Sowed (+ returned) minus remaining. Click to see orders, dispatch date and load date.",
+      hint: "Plants out this Sunday onward (to orders + destroyed). Older loads stay in the popup. Click for dispatch and load dates.",
       onClick: n(totals.gone) && onGoneClick ? onGoneClick : undefined,
     },
     { label: "To orders", value: totals.toOrders, color: C.orders, hint: "Plants loaded against orders from this Sunday (IST). Older loads stay in Gone details." },
     { label: "Destroyed", value: totals.destroyed, color: C.destroyed, hint: "Gone plants recorded as destroyed (dead / damaged / old stock)." },
-    { label: "Remaining", value: totals.remaining, color: C.remaining, hint: "Plants still in the sheds." },
-    { label: "Current", value: current, color: C.current, hint: "Ready now and can be sold or dispatched today." },
-    { label: "Expected", value: expected, color: C.expected, hint: "Not ready yet, after 10% mortality. Ready plants not counted as Current stay here. Open a row to see the date each entry gets ready." },
+    { label: "Remaining", value: totals.remaining, color: C.remaining, hint: "Sellable left: Expected (90% sowed) − out. Mortality is separate. Physical stock is physicalRemaining on each line." },
+    { label: "Current", value: current, color: C.current, hint: "Ready now — sellable after 10% mortality, capped by slot sync." },
+    { label: "Expected", value: expected, color: C.expected, hint: "Not ready lines only — 90% of lagwad sowed (fixed). Ready lines show 0. Gets ready uses 90% of remaining." },
+    { label: "Mortality", value: mortality, color: C.muted, hint: "Not ready: Expected is 90% of sowed, Mortality is 10% of sowed (fixed at lagwad). Remaining is physical stock left." },
   ]
   return (
     <Box sx={{ display: "grid", gridTemplateColumns: { xs: "repeat(2, 1fr)", md: "repeat(4, 1fr)", xl: `repeat(${tiles.length}, 1fr)` }, gap: 1.25, mb: 2 }}>
@@ -699,6 +740,7 @@ const entryColumns = [
   destroyedCol,
   { key: "remaining", label: "Remaining", numeric: true, render: (r) => <Num value={r.remaining} color={C.remaining} />, total: (rows) => fmt(sumOf(rows, "remaining")) },
   { key: "current", label: "Current", numeric: true, bg: C.currentBg, render: (r) => <Num value={r.current} color={C.current} />, total: (rows) => fmt(sumOf(rows, "current")) },
+  mortalityCol,
   { key: "expected", label: "Expected", numeric: true, bg: C.expectedBg, render: (r) => <Num value={r.expected} color={C.expected} />, total: (rows) => fmt(sumOf(rows, "expected")) },
 ]
 
@@ -725,7 +767,7 @@ function gonePopupColumns(popup) {
   columns.push(
     { key: "orderNumber", label: "Order", sortValue: (r) => r.orderNumber ?? r.orderId, render: (r) => (r.orderNumber ? `#${r.orderNumber}` : r.orderId || "—") },
     { key: "farmerName", label: "Farmer", sortValue: (r) => r.farmerName || "", render: (r) => r.farmerName || "—" },
-    { key: "plants", label: "Plants", numeric: true, render: (r) => <Num value={r.plants} color={C.orders} />, total: (rows) => fmt(sumOf(currentWeekLoads(rows), "plants")) },
+    { key: "plants", label: "Plants", numeric: true, render: (r) => <Num value={r.plants} color={C.orders} />, total: (rows) => fmt(sumOf(rows, "plants")) },
     { key: "dispatchedAt", label: "Dispatched", sortValue: (r) => r.dispatchedAt || "", render: (r) => formatDateTime(r.dispatchedAt) },
     {
       key: "loadedAt",
@@ -759,10 +801,10 @@ function GoneOrdersDialog({ popup, onClose }) {
         {popup ? (
           <>
             <Typography variant="body2" color={C.muted} fontWeight={700} mb={1.25}>
-              Gone {fmt(popup.gone)} · to orders {fmt(popup.toOrders)}
+              Gone {fmt(popup.gone)} (this Sunday onward) · to orders {fmt(popup.toOrders)}
               {n(popup.destroyed) ? ` · destroyed ${fmt(popup.destroyed)}` : ""}
-              {n(popup.otherGone) ? ` · other gone ${fmt(popup.otherGone)}` : ""}
-              . To orders counts loads from this Sunday (IST) only; older rows are kept below. Dispatched is the vehicle date; loaded is the shed WhatsApp load date.
+              {n(popup.otherGone) ? ` · earlier / unlinked out ${fmt(popup.otherGone)}` : ""}
+              . Table total is every load listed; Gone on the board ignores Before Sunday rows. Dispatched = vehicle date; loaded = shed WhatsApp load.
             </Typography>
             <SortableTable
               columns={columns}
@@ -799,7 +841,7 @@ function BatchDetail({ batch }) {
         sortable: false,
         align: "right",
         render: (r) =>
-          n(r.remaining) > 0 ? (
+          n(r.physicalRemaining ?? r.remaining) > 0 ? (
             <Button
               size="small"
               color="error"
@@ -808,7 +850,7 @@ function BatchDetail({ batch }) {
                 setDestroyLine({
                   batchId: batch.batchId,
                   secondaryInwardId: r.inwardId,
-                  availableQuantity: n(r.remaining),
+                  availableQuantity: n(r.physicalRemaining ?? r.remaining),
                   destroyedQuantity: n(r.destroyed),
                   batchNumber: batch.batchNumber,
                   size: r.size,
@@ -917,9 +959,10 @@ function BatchTable({ batches, showShed = false, showReturned = false, maxHeight
         render: (r) => <Num value={r.current} color={C.current} />,
         total: (rows) => fmt(sumOf(rows, "current")),
       },
+      mortalityCol,
       {
         key: "expected",
-        label: "Expected (not ready)",
+        label: "Expected",
         numeric: true,
         bg: C.expectedBg,
         render: (r) => <Num value={r.expected} color={C.expected} />,
@@ -955,7 +998,7 @@ function batchSheets(batches, withShed) {
   return [
     {
       title: "Batches",
-      headers: [...shedCol, "Batch", "Plant", "Subtype", "Sowed", "Returned", "Gone", "To orders", "Destroyed", "Other gone", "Remaining", "Current (ready)", "Expected (not ready)", "Next ready"],
+      headers: [...shedCol, "Batch", "Plant", "Subtype", "Sowed", "Returned", "Gone", "To orders", "Destroyed", "Other gone", "Remaining", "Current (ready)", "Expected", "Next ready"],
       rows: batches.map((b) => [
         ...shedVal(b),
         b.batchNumber,
@@ -975,7 +1018,7 @@ function batchSheets(batches, withShed) {
     },
     {
       title: "Entries (lagwad lines)",
-      headers: [...shedCol, "Batch", "Size", "Returned line", "Cavity", "Lagwad date", "Ready on", "Status", "Sowed", "Gone", "Destroyed", "Remaining", "Current (ready)", "Expected (not ready)"],
+      headers: [...shedCol, "Batch", "Size", "Returned line", "Cavity", "Lagwad date", "Ready on", "Status", "Sowed", "Gone", "Destroyed", "Remaining", "Current (ready)", "Expected"],
       rows: batches.flatMap((b) =>
         b.lines.map((l) => [
           ...shedVal(b),
@@ -1014,7 +1057,7 @@ function batchSheets(batches, withShed) {
   ]
 }
 
-const SHED_EXPORT_HEADERS = ["Shed", "Sowed", "Returned", "Gone", "To orders", "Destroyed", "Other gone", "Remaining", "Current (ready)", "Expected (not ready)", "Next ready"]
+const SHED_EXPORT_HEADERS = ["Shed", "Sowed", "Returned", "Gone", "To orders", "Destroyed", "Other gone", "Remaining", "Current (ready)", "Expected", "Next ready"]
 
 const shedExportRow = (s) => [
   s.shed,
@@ -1082,7 +1125,7 @@ function ShedDrawer({ shed, filter, showReturned = false, onClose }) {
               </Stack>
             </Stack>
 
-            <Box sx={{ display: "grid", gridTemplateColumns: { xs: "repeat(3, 1fr)", sm: "repeat(7, 1fr)" }, gap: 1, mt: 1.5 }}>
+            <Box sx={{ display: "grid", gridTemplateColumns: { xs: "repeat(2, 1fr)", sm: "repeat(4, 1fr)" }, gap: 1, mt: 1.5 }}>
               <Tile label="Sowed" value={shed.sowed} color={C.sowed} />
               <Tile
                 label="Gone"
@@ -1093,9 +1136,20 @@ function ShedDrawer({ shed, filter, showReturned = false, onClose }) {
               />
               <Tile label="To orders" value={shed.toOrders} color={C.orders} />
               <Tile label="Destroyed" value={shed.destroyed} color={C.destroyed} hint={n(shed.returned) > 0 ? `Returned from vehicles: ${fmt(shed.returned)}` : undefined} />
-              <Tile label="Remaining" value={shed.remaining} color={C.remaining} />
-              <Tile label="Current" value={shed.current} color={C.current} hint="Ready now." />
-              <Tile label="Expected" value={shed.expected} color={C.expected} hint="Not ready yet, after 10% mortality. Ready dates are below." />
+              <Tile label="Remaining" value={shed.remaining} color={C.remaining} hint="Sellable left: Expected − out (not ready). Ready lines: 90% of physical." />
+              <Tile label="Current" value={shed.current} color={C.current} hint="Ready now — sellable after slot sync." />
+              <Tile
+                label="Mortality"
+                value={shed.expectedMortality}
+                color={C.muted}
+                hint="Not ready: 10% of lagwad sowed on each line. Ready: 10% reserve on remaining."
+              />
+              <Tile
+                label="Expected"
+                value={shed.expected}
+                color={C.expected}
+                hint="Not ready: 90% of lagwad sowed (fixed). Ready: 0. Gets ready below uses 90% of remaining."
+              />
             </Box>
             <Box mt={1.25}>
               <ReadySchedule schedule={shed.schedule} />
@@ -1222,9 +1276,10 @@ export default function SowingShedStockTab() {
         render: (r) => <Num value={r.current} color={C.current} />,
         total: (rows) => fmt(sumOf(rows, "current")),
       },
+      mortalityCol,
       {
         key: "expected",
-        label: "Expected (not ready)",
+        label: "Expected",
         numeric: true,
         bg: C.expectedBg,
         render: (r) => <Num value={r.expected} color={C.expected} />,
@@ -1257,7 +1312,7 @@ export default function SowingShedStockTab() {
             <Typography sx={{ fontSize: 12, fontWeight: 800, letterSpacing: 0.6, color: C.muted, textTransform: "uppercase" }}>Sowing</Typography>
             <Typography sx={{ fontSize: 28, fontWeight: 900, color: C.ink, lineHeight: 1.15 }}>Shed-wise stock</Typography>
             <Typography variant="body2" color={C.muted} fontWeight={700} mt={0.4}>
-              One count from shed stock. Current is ready now. Expected is not ready yet, after 10% mortality.
+              Shed stock: Current = ready sellable; Expected = not-ready sellable; Mortality = 10% reserve; Remaining = Current + Mortality + Expected (not-ready).
             </Typography>
           </Box>
           <Stack direction="row" spacing={1} alignItems="center">
@@ -1335,7 +1390,9 @@ export default function SowingShedStockTab() {
           <Legend />
           <Typography variant="caption" color={C.muted} fontWeight={700}>
             <b style={{ color: C.current }}>Current</b> = ready now (same as slot Actual ready) ·{" "}
-            <b style={{ color: C.expected }}>Expected</b> = not ready yet, after 10% mortality · ready plants not on the slot stay here ·{" "}
+            <b style={{ color: C.expected }}>Expected</b> = not ready only (90% sellable) · ready lines = 0 ·{" "}
+            <b style={{ color: C.muted }}>Mortality</b> = 10% reserve ·{" "}
+            <b style={{ color: C.gone }}>Gone</b> = out from this Sunday (IST); older loads marked Before Sunday ·{" "}
             {view === "shed" ? "click a shed to open its batches" : "click a batch for its entries, ready dates and orders"} · click Gone for orders, dispatch date and load date · click a column to sort
           </Typography>
         </Stack>
