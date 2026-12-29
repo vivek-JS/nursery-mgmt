@@ -1,7 +1,6 @@
 import React, { useCallback, useEffect } from "react";
 import {
   Alert,
-  Box,
   Button,
   CircularProgress,
   Dialog,
@@ -14,19 +13,10 @@ import {
 } from "@mui/material";
 import RemoveIcon from "@mui/icons-material/Remove";
 import WhatsAppPendingMinimizedChip from "components/WhatsAppPendingMinimizedChip";
-import { markFocusDaySessionComplete } from "./pendingVehicleCompleteQueue";
-
-export function formatFocusDayLabel(focusDay) {
-  if (!focusDay) return "—";
-  const d = new Date(`${focusDay}T12:00:00.000Z`);
-  if (Number.isNaN(d.getTime())) return focusDay;
-  return d.toLocaleDateString("en-IN", {
-    timeZone: "Asia/Kolkata",
-    day: "2-digit",
-    month: "2-digit",
-    year: "2-digit",
-  });
-}
+import {
+  formatFocusDayMarathiTitle,
+  markFocusDaySessionComplete,
+} from "./pendingVehicleCompleteQueue";
 
 export default function PendingVehicleCompleteWizardDialog({
   open,
@@ -41,12 +31,15 @@ export default function PendingVehicleCompleteWizardDialog({
   minimized = false,
   onMinimizedChange,
   hideDuringComplete = false,
+  chainStarted = false,
+  onStartChain,
 }) {
   const canMinimize = isSuperAdmin;
   const officeLocked = isOfficeAdmin && !isSuperAdmin && pendingCount > 0;
-  const focusLabel = formatFocusDayLabel(focusDay);
+  const showIntroSlide = pendingCount > 0 && !chainStarted;
+  const titleMarathi = formatFocusDayMarathiTitle(focusDay);
   const doneCount = Math.max(0, totalCount - pendingCount);
-  const showProgress = totalCount > 0 && pendingCount > 0;
+  const showProgress = chainStarted && totalCount > 0 && pendingCount > 0;
 
   useEffect(() => {
     if (open && pendingCount === 0 && totalCount > 0 && focusDay) {
@@ -89,7 +82,7 @@ export default function PendingVehicleCompleteWizardDialog({
       disableEscapeKeyDown={officeLocked}
       maxWidth="xs"
       fullWidth
-      sx={{ zIndex: 190000 }}
+      sx={{ zIndex: chainStarted && hideDuringComplete ? 190000 : 200500 }}
     >
       <DialogContent sx={{ pt: 3, pb: 2, textAlign: "center" }}>
         <Stack spacing={2} alignItems="center">
@@ -104,10 +97,7 @@ export default function PendingVehicleCompleteWizardDialog({
                 lineHeight: 1.3,
               }}
             >
-              <Box component="span" sx={{ fontWeight: 900 }}>
-                {focusLabel}
-              </Box>{" "}
-              tarikh chi gadi — Complete
+              {titleMarathi}
             </Typography>
             {canMinimize ? (
               <Tooltip title="Minimize">
@@ -130,7 +120,7 @@ export default function PendingVehicleCompleteWizardDialog({
           ) : null}
           {officeLocked ? (
             <Alert severity="info" sx={{ width: "100%", textAlign: "left" }}>
-              सर्व गाड्या Complete होईपर्यंत बंद करता येणार नाही.
+              सर्व गाड्या पूर्ण होईपर्यंत बंद करता येणार नाही.
             </Alert>
           ) : null}
 
@@ -150,7 +140,11 @@ export default function PendingVehicleCompleteWizardDialog({
               </Typography>
               {showProgress ? (
                 <Typography variant="body2" fontWeight={600} color="text.secondary">
-                  {doneCount + 1} / {totalCount} — Complete form उघडले आहे
+                  {doneCount + 1} / {totalCount} — पूर्ण करण्याचा फॉर्म उघडला आहे
+                </Typography>
+              ) : showIntroSlide ? (
+                <Typography variant="body2" fontWeight={600} color="text.secondary" sx={{ px: 1 }}>
+                  पुढे जा दाबल्यावर एकेक गाडीचा पूर्ण फॉर्म उघडेल.
                 </Typography>
               ) : null}
             </>
@@ -158,10 +152,21 @@ export default function PendingVehicleCompleteWizardDialog({
         </Stack>
       </DialogContent>
 
-      <DialogActions sx={{ justifyContent: "center", pb: 2 }}>
-        {!officeLocked ? (
+      <DialogActions sx={{ justifyContent: "center", pb: 2, gap: 1, flexWrap: "wrap" }}>
+        {showIntroSlide ? (
+          <Button
+            variant="contained"
+            color="success"
+            size="large"
+            onClick={() => onStartChain?.()}
+            sx={{ fontWeight: 900, px: 4 }}
+          >
+            पुढे जा
+          </Button>
+        ) : null}
+        {!officeLocked && !showIntroSlide ? (
           <Button onClick={tryClose} color="inherit">
-            Close
+            बंद करा
           </Button>
         ) : null}
       </DialogActions>

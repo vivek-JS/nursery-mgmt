@@ -1,6 +1,7 @@
 import {
   computeFocusDay,
   filterPendingCompleteDispatches,
+  formatFocusDayMarathiTitle,
   shouldAutoOpenWizard,
   SESSION_DONE_KEY,
 } from "./pendingVehicleCompleteQueue";
@@ -15,6 +16,10 @@ const d28Delivered = {
 
 beforeEach(() => {
   sessionStorage.removeItem(SESSION_DONE_KEY);
+});
+
+test("Marathi title for focus day", () => {
+  expect(formatFocusDayMarathiTitle("2026-12-27")).toBe("27 डिसेंबरच्या गाड्या पूर्ण करा");
 });
 
 test("focus day is today minus 3 (calendar)", () => {

@@ -10,6 +10,37 @@ export function dispatchIstYmd(createdAt) {
 }
 
 /** IST calendar day for focus = todayYmd minus lagDays (default 3). */
+const MARATHI_MONTHS = [
+  "जानेवारी",
+  "फेब्रुवारी",
+  "मार्च",
+  "एप्रिल",
+  "मे",
+  "जून",
+  "जुलै",
+  "ऑगस्ट",
+  "सप्टेंबर",
+  "ऑक्टोबर",
+  "नोव्हेंबर",
+  "डिसेंबर",
+];
+
+/** e.g. 2026-12-27 → "27 डिसेंबरच्या गाड्या पूर्ण करा" */
+export function formatFocusDayMarathiTitle(focusDay) {
+  if (!focusDay) return "गाड्या पूर्ण करा";
+  const parts = String(focusDay)
+    .trim()
+    .split("-")
+    .map((n) => Number(n));
+  if (parts.length !== 3 || parts.some((n) => !Number.isFinite(n))) {
+    return "गाड्या पूर्ण करा";
+  }
+  const [, monthIndex, day] = parts;
+  const month = MARATHI_MONTHS[monthIndex - 1];
+  if (!month || !day) return "गाड्या पूर्ण करा";
+  return `${day} ${month}च्या गाड्या पूर्ण करा`;
+}
+
 export function computeFocusDay(todayYmd, lagDays = 3) {
   const parts = String(todayYmd || "")
     .trim()

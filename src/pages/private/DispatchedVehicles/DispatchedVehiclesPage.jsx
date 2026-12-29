@@ -83,6 +83,7 @@ export default function DispatchedVehiclesPage() {
   const [wizardError, setWizardError] = useState("");
   const [wizardTotalCount, setWizardTotalCount] = useState(0);
   const [wizardMinimized, setWizardMinimized] = useState(false);
+  const [wizardChainStarted, setWizardChainStarted] = useState(false);
   const wizardAutoOpenChecked = useRef(false);
   const wizardChainActiveRef = useRef(false);
   const lastWizardCompleteOpenIdRef = useRef("");
@@ -276,20 +277,34 @@ export default function DispatchedVehiclesPage() {
       lastWizardCompleteOpenIdRef.current = "";
       setWizardTotalCount(0);
       setWizardMinimized(false);
+      setWizardChainStarted(false);
       return undefined;
     }
-    wizardChainActiveRef.current = true;
     return undefined;
   }, [wizardOpen]);
 
   useEffect(() => {
-    if (!canSeeWizard || !wizardOpen || wizardLoading || wizardMinimized) return undefined;
+    wizardChainActiveRef.current = wizardChainStarted;
+  }, [wizardChainStarted]);
+
+  const handleWizardStartChain = useCallback(() => {
+    wizardChainActiveRef.current = true;
+    setWizardChainStarted(true);
+    lastWizardCompleteOpenIdRef.current = "";
+    void openNextWizardComplete(wizardQueue);
+  }, [openNextWizardComplete, wizardQueue]);
+
+  useEffect(() => {
+    if (!canSeeWizard || !wizardOpen || !wizardChainStarted || wizardLoading || wizardMinimized) {
+      return undefined;
+    }
     if (dialogs.isOrderCompleteOpen) return undefined;
     if (!wizardQueue.length) return undefined;
     void openNextWizardComplete(wizardQueue);
   }, [
     canSeeWizard,
     wizardOpen,
+    wizardChainStarted,
     wizardLoading,
     wizardMinimized,
     wizardQueue,
@@ -472,12 +487,13 @@ export default function DispatchedVehiclesPage() {
               type="button"
               onClick={() => {
                 setWizardTotalCount(0);
+                setWizardChainStarted(false);
                 setWizardOpen(true);
                 void refreshWizardQueue();
               }}
               className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-sm font-semibold border border-green-600 bg-green-50 text-green-900 hover:bg-green-100"
             >
-              <Package size={16} /> बाकी गाड्या Complete
+              <Package size={16} /> बाकी गाड्या पूर्ण करा
             </button>
           ) : null}
         </div>
@@ -777,7 +793,9 @@ export default function DispatchedVehiclesPage() {
       {canSeeWizard ? (
         <PendingVehicleCompleteWizardDialog
           open={wizardOpen}
-          hideDuringComplete={dialogs.isOrderCompleteOpen}
+          hideDuringComplete={wizardChainStarted && wizardQueue.length > 0}
+          chainStarted={wizardChainStarted}
+          onStartChain={handleWizardStartChain}
           onClose={() => setWizardOpen(false)}
           focusDay={focusDay}
           pendingCount={wizardQueue.length}
