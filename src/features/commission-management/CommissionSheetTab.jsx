@@ -37,7 +37,8 @@ const headSx = {
   color: "#4B5563",
   bgcolor: "#F8F7F4",
   whiteSpace: "nowrap",
-  py: 1.1,
+  py: 1,
+  px: 1,
   borderBottom: "1px solid #E7E2D8",
 }
 
@@ -220,7 +221,7 @@ export default function CommissionSheetTab({ dealers, dealer, onDealerChange, re
   )
 
   return (
-    <Box>
+    <Box sx={{ width: "100%", minWidth: 0 }}>
       <Paper elevation={0} sx={{ p: 2, mb: 2, border: "1px solid #E7E2D8", borderRadius: 2 }}>
         <Grid container spacing={2} alignItems="center">
           <Grid item xs={12} md={3}>
@@ -297,8 +298,19 @@ export default function CommissionSheetTab({ dealers, dealer, onDealerChange, re
             {sheet.dealerName || dealer?.name || "Dealer"} · {visible.length} of {rows.length} orders · dispatched and completed · click a column to sort
           </Typography>
 
-          <TableContainer component={Paper} elevation={0} sx={{ border: "1px solid #E7E2D8", borderRadius: 2, overflowX: "auto" }}>
-            <Table size="small">
+          <TableContainer
+            component={Paper}
+            elevation={0}
+            sx={{
+              width: "100%",
+              maxWidth: "100%",
+              border: "1px solid #E7E2D8",
+              borderRadius: 2,
+              overflowX: "auto",
+              overflowY: "hidden",
+            }}
+          >
+            <Table size="small" sx={{ minWidth: 1280, "& td, & th": { px: 1 } }}>
               <TableHead>
                 <TableRow>
                   {COLUMNS.map((column) => (
@@ -335,7 +347,7 @@ export default function CommissionSheetTab({ dealers, dealer, onDealerChange, re
                     <TableRow
                       key={String(row.orderMongoId || row.orderId)}
                       hover
-                      sx={{ "& td": { py: 1.1, borderBottom: "1px solid #F0EBE3" }, "&:hover": { bgcolor: "#FBF8F3" } }}
+                      sx={{ "& td": { py: 0.9, borderBottom: "1px solid #F0EBE3" }, "&:hover": { bgcolor: "#FBF8F3" } }}
                     >
                       <TableCell sx={{ whiteSpace: "nowrap" }}>{day(row.date)}</TableCell>
                       <TableCell>
@@ -378,7 +390,7 @@ export default function CommissionSheetTab({ dealers, dealer, onDealerChange, re
                       <TableCell align="right">{num(row.rate)}</TableCell>
                       <TableCell align="right">{num(row.invoiceAmount)}</TableCell>
                       <TableCell align="right">{num(row.paidAmount)}</TableCell>
-                      <TableCell sx={{ whiteSpace: "nowrap", color: "#4B5563" }}>
+                      <TableCell sx={{ color: "#4B5563", minWidth: 132 }}>
                         {(row.payments || []).length === 0
                           ? "—"
                           : (row.payments || []).map((p, i) => (
