@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from "react"
+import { Link } from "react-router-dom"
 import { Box, Button, Chip, MenuItem, TextField, Typography } from "@mui/material"
 import DoseTable from "./DoseTable"
 import PlantedFarmersBoard from "./PlantedFarmersBoard"
@@ -79,6 +80,9 @@ function DosageStart({ plants, schedules, selection, onSelect, onCreate, onEdit,
         <Box>
           <Typography sx={{ fontSize: 26, fontWeight: 800, color: doseColors.ink }}>Dosage Configure</Typography>
           <Typography sx={{ color: doseColors.muted }}>Ram Biotech · केळी / पपई templates ready</Typography>
+          <Button component={Link} to="/u/telecaller" size="small" sx={{ px: 0, textTransform: "none", color: doseColors.green }}>
+            Open Telecaller Dashboard →
+          </Button>
         </Box>
         <Button
           variant="contained"

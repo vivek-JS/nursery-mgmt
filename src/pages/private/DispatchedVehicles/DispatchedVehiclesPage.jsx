@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { LayoutGrid, List, Package, RefreshCw, Search, Truck, Undo2, User } from "lucide-react";
 import { NetworkManager, API } from "network/core";
 import { Toast } from "helpers/toasts/toastHelper";
-import { useIsAccountantAssistant } from "utils/roleUtils";
+import { useIsAccountantAssistant, useIsOfficeAdmin, useIsSuperAdmin } from "utils/roleUtils";
 import DispatchAccordion from "../dashboard/DispatchAccordion";
 import DispatchForm from "../dashboard/DispatchedForm";
 import DeliveryChallanPDF from "../dashboard/DeliveryChallan";
@@ -33,14 +33,25 @@ import {
   groupDispatchesByDate,
   summarizeDispatchRow,
   matchesLoadFilter,
+  toYmd,
 } from "./dispatchVehiclesUtils";
+import PendingVehicleCompleteWizardDialog from "./PendingVehicleCompleteWizardDialog";
+import {
+  computeFocusDay,
+  fetchPendingForFocusDay,
+  shouldAutoOpenWizard,
+} from "./pendingVehicleCompleteQueue";
 
 const PAGE_SIZE = 20;
+const WIZARD_PAGE_SIZE = 50;
 /** Last 7 days so yesterday’s loaded vehicles (e.g. #1479) still show. */
 const DEFAULT_DATE_PRESET = "last7";
 
 export default function DispatchedVehiclesPage() {
   const isAccountantAssistant = useIsAccountantAssistant();
+  const isSuperAdmin = useIsSuperAdmin();
+  const isOfficeAdmin = useIsOfficeAdmin();
+  const canSeeWizard = isSuperAdmin || isOfficeAdmin;
   const initialRange = isAccountantAssistant
     ? { startDate: "", endDate: "" }
     : resolveDatePresetRange(DEFAULT_DATE_PRESET);
@@ -65,6 +76,13 @@ export default function DispatchedVehiclesPage() {
   const loadMoreInFlightRef = useRef(false);
   /** Drops a slow response after the date range or filters change. */
   const requestGen = useRef(0);
+  const focusDay = useMemo(() => computeFocusDay(toYmd()), []);
+  const [wizardOpen, setWizardOpen] = useState(false);
+  const [wizardQueue, setWizardQueue] = useState([]);
+  const [wizardLoading, setWizardLoading] = useState(false);
+  const [wizardError, setWizardError] = useState("");
+  const [wizardIncludePending, setWizardIncludePending] = useState(false);
+  const wizardAutoOpenChecked = useRef(false);
 
   useEffect(() => {
     const t = setTimeout(() => setDebouncedSearch(search.trim()), 350);
@@ -102,6 +120,57 @@ export default function DispatchedVehiclesPage() {
     },
     [debouncedSearch, endDate, isAccountantAssistant, ledger, startDate, statusTab]
   );
+
+  const loadWizardPage = useCallback(async (page, dayYmd) => {
+    const inst = NetworkManager(API.DISPATCHED.GET_TRAYS);
+    const query = {
+      paged: "1",
+      page,
+      limit: WIZARD_PAGE_SIZE,
+      ledger: "new",
+      summary: "1",
+      startDate: dayYmd,
+      endDate: dayYmd,
+    };
+    const response = await inst.request({}, query);
+    const body = response?.data || {};
+    const rows = Array.isArray(body.data) ? body.data : [];
+    const pag =
+      body.pagination && typeof body.pagination === "object" ? body.pagination : body;
+    const curPage = Number(pag?.page) || page;
+    const totalPages = Number(pag?.pages);
+    let more = true;
+    if (Number.isFinite(totalPages) && totalPages > 0) {
+      more = curPage < totalPages;
+    } else if (Number.isFinite(Number(pag?.total))) {
+      more = (curPage - 1) * WIZARD_PAGE_SIZE + rows.length < Number(pag.total);
+    } else {
+      more = rows.length >= WIZARD_PAGE_SIZE;
+    }
+    return { rows, curPage, more };
+  }, []);
+
+  const refreshWizardQueue = useCallback(async () => {
+    if (!canSeeWizard) return [];
+    setWizardLoading(true);
+    setWizardError("");
+    try {
+      const queue = await fetchPendingForFocusDay({
+        focusDay,
+        loadPage: loadWizardPage,
+        includePending: wizardIncludePending,
+      });
+      setWizardQueue(queue);
+      return queue;
+    } catch (err) {
+      console.error(err);
+      setWizardError(err?.response?.data?.message || err?.message || "Failed to load pending vehicles");
+      setWizardQueue([]);
+      return [];
+    } finally {
+      setWizardLoading(false);
+    }
+  }, [canSeeWizard, focusDay, loadWizardPage, wizardIncludePending]);
 
   const handleLedger = useCallback((next) => {
     setLedger(next);
@@ -158,6 +227,32 @@ export default function DispatchedVehiclesPage() {
   }, []);
 
   const dialogs = useDispatchVehicleDialogs({ onRefresh: refreshList });
+
+  const handleOrderCompleteSuccess = useCallback(() => {
+    void refreshList();
+    void refreshWizardQueue();
+  }, [refreshList, refreshWizardQueue]);
+
+  useEffect(() => {
+    if (!canSeeWizard) return undefined;
+    if (wizardAutoOpenChecked.current) return undefined;
+    wizardAutoOpenChecked.current = true;
+    let cancelled = false;
+    void refreshWizardQueue().then((queue) => {
+      if (cancelled) return;
+      if (shouldAutoOpenWizard({ focusDay, pendingCount: queue.length })) {
+        setWizardOpen(true);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [canSeeWizard, focusDay, refreshWizardQueue]);
+
+  useEffect(() => {
+    if (!canSeeWizard || !wizardOpen) return undefined;
+    void refreshWizardQueue();
+  }, [canSeeWizard, wizardOpen, wizardIncludePending, refreshWizardQueue]);
   const { prompt: promptInvoiceAadhar, dialog: invoiceAadharDialog } = useInvoiceAadharPrompt();
   const { prompt: promptDuplicateInvoice, dialog: duplicateInvoiceDialog } =
     useDuplicateInvoicePrompt();
@@ -329,6 +424,18 @@ export default function DispatchedVehiclesPage() {
           >
             <RefreshCw size={16} /> Refresh
           </button>
+          {canSeeWizard && !isAccountantAssistant ? (
+            <button
+              type="button"
+              onClick={() => {
+                setWizardOpen(true);
+                void refreshWizardQueue();
+              }}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-sm font-semibold border border-green-600 bg-green-50 text-green-900 hover:bg-green-100"
+            >
+              <Package size={16} /> बाकी गाड्या Complete
+            </button>
+          ) : null}
         </div>
       </header>
 
@@ -606,7 +713,7 @@ export default function DispatchedVehiclesPage() {
               dialogs.setSelectedDispatch(null);
             }}
             dispatchData={dialogs.selectedDispatch}
-            onSuccess={() => void refreshList()}
+            onSuccess={handleOrderCompleteSuccess}
           />
         ) : (
           <OrderCompleteDialog
@@ -616,9 +723,26 @@ export default function DispatchedVehiclesPage() {
               dialogs.setSelectedDispatch(null);
             }}
             dispatchData={dialogs.selectedDispatch}
-            onSuccess={() => void refreshList()}
+            onSuccess={handleOrderCompleteSuccess}
           />
         )
+      ) : null}
+
+      {canSeeWizard ? (
+        <PendingVehicleCompleteWizardDialog
+          open={wizardOpen}
+          onClose={() => setWizardOpen(false)}
+          focusDay={focusDay}
+          queue={wizardQueue}
+          loading={wizardLoading}
+          error={wizardError}
+          includePending={wizardIncludePending}
+          onIncludePendingChange={setWizardIncludePending}
+          onRefresh={refreshWizardQueue}
+          onCompleteVehicle={(dispatch) => void dialogs.openCompleteOrder(dispatch)}
+          isSuperAdmin={isSuperAdmin}
+          isOfficeAdmin={isOfficeAdmin}
+        />
       ) : null}
 
       <CompletedDeliveryViewDialog

@@ -352,6 +352,7 @@ export default function PrivateLayout(props) {
       p === "/u/sequence-ledger/invoices" ||
       p === "/u/farmers" ||
       p.startsWith("/u/farmers/") ||
+      p === "/u/telecaller" ||
       p === "/u/dosage-configure" ||
       p.startsWith("/u/dosage-configure/") ||
       p === "/u/dispatched-vehicles" ||
@@ -462,6 +463,7 @@ export default function PrivateLayout(props) {
         "Inventory",
         "Ram Agri Input",
         "Dealers",
+        "Telecaller Dashboard",
         "Dosage Configure",
         "DC",
         "Invoices"
@@ -486,6 +488,7 @@ export default function PrivateLayout(props) {
         "/u/inventory/ram-agri-sales-dashboard",
         AGRI_HUB_PATH,
         "/u/dealers",
+        "/u/telecaller",
         "/u/dosage-configure",
         "/u/sequence-ledger/dc",
         "/u/sequence-ledger/invoices"

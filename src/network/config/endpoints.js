@@ -1857,6 +1857,7 @@ export const API = {
     PARTY_DETAIL: new APIRouter("/ram-agri-input/parties/:id", HTTP_METHODS.GET),
     LIST_ITEMS: new APIRouter("/ram-agri-input/items", HTTP_METHODS.GET),
     CREATE_ITEM: new APIRouter("/ram-agri-input/items", HTTP_METHODS.POST),
+    READ_INVOICE: new APIRouter("/ram-agri-input/purchase-orders/read-invoice", HTTP_METHODS.POST),
     OPENING_STOCK_DRY_RUN: new APIRouter("/ram-agri-input/opening-stock/dry-run", HTTP_METHODS.POST)
   }
 }

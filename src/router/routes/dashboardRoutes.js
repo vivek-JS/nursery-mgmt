@@ -38,6 +38,7 @@ import PlaceIcon from "@mui/icons-material/Place"
 import ReceiptLongIcon from "@mui/icons-material/ReceiptLong"
 import DescriptionIcon from "@mui/icons-material/Description"
 import LocalFloristIcon from "@mui/icons-material/LocalFlorist"
+import PhoneInTalkIcon from "@mui/icons-material/PhoneInTalk"
 
 export const DashboardMenus = [
   new MenuPath("Orders", <HomeIcon />, "/u/dashboard"),
@@ -93,6 +94,13 @@ export const DashboardMenus = [
   ),
   new MenuPath("Database Backup", <BackupIcon />, "/u/database-backup", null, ["SUPER_ADMIN", "SUPERADMIN"]),
   new MenuPath("Dealers", <ListAltIcon />, "/u/dealers"),
+  new MenuPath("Telecaller Dashboard", <PhoneInTalkIcon />, "/u/telecaller", null, [
+    "SUPER_ADMIN",
+    "SUPERADMIN",
+    "ADMIN",
+    "OFFICE_ADMIN",
+    "OFFICEADMIN",
+  ]),
   new MenuPath("Dosage Configure", <LocalFloristIcon />, "/u/dosage-configure", null, [
     "SUPER_ADMIN",
     "SUPERADMIN",

@@ -26,6 +26,11 @@ axiosInstance.interceptors.request.use(
     if (token && token !== "undefined" && token !== "null") {
       config.headers.Authorization = `Bearer ${token}`;
     }
+
+    if (typeof FormData !== "undefined" && config.data instanceof FormData && config.headers) {
+      delete config.headers["Content-Type"];
+      delete config.headers["content-type"];
+    }
     
     // Ensure URL starts with /api/v1 if it's an API call (not public endpoints)
     // This is idempotent - always produces the same result regardless of input

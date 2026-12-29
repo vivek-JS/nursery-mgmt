@@ -253,7 +253,10 @@ function enrichData(sheds, today) {
         return {
           ...line,
           current: n(line.current),
-          expected: ready ? 0 : n(line.expected),
+          expected:
+            ready && !(n(line.expectedMortality) === 0 && n(line.expected) > 0)
+              ? 0
+              : n(line.expected),
           expectedMortality: n(line.expectedMortality),
           readyDay,
           daysToReady: ready ? 0 : readyDay ? dayDiff(day, readyDay) : null,
@@ -505,7 +508,7 @@ function SummaryStrip({ totals, onGoneClick }) {
       label: "Gone",
       value: totals.gone,
       color: C.gone,
-      hint: "Plants out this Sunday onward (to orders + destroyed). Older loads stay in the popup. Click for dispatch and load dates.",
+      hint: "Plants out to orders, plus destroyed. Click for dispatch and load dates.",
       onClick: n(totals.gone) && onGoneClick ? onGoneClick : undefined,
     },
     { label: "To orders", value: totals.toOrders, color: C.orders, hint: "Plants loaded against orders from this Sunday (IST). Older loads stay in Gone details." },
@@ -801,10 +804,10 @@ function GoneOrdersDialog({ popup, onClose }) {
         {popup ? (
           <>
             <Typography variant="body2" color={C.muted} fontWeight={700} mb={1.25}>
-              Gone {fmt(popup.gone)} (this Sunday onward) · to orders {fmt(popup.toOrders)}
+              Gone {fmt(popup.gone)} · to orders this Sunday {fmt(popup.toOrders)}
               {n(popup.destroyed) ? ` · destroyed ${fmt(popup.destroyed)}` : ""}
-              {n(popup.otherGone) ? ` · earlier / unlinked out ${fmt(popup.otherGone)}` : ""}
-              . Table total is every load listed; Gone on the board ignores Before Sunday rows. Dispatched = vehicle date; loaded = shed WhatsApp load.
+              {n(popup.otherGone) ? ` · unlinked out ${fmt(popup.otherGone)}` : ""}
+              . Table total is every load listed. Dispatched = vehicle date; loaded = shed WhatsApp load.
             </Typography>
             <SortableTable
               columns={columns}
@@ -1392,7 +1395,7 @@ export default function SowingShedStockTab() {
             <b style={{ color: C.current }}>Current</b> = ready now (same as slot Actual ready) ·{" "}
             <b style={{ color: C.expected }}>Expected</b> = not ready only (90% sellable) · ready lines = 0 ·{" "}
             <b style={{ color: C.muted }}>Mortality</b> = 10% reserve ·{" "}
-            <b style={{ color: C.gone }}>Gone</b> = out from this Sunday (IST); older loads marked Before Sunday ·{" "}
+            <b style={{ color: C.gone }}>Gone</b> = plants out to orders, plus destroyed ·{" "}
             {view === "shed" ? "click a shed to open its batches" : "click a batch for its entries, ready dates and orders"} · click Gone for orders, dispatch date and load date · click a column to sort
           </Typography>
         </Stack>

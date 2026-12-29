@@ -43,6 +43,14 @@ import {
   shedsForBatchPickGroup,
   MANUAL_BATCH_PICK_KEY,
 } from "utils/lagwadBatchPickUtils"
+import {
+  isSowingVehicleLoadLine,
+  orderCompleteShowLagwadPick,
+  orderCompleteUseSowSelect,
+  orderUsesLagwadStock,
+  orderUsesSowingStock,
+  sowPickFromLoadedLines,
+} from "./orderCompleteStockMode"
 
 const round2 = (n) => Math.round(Number(n || 0) * 100) / 100
 
@@ -678,7 +686,7 @@ function resolveBatchPayloadForOrder(
       secondaryInwardId: loadedLine.secondaryInwardId,
     })
   }
-  if ((sowBatches || []).length) {
+  if ((sowBatches || []).length && orderUsesSowingStock(order)) {
     const picked = sowBatches.find(
       (batch) => String(batch?.batchId || "") === String(sowSelection?.batchId || "")
     )
@@ -727,6 +735,12 @@ function resolveBatchPayloadForOrder(
       batchSource: "vehicle_load",
       requiresPollyhouse: false,
     }
+  }
+
+  if (orderUsesSowingStock(order)) {
+    throw new Error(
+      `Select sowing date and batch for order #${orderNo}, or load plants on the vehicle from the shed app`
+    )
   }
 
   const manualEntry = batchManualEntryByOrderKey[k] === true
@@ -924,6 +938,103 @@ const OrderCompleteDialog = ({ open, onClose, dispatchData, onSuccess }) => {
     return false
   }, [])
 
+  const refreshVehicleLoadedLines = useCallback(async (explicitDispatchId) => {
+    const id = String(explicitDispatchId ?? "").trim()
+    if (!id) return false
+    try {
+      const linesRes = await NetworkManager(API.PLANT_OUTWARD.SECONDARY_VEHICLE_LOADED_LINES).request(
+        {},
+        [id]
+      )
+      const data = linesRes?.data?.data || {}
+      setVehicleReturnInfo((prev) => ({
+        ...prev,
+        lines: Array.isArray(data.lines) ? data.lines : [],
+        shedReturns: Array.isArray(data.shedReturns) ? data.shedReturns : prev.shedReturns || [],
+      }))
+      return true
+    } catch (e) {
+      console.error("refreshVehicleLoadedLines:", e)
+    }
+    return false
+  }, [])
+
+  const clearOrderBatchDraft = useCallback((orderKey) => {
+    const k = String(orderKey || "").trim()
+    if (!k) return
+    setBatchNumbers((prev) => {
+      const next = { ...prev }
+      delete next[k]
+      return next
+    })
+    setBatchShedByOrder((prev) => {
+      const next = { ...prev }
+      delete next[k]
+      return next
+    })
+    setVehicleLoadPickByOrder((prev) => {
+      const next = { ...prev }
+      delete next[k]
+      return next
+    })
+    setSowPickByOrder((prev) => {
+      const next = { ...prev }
+      delete next[k]
+      return next
+    })
+    setBatchManualEntryByOrder((prev) => {
+      const next = { ...prev }
+      delete next[k]
+      return next
+    })
+  }, [])
+
+  const handleUnlinkOrderLoad = async (order, unloadLines, plantRowIndex = 0) => {
+    const dispatchId = String(localDispatch?._id || dispatchData?._id || "")
+    const linkedOrderId = String(apiOrderId(order) ?? "").trim()
+    const k = rowKey(order)
+    if (!dispatchId || !linkedOrderId) return
+    const selections = (unloadLines || [])
+      .map((line) => ({
+        secondaryOutwardId: String(line?.secondaryOutwardId || "").trim(),
+        batchId: line?.batchId != null ? String(line.batchId) : undefined,
+        plants: Math.max(0, Math.floor(Number(line?.plants) || 0)),
+      }))
+      .filter((sel) => sel.secondaryOutwardId && sel.plants > 0)
+    if (!selections.length) {
+      Toast.error("Nothing loaded on the vehicle to unlink for this order")
+      return
+    }
+    if (
+      !window.confirm(
+        "Unlink load for this order? Plants go back to lagwad or sowing stock; complete will not deduct again until re-loaded."
+      )
+    ) {
+      return
+    }
+    try {
+      setIsLoading(true)
+      const inst = NetworkManager(API.PLANT_OUTWARD.SECONDARY_VEHICLE_UNLOAD)
+      await inst.request(
+        {
+          linkedOrderId,
+          outwardSelections: selections,
+          plantRowIndex: Number(plantRowIndex) || 0,
+        },
+        [dispatchId]
+      )
+      Toast.success("Load unlinked — stock restored")
+      await refreshDispatchPayload(dispatchId)
+      await refreshVehicleLoadedLines(dispatchId)
+      if (k) clearOrderBatchDraft(k)
+    } catch (err) {
+      console.error(err)
+      Toast.error(err?.response?.data?.message || err?.message || "Could not unlink load")
+    } finally {
+      setIsLoading(false)
+    }
+  }
+
   useEffect(() => {
     if (!open) {
       dialogSessionStartedRef.current = false
@@ -1000,6 +1111,29 @@ const OrderCompleteDialog = ({ open, onClose, dispatchData, onSuccess }) => {
       cancelled = true
     }
   }, [open, returnInfoDispatchId])
+
+  useEffect(() => {
+    if (!open || !localDispatch?.orderIds?.length) return
+    const orderCount = localDispatch.orderIds.length
+    setSowPickByOrder((prev) => {
+      let changed = false
+      const next = { ...prev }
+      for (const order of localDispatch.orderIds) {
+        if (!orderUsesSowingStock(order)) continue
+        const key = rowKey(order)
+        if (!key) continue
+        const lines = linesForCompleteOrder(vehicleReturnInfo.lines, order, orderCount)
+        const fromLoad = sowPickFromLoadedLines(lines)
+        if (!fromLoad?.date && !fromLoad?.batchId) continue
+        const cur = next[key] || { date: "", batchId: "" }
+        if (cur.date !== fromLoad.date || cur.batchId !== fromLoad.batchId) {
+          next[key] = fromLoad
+          changed = true
+        }
+      }
+      return changed ? next : prev
+    })
+  }, [open, localDispatch, vehicleReturnInfo.lines])
 
   const plantRowCount = Math.max(1, (localDispatch?.plantsDetails || []).length)
   useEffect(() => {
@@ -1169,7 +1303,7 @@ const OrderCompleteDialog = ({ open, onClose, dispatchData, onSuccess }) => {
         if (!k) continue
         const uiMode = getBatchUiMode(order, localDispatch)
         const loaded = stockLinesFromVehicleLoad(shedBatchesForOrder(localDispatch, order))
-        if (uiMode !== "pick_stock") {
+        if (uiMode !== "pick_stock" || orderUsesSowingStock(order)) {
           next[k] = mergeBatchStockLines([], loaded)
           continue
         }
@@ -1701,8 +1835,9 @@ const OrderCompleteDialog = ({ open, onClose, dispatchData, onSuccess }) => {
       const appLoadedLines = linesForCompleteOrder(vehicleReturnInfo.lines, order, orderCount)
       const alreadyOnVehicle =
         appLoadedLines.length > 0 || vehicleLoadedBatches(dispatchData, order).length > 0
-      const orderSowBatches =
-        sowBatchesForOrder(sowBatchesByRow, dispatchData, order)?.batches || []
+      const orderSowBatches = orderUsesSowingStock(order)
+        ? sowBatchesForOrder(sowBatchesByRow, dispatchData, order)?.batches || []
+        : []
       const batchPayload = resolveBatchPayloadForOrder(
         order,
         dispatchData,
@@ -1715,6 +1850,14 @@ const OrderCompleteDialog = ({ open, onClose, dispatchData, onSuccess }) => {
         sowPickByOrder[k],
         alreadyOnVehicle ? [] : orderSowBatches
       )
+      if (
+        orderUsesSowingStock(order) &&
+        batchPayload.batchSource === "shed_stock"
+      ) {
+        throw new Error(
+          `Sowing crop — use sowing batch or shed load, not lagwad stock (order #${orderLabel})`
+        )
+      }
 
       const orderShedLines = vehicleReturnInfo.lines.filter(
         (l) => String(l.linkedOrderId || "") === String(oid)
@@ -1841,6 +1984,7 @@ const OrderCompleteDialog = ({ open, onClose, dispatchData, onSuccess }) => {
           ordersForSow.length
         )
         if (appLoaded.length || vehicleLoadedBatches(localDispatch, order).length) continue
+        if (!orderUsesSowingStock(order)) continue
         const sowForOrder = sowBatchesForOrder(sowBatchesByRow, localDispatch, order)
         const batches = sowForOrder?.batches || []
         if (!batches.length) continue
@@ -1972,7 +2116,8 @@ const OrderCompleteDialog = ({ open, onClose, dispatchData, onSuccess }) => {
   const batchStockBlocking =
     batchStockLoading &&
     (localDispatch?.orderIds || []).some(
-      (o) => getBatchUiMode(o, localDispatch) === "pick_stock"
+      (o) =>
+        getBatchUiMode(o, localDispatch) === "pick_stock" && orderUsesLagwadStock(o)
     )
 
   const pickup0 = localDispatch?.plantsDetails?.[0]?.pickupDetails?.[0]
@@ -2267,12 +2412,31 @@ const OrderCompleteDialog = ({ open, onClose, dispatchData, onSuccess }) => {
                       (batch) => String(batch?.sowingDate || "").trim() === sowPick.date
                     )
                   : orderSowBatches
-                const useSowSelect =
-                  appLoadedLines.length === 0 &&
-                  vehicleLoadedBatches(localDispatch, order).length === 0 &&
-                  orderSowBatches.length > 0
-                const shedStockLinked = vehicleLoadedBatches(localDispatch, order).length > 0
                 const vehicleLoads = vehicleLoadedBatches(localDispatch, order)
+                const useSowSelect = orderCompleteUseSowSelect({
+                  order,
+                  appLoadedLines,
+                  vehicleLoads,
+                  orderSowBatches,
+                })
+                const showLagwadPick = orderCompleteShowLagwadPick({
+                  order,
+                  batchUiMode,
+                  appLoadedLines,
+                  useSowSelect,
+                })
+                const usesSowing = orderUsesSowingStock(order)
+                const sowingLoaded =
+                  appLoadedLines.length > 0 && appLoadedLines.some(isSowingVehicleLoadLine)
+                const shedStockLinked = vehicleLoads.length > 0
+                const unloadLinesForOrder =
+                  appLoadedLines.length > 0
+                    ? appLoadedLines
+                    : vehicleReturnInfo.lines.filter(
+                        (line) =>
+                          String(line?.linkedOrderId || "") === String(apiOrderId(order) ?? "")
+                      )
+                const unlinkPlantRowIndex = Number(sowForOrder?.plantRowIndex) || 0
                 const vehiclePickKey =
                   vehicleLoadPickByOrder[k] != null && String(vehicleLoadPickByOrder[k]).trim() !== ""
                     ? String(vehicleLoadPickByOrder[k])
@@ -2518,11 +2682,20 @@ const OrderCompleteDialog = ({ open, onClose, dispatchData, onSuccess }) => {
                           <div className="min-w-0">
                             <div className="flex flex-wrap items-center gap-1.5">
                               <label className="text-[11px] font-medium text-gray-600">
-                                Batch / shed
+                                {usesSowing ? "Sowing batch / shed" : "Lagwad batch / shed"}
                               </label>
                               {appLoadedLines.length ? (
-                                <span className="rounded bg-emerald-100 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-800">
-                                  Loaded from shed app
+                                <span
+                                  className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${
+                                    sowingLoaded
+                                      ? "bg-amber-100 text-amber-900"
+                                      : "bg-emerald-100 text-emerald-800"
+                                  }`}>
+                                  {sowingLoaded
+                                    ? "Loaded from sowing (shed app)"
+                                    : usesLagwad
+                                      ? "Loaded from lagwad (shed app)"
+                                      : "Loaded from shed app"}
                                 </span>
                               ) : useSowSelect ? (
                                 <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-medium text-amber-900">
@@ -2542,20 +2715,24 @@ const OrderCompleteDialog = ({ open, onClose, dispatchData, onSuccess }) => {
                                     ? "Selected on dispatch"
                                     : "Pick shed-app load"}
                                 </span>
+                              ) : usesSowing && batchUiMode === "pick_stock" ? (
+                                <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-medium text-amber-900">
+                                  Sowing — select date &amp; batch
+                                </span>
                               ) : bananaOrder ? (
                                 <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-medium text-amber-900">
-                                  Banana — batch required
+                                  Banana — lagwad batch required
                                 </span>
-                              ) : batchManualMode ? (
+                              ) : showLagwadPick && batchManualMode ? (
                                 <span className="rounded bg-slate-200 px-1.5 py-0.5 text-[10px] font-medium text-slate-800">
-                                  Type or select
+                                  Type or select lagwad
                                 </span>
-                              ) : (
+                              ) : showLagwadPick ? (
                                 <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-medium text-amber-900">
-                                  Select batch / shed
+                                  Lagwad — select batch / shed
                                 </span>
-                              )}
-                              {batchUiMode === "pick_stock" && !shedStockLinked && !useSowSelect && !appLoadedLines.length ? (
+                              ) : null}
+                              {showLagwadPick && !shedStockLinked ? (
                                 <button
                                   type="button"
                                   disabled={isLoading}
@@ -2566,8 +2743,24 @@ const OrderCompleteDialog = ({ open, onClose, dispatchData, onSuccess }) => {
                                   Link shed stock
                                 </button>
                               ) : null}
+                              {unloadLinesForOrder.some((ln) => ln?.secondaryOutwardId) ? (
+                                <button
+                                  type="button"
+                                  disabled={isLoading}
+                                  onClick={() =>
+                                    handleUnlinkOrderLoad(
+                                      order,
+                                      unloadLinesForOrder,
+                                      unlinkPlantRowIndex
+                                    )
+                                  }
+                                  className="rounded border border-slate-300 bg-white px-1.5 py-0.5 text-[10px] font-semibold text-slate-800 hover:bg-slate-50 disabled:opacity-50">
+                                  <Undo2 className="mr-0.5 inline h-3 w-3" />
+                                  Unlink load
+                                </button>
+                              ) : null}
                             </div>
-                            {batchUiMode === "pick_stock" && !shedStockLinked && !useSowSelect && !appLoadedLines.length ? (
+                            {showLagwadPick && !shedStockLinked ? (
                               <p className="mt-1 text-[10px] leading-snug text-amber-900/90">
                                 {bananaOrder
                                   ? "Banana needs an existing lagwad batch — pick below, type a batch we can find, or "
@@ -2575,16 +2768,35 @@ const OrderCompleteDialog = ({ open, onClose, dispatchData, onSuccess }) => {
                                 <span className="font-semibold">Link shed stock</span>
                                 {bananaOrder ? " before complete." : "."}
                               </p>
+                            ) : usesSowing &&
+                              batchUiMode === "pick_stock" &&
+                              !useSowSelect &&
+                              !appLoadedLines.length ? (
+                              <p className="mt-1 text-[10px] leading-snug text-amber-950/90">
+                                Load plants on the vehicle from the shed app (sowing), or pick sowing
+                                date and batch below when batches are listed.
+                              </p>
                             ) : null}
                             {appLoadedLines.length ? (
                               <div className="mt-1 space-y-1.5">
                                 {appLoadedLines.map((line, lineIndex) => (
                                   <div
                                     key={`${line.secondaryOutwardId || line.batchId || lineIndex}`}
-                                    className="rounded border border-emerald-200 bg-emerald-50/80 px-2 py-1.5 text-xs text-emerald-950"
+                                    className={`rounded border px-2 py-1.5 text-xs ${
+                                      isSowingVehicleLoadLine(line)
+                                        ? "border-amber-200 bg-amber-50/80 text-amber-950"
+                                        : "border-emerald-200 bg-emerald-50/80 text-emerald-950"
+                                    }`}
                                   >
-                                    <p className="text-[10px] font-semibold uppercase text-emerald-800">
-                                      Already taken in the shed app. Complete does not take it again.
+                                    <p
+                                      className={`text-[10px] font-semibold uppercase ${
+                                        isSowingVehicleLoadLine(line)
+                                          ? "text-amber-800"
+                                          : "text-emerald-800"
+                                      }`}>
+                                      {isSowingVehicleLoadLine(line)
+                                        ? "Loaded from sowing. Complete does not take stock again."
+                                        : "Already taken in the shed app. Complete does not take it again."}
                                     </p>
                                     {String(line.pollyhouse || "").trim() ? (
                                       <div className="mt-0.5">
@@ -2801,11 +3013,13 @@ const OrderCompleteDialog = ({ open, onClose, dispatchData, onSuccess }) => {
                                   </div>
                                 )
                               })()
-                            ) : batchManualMode || batchPickGroups.length === 0 ? (
+                            ) : showLagwadPick && (batchManualMode || batchPickGroups.length === 0) ? (
                               <div className="mt-1 space-y-1.5">
                                 <div>
                                   <label className="text-[10px] font-medium text-slate-700">
-                                    {bananaOrder ? "Batch (select or type — must exist)" : "Batch (select or type)"}
+                                    {bananaOrder
+                                      ? "Lagwad batch (select or type — must exist)"
+                                      : "Lagwad batch (select or type)"}
                                   </label>
                                   <input
                                     type="text"
@@ -2914,11 +3128,11 @@ const OrderCompleteDialog = ({ open, onClose, dispatchData, onSuccess }) => {
                                   </button>
                                 ) : null}
                               </div>
-                            ) : (
+                            ) : showLagwadPick ? (
                               <div className="mt-1 space-y-1.5">
                                 <div>
                                   <label className="text-[10px] font-medium text-amber-900/80">
-                                    Batch
+                                    Lagwad batch
                                   </label>
                                   <select
                                     className="mt-0.5 w-full rounded border border-amber-200 bg-amber-50/50 px-2 py-1 text-xs"
@@ -2931,8 +3145,8 @@ const OrderCompleteDialog = ({ open, onClose, dispatchData, onSuccess }) => {
                                       {batchStockLoading
                                         ? "Loading…"
                                         : bananaOrder
-                                          ? "Select batch (required)"
-                                          : "Select batch"}
+                                          ? "Select lagwad batch (required)"
+                                          : "Select lagwad batch"}
                                     </option>
                                     {batchPickGroups.map((g) => (
                                       <option key={g.groupKey} value={g.groupKey}>
@@ -2993,9 +3207,9 @@ const OrderCompleteDialog = ({ open, onClose, dispatchData, onSuccess }) => {
                                   </p>
                                 ) : null}
                               </div>
-                            )}
-                            {batchUiMode === "pick_stock" && batchStockLoading ? (
-                              <p className="mt-1 text-[10px] text-gray-400">Loading shed stock…</p>
+                            ) : null}
+                            {showLagwadPick && batchStockLoading ? (
+                              <p className="mt-1 text-[10px] text-gray-400">Loading lagwad stock…</p>
                             ) : null}
                           </div>
                           <div className="min-w-0">

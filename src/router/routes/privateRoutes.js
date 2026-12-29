@@ -122,6 +122,7 @@ const FolioExpensesPage = React.lazy(() => import("pages/private/expenses/FolioE
 const FleetManagementPage = React.lazy(() => import("pages/private/fleet/FleetManagementPage"))
 const AttendanceManagementPage = React.lazy(() => import("pages/private/attendance"))
 const DosageConfigure = React.lazy(() => import("pages/private/DosageConfigure"))
+const Telecaller = React.lazy(() => import("pages/private/Telecaller"))
 
 export const PrivateRoutes = [
   { path: "/u/dashboard", component: Dashboard },
@@ -198,6 +199,7 @@ export const PrivateRoutes = [
   { path: "/u/whatsapp-connection", component: WhatsAppConnection },
   { path: "/u/sowing", component: SowingManagement },
   { path: "/u/dosage-configure", component: DosageConfigure },
+  { path: "/u/telecaller", component: Telecaller },
   { path: "/u/plant-availability", component: PlantAvailability },
   { path: "/u/sowing-gap-analysis", component: SowingGapAnalysis },
   { path: "/u/sowing-capacity", component: SowingCapacitySheet },
