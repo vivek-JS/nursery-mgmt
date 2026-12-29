@@ -81,8 +81,11 @@ export default function DispatchedVehiclesPage() {
   const [wizardQueue, setWizardQueue] = useState([]);
   const [wizardLoading, setWizardLoading] = useState(false);
   const [wizardError, setWizardError] = useState("");
-  const [wizardIncludePending, setWizardIncludePending] = useState(false);
+  const [wizardTotalCount, setWizardTotalCount] = useState(0);
+  const [wizardMinimized, setWizardMinimized] = useState(false);
   const wizardAutoOpenChecked = useRef(false);
+  const wizardChainActiveRef = useRef(false);
+  const lastWizardCompleteOpenIdRef = useRef("");
 
   useEffect(() => {
     const t = setTimeout(() => setDebouncedSearch(search.trim()), 350);
@@ -158,9 +161,10 @@ export default function DispatchedVehiclesPage() {
       const queue = await fetchPendingForFocusDay({
         focusDay,
         loadPage: loadWizardPage,
-        includePending: wizardIncludePending,
+        includePending: true,
       });
       setWizardQueue(queue);
+      setWizardTotalCount((prev) => (prev > 0 ? prev : queue.length));
       return queue;
     } catch (err) {
       console.error(err);
@@ -170,7 +174,7 @@ export default function DispatchedVehiclesPage() {
     } finally {
       setWizardLoading(false);
     }
-  }, [canSeeWizard, focusDay, loadWizardPage, wizardIncludePending]);
+  }, [canSeeWizard, focusDay, loadWizardPage]);
 
   const handleLedger = useCallback((next) => {
     setLedger(next);
@@ -228,10 +232,27 @@ export default function DispatchedVehiclesPage() {
 
   const dialogs = useDispatchVehicleDialogs({ onRefresh: refreshList });
 
+  const openNextWizardComplete = useCallback(
+    async (queue) => {
+      const next = queue?.[0];
+      if (!next?._id || !wizardChainActiveRef.current || !wizardOpen) return;
+      const id = String(next._id);
+      if (lastWizardCompleteOpenIdRef.current === id) return;
+      lastWizardCompleteOpenIdRef.current = id;
+      await dialogs.openCompleteOrder(next);
+    },
+    [dialogs, wizardOpen]
+  );
+
   const handleOrderCompleteSuccess = useCallback(() => {
+    lastWizardCompleteOpenIdRef.current = "";
     void refreshList();
-    void refreshWizardQueue();
-  }, [refreshList, refreshWizardQueue]);
+    void refreshWizardQueue().then((queue) => {
+      if (wizardChainActiveRef.current && wizardOpen && queue.length > 0) {
+        void openNextWizardComplete(queue);
+      }
+    });
+  }, [openNextWizardComplete, refreshList, refreshWizardQueue, wizardOpen]);
 
   useEffect(() => {
     if (!canSeeWizard) return undefined;
@@ -250,9 +271,31 @@ export default function DispatchedVehiclesPage() {
   }, [canSeeWizard, focusDay, refreshWizardQueue]);
 
   useEffect(() => {
-    if (!canSeeWizard || !wizardOpen) return undefined;
-    void refreshWizardQueue();
-  }, [canSeeWizard, wizardOpen, wizardIncludePending, refreshWizardQueue]);
+    if (!wizardOpen) {
+      wizardChainActiveRef.current = false;
+      lastWizardCompleteOpenIdRef.current = "";
+      setWizardTotalCount(0);
+      setWizardMinimized(false);
+      return undefined;
+    }
+    wizardChainActiveRef.current = true;
+    return undefined;
+  }, [wizardOpen]);
+
+  useEffect(() => {
+    if (!canSeeWizard || !wizardOpen || wizardLoading || wizardMinimized) return undefined;
+    if (dialogs.isOrderCompleteOpen) return undefined;
+    if (!wizardQueue.length) return undefined;
+    void openNextWizardComplete(wizardQueue);
+  }, [
+    canSeeWizard,
+    wizardOpen,
+    wizardLoading,
+    wizardMinimized,
+    wizardQueue,
+    dialogs.isOrderCompleteOpen,
+    openNextWizardComplete,
+  ]);
   const { prompt: promptInvoiceAadhar, dialog: invoiceAadharDialog } = useInvoiceAadharPrompt();
   const { prompt: promptDuplicateInvoice, dialog: duplicateInvoiceDialog } =
     useDuplicateInvoicePrompt();
@@ -428,6 +471,7 @@ export default function DispatchedVehiclesPage() {
             <button
               type="button"
               onClick={() => {
+                setWizardTotalCount(0);
                 setWizardOpen(true);
                 void refreshWizardQueue();
               }}
@@ -709,6 +753,7 @@ export default function DispatchedVehiclesPage() {
           <InstantOrderCompleteDialog
             open={dialogs.isOrderCompleteOpen}
             onClose={() => {
+              lastWizardCompleteOpenIdRef.current = "";
               dialogs.setIsOrderCompleteOpen(false);
               dialogs.setSelectedDispatch(null);
             }}
@@ -719,6 +764,7 @@ export default function DispatchedVehiclesPage() {
           <OrderCompleteDialog
             open={dialogs.isOrderCompleteOpen}
             onClose={() => {
+              lastWizardCompleteOpenIdRef.current = "";
               dialogs.setIsOrderCompleteOpen(false);
               dialogs.setSelectedDispatch(null);
             }}
@@ -731,17 +777,17 @@ export default function DispatchedVehiclesPage() {
       {canSeeWizard ? (
         <PendingVehicleCompleteWizardDialog
           open={wizardOpen}
+          hideDuringComplete={dialogs.isOrderCompleteOpen}
           onClose={() => setWizardOpen(false)}
           focusDay={focusDay}
-          queue={wizardQueue}
+          pendingCount={wizardQueue.length}
+          totalCount={wizardTotalCount}
           loading={wizardLoading}
           error={wizardError}
-          includePending={wizardIncludePending}
-          onIncludePendingChange={setWizardIncludePending}
-          onRefresh={refreshWizardQueue}
-          onCompleteVehicle={(dispatch) => void dialogs.openCompleteOrder(dispatch)}
           isSuperAdmin={isSuperAdmin}
           isOfficeAdmin={isOfficeAdmin}
+          minimized={wizardMinimized}
+          onMinimizedChange={setWizardMinimized}
         />
       ) : null}
 

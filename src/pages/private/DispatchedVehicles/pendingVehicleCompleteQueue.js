@@ -37,9 +37,11 @@ export function isTerminalTransportStatus(status) {
  * Undelivered vehicles on focusDay only (client guard on createdAt IST).
  * Default: LOADED + IN_TRANSIT; optional include PENDING.
  */
-export function filterPendingCompleteDispatches(rows, focusDay, { includePending = false } = {}) {
-  const allowed = new Set(["LOADED", "IN_TRANSIT"]);
-  if (includePending) allowed.add("PENDING");
+export function filterPendingCompleteDispatches(rows, focusDay, { includePending = true } = {}) {
+  const allowed = new Set(["LOADED", "IN_TRANSIT", "PENDING"]);
+  if (!includePending) {
+    allowed.delete("PENDING");
+  }
 
   return (rows || [])
     .filter((dispatch) => {
