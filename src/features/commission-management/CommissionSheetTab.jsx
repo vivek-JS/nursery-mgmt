@@ -1,15 +1,10 @@
-import React, { useEffect, useMemo, useRef, useState } from "react"
+import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from "react"
 import {
   Alert,
   Autocomplete,
   Box,
   Button,
-  Chip,
   CircularProgress,
-  Dialog,
-  DialogActions,
-  DialogContent,
-  DialogTitle,
   Grid,
   Paper,
   Table,
@@ -22,10 +17,14 @@ import {
   TextField,
   Typography,
 } from "@mui/material"
-import { Print as PrintIcon } from "@mui/icons-material"
+import { Print as PrintIcon, Search as SearchIcon } from "@mui/icons-material"
+import InputAdornment from "@mui/material/InputAdornment"
 import moment from "moment"
+import { openDispatchPdfUrl } from "utils/dispatchPdfHelpers"
 import { fetchDealerCommissionSheet, formatInr } from "./commissionApi"
 import { buildCommissionSheetHtml } from "./commissionSheetHtml"
+
+const FarmerOrdersTable = lazy(() => import("pages/private/dashboard/FarmerOrdersTable"))
 
 const SHEET_START = "2026-10-01"
 const num = (n) => (Number(n) || 0).toLocaleString("en-IN")
@@ -33,36 +32,12 @@ const day = (value) => (value ? moment(value).utcOffset(330).format("DD-MM-YY") 
 
 const headSx = {
   fontWeight: 700,
-  fontSize: 11,
-  letterSpacing: 0.2,
-  color: "#fff",
+  fontSize: 12,
+  color: "#4B5563",
+  bgcolor: "#F8F7F4",
   whiteSpace: "nowrap",
-  py: 1,
-  borderBottom: "none",
-}
-
-const COLUMNS = [
-  { key: "date", label: "Date", group: "order" },
-  { key: "order", label: "Order", group: "order" },
-  { key: "dc", label: "DC", group: "order" },
-  { key: "farmer", label: "Farmer", group: "order" },
-  { key: "village", label: "Village", group: "order" },
-  { key: "variety", label: "Variety", group: "order" },
-  { key: "qty", label: "Qty", group: "amount", align: "right" },
-  { key: "rate", label: "Rate", group: "amount", align: "right" },
-  { key: "invoice", label: "Invoice", group: "amount", align: "right" },
-  { key: "paid", label: "Paid", group: "amount", align: "right" },
-  { key: "payment", label: "Payment", group: "amount" },
-  { key: "balance", label: "Balance", group: "amount", align: "right" },
-  { key: "expected", label: "Expected", group: "commission", align: "right" },
-  { key: "actual", label: "Actual", group: "commission", align: "right" },
-  { key: "incentive", label: "Incentive", group: "commission", align: "right" },
-]
-
-const GROUP_COLOR = {
-  order: "#2f6f86",
-  amount: "#5c4d78",
-  commission: "#3f5d3a",
+  py: 1.1,
+  borderBottom: "1px solid #E7E2D8",
 }
 
 function SummaryCard({ label, value, tone }) {
@@ -78,90 +53,34 @@ function SummaryCard({ label, value, tone }) {
   )
 }
 
-function Detail({ label, value }) {
+function DcCell({ row }) {
+  const dc = String(row.dcNumber || "").trim()
+  const pdf = String(row.dcPdfUrl || "").trim()
+  if (!dc && !pdf) {
+    return (
+      <Typography variant="body2" color="text.secondary">
+        —
+      </Typography>
+    )
+  }
   return (
-    <Box>
-      <Typography variant="caption" color="text.secondary" fontWeight={700}>
-        {label}
+    <Box sx={{ display: "flex", alignItems: "center", gap: 1, whiteSpace: "nowrap" }}>
+      <Typography variant="body2" fontWeight={700}>
+        {dc || "DC"}
       </Typography>
-      <Typography variant="body2" fontWeight={700} sx={{ color: "#1F2933" }}>
-        {value || "—"}
-      </Typography>
+      {pdf ? (
+        <Button
+          size="small"
+          sx={{ textTransform: "none", minWidth: 0, px: 0, fontWeight: 700 }}
+          onClick={(e) => {
+            e.stopPropagation()
+            openDispatchPdfUrl(pdf)
+          }}
+        >
+          Open DC
+        </Button>
+      ) : null}
     </Box>
-  )
-}
-
-function OrderDialog({ row, onClose }) {
-  if (!row) return null
-  return (
-    <Dialog open onClose={onClose} maxWidth="md" fullWidth>
-      <DialogTitle sx={{ pb: 1 }}>
-        <Box sx={{ display: "flex", alignItems: "center", gap: 1, flexWrap: "wrap" }}>
-          <Typography variant="h6" fontWeight={800}>
-            Order {row.orderId}
-          </Typography>
-          {row.status && <Chip size="small" label={String(row.status).replaceAll("_", " ")} />}
-          {row.dcNumber ? <Chip size="small" variant="outlined" label={`DC ${row.dcNumber}`} /> : null}
-        </Box>
-      </DialogTitle>
-      <DialogContent dividers>
-        <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr 1fr", sm: "repeat(4, 1fr)" }, gap: 1.5, mb: 2 }}>
-          <Detail label="Date" value={day(row.date)} />
-          <Detail label="Farmer" value={row.farmerName} />
-          <Detail label="Mobile" value={row.farmerMobile} />
-          <Detail label="Village" value={row.village} />
-          <Detail label="Plant" value={row.plantName} />
-          <Detail label="Variety" value={row.variety} />
-          <Detail label="Delivered qty" value={num(row.quantity)} />
-          <Detail label="Rate" value={`₹${num(row.rate)}`} />
-          <Detail label="Invoice" value={formatInr(row.invoiceAmount)} />
-          <Detail label="Paid" value={formatInr(row.paidAmount)} />
-          <Detail label="Balance" value={formatInr(row.balanceAmount)} />
-          <Detail label="DC" value={row.dcNumber || "—"} />
-        </Box>
-
-        <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", sm: "repeat(3, 1fr)" }, gap: 1.5, mb: 2 }}>
-          <SummaryCard label="Commission expected" value={formatInr(row.expectedCommission)} />
-          <SummaryCard
-            label="Commission actual"
-            value={formatInr(row.actualCommission)}
-            tone={row.actualCommission < 0 ? "#b91c1c" : "#166534"}
-          />
-          <SummaryCard label="Incentive" value={formatInr(row.incentive)} tone="#166534" />
-        </Box>
-
-        <Typography variant="subtitle2" fontWeight={800} sx={{ mb: 0.75 }}>
-          Payments
-        </Typography>
-        {(row.payments || []).length === 0 ? (
-          <Typography variant="body2" color="text.secondary">
-            No collected payment.
-          </Typography>
-        ) : (
-          <Table size="small">
-            <TableHead>
-              <TableRow>
-                <TableCell>Amount</TableCell>
-                <TableCell>Mode</TableCell>
-                <TableCell>Date</TableCell>
-              </TableRow>
-            </TableHead>
-            <TableBody>
-              {row.payments.map((p, i) => (
-                <TableRow key={i}>
-                  <TableCell>{num(p.amount)}</TableCell>
-                  <TableCell>{p.mode || "—"}</TableCell>
-                  <TableCell>{day(p.date)}</TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-        )}
-      </DialogContent>
-      <DialogActions>
-        <Button onClick={onClose}>Close</Button>
-      </DialogActions>
-    </Dialog>
   )
 }
 
@@ -170,22 +89,24 @@ export default function CommissionSheetTab({ dealers, dealer, onDealerChange, re
   const [endDate, setEndDate] = useState(() => moment().format("YYYY-MM-DD"))
   const [accountNumber, setAccountNumber] = useState("")
   const [ifsc, setIfsc] = useState("")
+  const [search, setSearch] = useState("")
   const [sheet, setSheet] = useState(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState("")
-  const [openRow, setOpenRow] = useState(null)
+  const [openOrderId, setOpenOrderId] = useState("")
   const frameRef = useRef(null)
   const dealerId = dealer?._id
 
   useEffect(() => {
     setAccountNumber("")
     setIfsc("")
+    setSearch("")
   }, [dealerId])
 
   useEffect(() => {
     setSheet(null)
     setError("")
-    setOpenRow(null)
+    setOpenOrderId("")
     if (!dealerId) {
       setLoading(false)
       return undefined
@@ -221,8 +142,19 @@ export default function CommissionSheetTab({ dealers, dealer, onDealerChange, re
     win.print()
   }
 
+  const closeOrderModal = useCallback(() => setOpenOrderId(""), [])
+
   const totals = sheet?.totals || {}
   const rows = sheet?.rows || []
+  const visible = useMemo(() => {
+    const q = search.trim().toLowerCase()
+    if (!q) return rows
+    return rows.filter((row) =>
+      [row.orderId, row.dcNumber, row.farmerName, row.village, row.variety, row.plantName]
+        .filter(Boolean)
+        .some((value) => String(value).toLowerCase().includes(q))
+    )
+  }, [rows, search])
 
   return (
     <Box>
@@ -272,83 +204,104 @@ export default function CommissionSheetTab({ dealers, dealer, onDealerChange, re
         <Alert severity="error">{error}</Alert>
       ) : sheet ? (
         <>
-          <Paper elevation={0} sx={{ mb: 2, border: "1px solid #E7E2D8", borderRadius: 2, overflow: "hidden" }}>
-            <Box sx={{ px: 2, py: 1.25, bgcolor: "#3f4c3a", color: "#fff" }}>
-              <Typography fontWeight={800}>{sheet.dealerName || dealer?.name || "Dealer"}</Typography>
-              <Typography variant="caption" sx={{ opacity: 0.85 }}>
-                Dispatched {day(startDate)} to {day(endDate)} · {rows.length} orders · {num(totals.quantity)} plants
-              </Typography>
-            </Box>
-            <Box sx={{ display: "flex", gap: 1.5, flexWrap: "wrap", p: 1.5, bgcolor: "#FBF8F3" }}>
-              <SummaryCard label="Commission expected" value={formatInr(totals.expectedCommission)} />
-              <SummaryCard
-                label="Commission actual"
-                value={formatInr(totals.actualCommission)}
-                tone={totals.actualCommission < 0 ? "#b91c1c" : "#166534"}
-              />
-              <SummaryCard label="Incentive" value={formatInr(totals.totalIncentive)} />
-              <SummaryCard label="Payable" value={formatInr(totals.payableIncentive)} tone="#166534" />
-            </Box>
-          </Paper>
+          <Box sx={{ display: "flex", gap: 1.5, flexWrap: "wrap", alignItems: "center", mb: 2 }}>
+            <SummaryCard label="Commission expected" value={formatInr(totals.expectedCommission)} />
+            <SummaryCard
+              label="Commission actual"
+              value={formatInr(totals.actualCommission)}
+              tone={totals.actualCommission < 0 ? "#b91c1c" : "#166534"}
+            />
+            <SummaryCard label="Incentive" value={formatInr(totals.totalIncentive)} />
+            <SummaryCard label="Payable" value={formatInr(totals.payableIncentive)} tone="#166534" />
+            <Box sx={{ flex: 1 }} />
+            <TextField
+              size="small"
+              placeholder="Search order, DC, farmer, village"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              InputProps={{
+                startAdornment: (
+                  <InputAdornment position="start">
+                    <SearchIcon fontSize="small" />
+                  </InputAdornment>
+                ),
+              }}
+              sx={{ width: { xs: "100%", sm: 280 }, bgcolor: "#fff" }}
+            />
+          </Box>
+
+          <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
+            {sheet.dealerName || dealer?.name || "Dealer"} · {visible.length} of {rows.length} orders · click an order to open it
+          </Typography>
 
           <TableContainer component={Paper} elevation={0} sx={{ border: "1px solid #E7E2D8", borderRadius: 2, maxHeight: "70vh" }}>
             <Table size="small" stickyHeader>
               <TableHead>
                 <TableRow>
-                  <TableCell colSpan={6} sx={{ ...headSx, bgcolor: GROUP_COLOR.order }}>
-                    Order
-                  </TableCell>
-                  <TableCell colSpan={6} sx={{ ...headSx, bgcolor: GROUP_COLOR.amount }}>
-                    Amount
-                  </TableCell>
-                  <TableCell colSpan={3} align="right" sx={{ ...headSx, bgcolor: GROUP_COLOR.commission }}>
-                    Commission
-                  </TableCell>
-                </TableRow>
-                <TableRow>
-                  {COLUMNS.map((column) => (
-                    <TableCell key={column.key} align={column.align || "left"} sx={{ ...headSx, bgcolor: GROUP_COLOR[column.group], top: 33 }}>
-                      {column.label}
+                  {["Date", "Order", "DC #", "Farmer", "Village", "Variety", "Qty", "Rate", "Invoice", "Paid", "Payment", "Balance", "Expected", "Actual", "Incentive"].map((label) => (
+                    <TableCell
+                      key={label}
+                      sx={headSx}
+                      align={["Qty", "Rate", "Invoice", "Paid", "Balance", "Expected", "Actual", "Incentive"].includes(label) ? "right" : "left"}
+                    >
+                      {label}
                     </TableCell>
                   ))}
                 </TableRow>
               </TableHead>
               <TableBody>
-                {rows.length === 0 ? (
+                {visible.length === 0 ? (
                   <TableRow>
                     <TableCell colSpan={15} align="center" sx={{ py: 4, color: "text.secondary" }}>
-                      No delivered orders in this period.
+                      {rows.length ? "No order matches this search." : "No delivered orders in this period."}
                     </TableCell>
                   </TableRow>
                 ) : (
-                  rows.map((row, index) => (
+                  visible.map((row) => (
                     <TableRow
                       key={String(row.orderMongoId || row.orderId)}
                       hover
-                      sx={{
-                        bgcolor: index % 2 ? "#FBF8F3" : "#fff",
-                        "& td": { py: 1, borderBottom: "1px solid #F0EBE3" },
-                      }}
+                      sx={{ "& td": { py: 1.1, borderBottom: "1px solid #F0EBE3" }, "&:hover": { bgcolor: "#FBF8F3" } }}
                     >
                       <TableCell sx={{ whiteSpace: "nowrap" }}>{day(row.date)}</TableCell>
                       <TableCell>
                         <Button
                           size="small"
-                          sx={{ textTransform: "none", minWidth: 0, fontWeight: 800, px: 0, color: "#2f6f86" }}
-                          onClick={() => setOpenRow(row)}
+                          sx={{ textTransform: "none", minWidth: 0, fontWeight: 800, px: 0 }}
+                          onClick={() => setOpenOrderId(String(row.orderMongoId || ""))}
                         >
                           {row.orderId}
                         </Button>
                       </TableCell>
-                      <TableCell sx={{ whiteSpace: "nowrap" }}>{row.dcNumber || "—"}</TableCell>
-                      <TableCell>{row.farmerName}</TableCell>
+                      <TableCell>
+                        <DcCell row={row} />
+                      </TableCell>
+                      <TableCell>
+                        <Typography variant="body2" fontWeight={700}>
+                          {row.farmerName}
+                        </Typography>
+                        {row.farmerMobile ? (
+                          <Typography variant="caption" color="text.secondary">
+                            {row.farmerMobile}
+                          </Typography>
+                        ) : null}
+                      </TableCell>
                       <TableCell>{row.village}</TableCell>
-                      <TableCell>{row.variety}</TableCell>
-                      <TableCell align="right">{num(row.quantity)}</TableCell>
+                      <TableCell>
+                        <Typography variant="body2">{row.variety}</Typography>
+                        {row.plantName ? (
+                          <Typography variant="caption" color="text.secondary">
+                            {row.plantName}
+                          </Typography>
+                        ) : null}
+                      </TableCell>
+                      <TableCell align="right" sx={{ fontWeight: 700 }}>
+                        {num(row.quantity)}
+                      </TableCell>
                       <TableCell align="right">{num(row.rate)}</TableCell>
                       <TableCell align="right">{num(row.invoiceAmount)}</TableCell>
                       <TableCell align="right">{num(row.paidAmount)}</TableCell>
-                      <TableCell sx={{ whiteSpace: "nowrap" }}>
+                      <TableCell sx={{ whiteSpace: "nowrap", color: "#4B5563" }}>
                         {(row.payments || []).length === 0
                           ? "—"
                           : (row.payments || []).map((p, i) => (
@@ -357,7 +310,7 @@ export default function CommissionSheetTab({ dealers, dealer, onDealerChange, re
                               </div>
                             ))}
                       </TableCell>
-                      <TableCell align="right" sx={{ color: row.balanceAmount > 0 ? "#b91c1c" : undefined, fontWeight: row.balanceAmount > 0 ? 700 : 400 }}>
+                      <TableCell align="right" sx={{ color: row.balanceAmount > 0 ? "#b91c1c" : "#166534", fontWeight: 700 }}>
                         {num(row.balanceAmount)}
                       </TableCell>
                       <TableCell align="right">{num(row.expectedCommission)}</TableCell>
@@ -371,9 +324,9 @@ export default function CommissionSheetTab({ dealers, dealer, onDealerChange, re
                   ))
                 )}
               </TableBody>
-              {rows.length > 0 && (
+              {visible.length > 0 && (
                 <TableFooter>
-                  <TableRow sx={{ "& td": { fontWeight: 800, bgcolor: "#F4F1EA", borderTop: "1px solid #E7E2D8" } }}>
+                  <TableRow sx={{ "& td": { fontWeight: 800, bgcolor: "#F8F7F4", borderTop: "1px solid #E7E2D8", color: "#1F2933" } }}>
                     <TableCell colSpan={6}>Total</TableCell>
                     <TableCell align="right">{num(totals.quantity)}</TableCell>
                     <TableCell />
@@ -395,7 +348,23 @@ export default function CommissionSheetTab({ dealers, dealer, onDealerChange, re
         <Alert severity="info">Select a dealer to generate the commission sheet.</Alert>
       )}
 
-      <OrderDialog row={openRow} onClose={() => setOpenRow(null)} />
+      {openOrderId ? (
+        <Suspense
+          fallback={
+            <Box sx={{ position: "fixed", inset: 0, zIndex: 1400, display: "flex", alignItems: "center", justifyContent: "center", bgcolor: "rgba(0,0,0,0.25)" }}>
+              <CircularProgress />
+            </Box>
+          }
+        >
+          <FarmerOrdersTable
+            key={openOrderId}
+            orderIdsFilter={[openOrderId]}
+            autoOpenOrderId={openOrderId}
+            modalOnly
+            onOrderModalClose={closeOrderModal}
+          />
+        </Suspense>
+      ) : null}
     </Box>
   )
 }

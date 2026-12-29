@@ -2339,6 +2339,11 @@ const FarmerOrdersTable = ({
   expectedPlantsTotal = null,
   /** When set, list is restricted to these order ids (month village drill-down). */
   orderIdsFilter = null,
+  /** Opens this order's details popup after the filtered list loads. */
+  autoOpenOrderId = null,
+  /** Hide the orders table and show only the order details popup. */
+  modalOnly = false,
+  onOrderModalClose = null,
   /** Opens Add Order with copied plant/slot/qty (not farmer name or payment). Falls back to session event. */
   onCopyOrder = null,
   /** Opens Add Order prefilled from a booking-group WhatsApp pending row. */
@@ -4037,6 +4042,41 @@ const [subtypesLoading, setSubtypesLoading] = useState(false)
     setActiveTab(tab)
     setIsOrderModalOpen(true)
   }, [])
+
+  const autoOpenedOrderRef = React.useRef("")
+  const sawOrderLoadRef = React.useRef(false)
+  React.useEffect(() => {
+    if (!autoOpenOrderId) {
+      autoOpenedOrderRef.current = ""
+      sawOrderLoadRef.current = false
+      return
+    }
+    if (loading) {
+      sawOrderLoadRef.current = true
+      return
+    }
+    if (!sawOrderLoadRef.current) return
+    const id = String(autoOpenOrderId)
+    if (autoOpenedOrderRef.current === id) return
+    const match = (orders || []).find((row) => String(row?.details?.orderid || "") === id)
+    if (!match) {
+      onOrderModalClose?.()
+      return
+    }
+    autoOpenedOrderRef.current = id
+    openOrderDetailsModal(match)
+  }, [autoOpenOrderId, orders, loading, openOrderDetailsModal, onOrderModalClose])
+
+  const orderModalWasOpenRef = React.useRef(false)
+  React.useEffect(() => {
+    if (isOrderModalOpen) {
+      orderModalWasOpenRef.current = true
+      return
+    }
+    if (!orderModalWasOpenRef.current) return
+    orderModalWasOpenRef.current = false
+    onOrderModalClose?.()
+  }, [isOrderModalOpen, onOrderModalClose])
 
   useEffect(() => {
     if (
@@ -8479,7 +8519,17 @@ const mapSlotForUi = (slotData) => {
   }
 
   return (
-    <div className={`w-full min-w-0 ${isCompactEmbed ? "p-2 bg-white" : "p-4 bg-gray-50 overflow-x-hidden"}`}>
+    <div
+      className={
+        modalOnly
+          ? "farmer-orders-modal-only"
+          : `w-full min-w-0 ${isCompactEmbed ? "p-2 bg-white" : "p-4 bg-gray-50 overflow-x-hidden"}`
+      }
+      style={modalOnly ? { position: "fixed", inset: 0, zIndex: 1400, pointerEvents: "none" } : undefined}
+    >
+      {modalOnly && (
+        <style>{`.farmer-orders-modal-only > *:not([data-order-details-modal]) { display: none !important; }`}</style>
+      )}
       {showPageLoader && <PageLoader />}
       {patchLoading && orders.length > 0 && (
         <div className="fixed top-0 left-0 right-0 z-[120] pointer-events-none">
@@ -11651,7 +11701,11 @@ const mapSlotForUi = (slotData) => {
 
       {/* Order Details Modal */}
       {isOrderModalOpen && selectedOrder && (
-        <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-2">
+        <div
+          data-order-details-modal=""
+          className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-2"
+          style={{ pointerEvents: "auto" }}
+        >
           <div className="bg-white rounded-xl w-full max-w-5xl max-h-[90vh] overflow-hidden shadow-2xl">
             {/* Modal Header */}
             <div className="bg-gradient-to-r from-brand-600 to-brand-500 text-white p-4">
