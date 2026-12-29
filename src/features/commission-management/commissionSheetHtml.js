@@ -87,8 +87,8 @@ export function buildCommissionSheetHtml(sheet, { accountNumber = "", ifsc = "" 
         <th class="b">PAID AMOUNT</th>
         <th class="b">PAYMENT DETAILS</th>
         <th class="b">BALANCE AMOUNT</th>
-        <th class="b">EXPECTED</th>
-        <th class="b">ACTUAL</th>
+        <th class="b">COMMISSION EXPECTED</th>
+        <th class="b">COMMISSION ACTUAL</th>
         <th class="b">Incentive</th>
       </tr>
     </thead>
