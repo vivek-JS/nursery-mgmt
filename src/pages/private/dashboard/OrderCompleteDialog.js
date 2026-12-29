@@ -2426,6 +2426,7 @@ const OrderCompleteDialog = ({ open, onClose, dispatchData, onSuccess }) => {
                   useSowSelect,
                 })
                 const usesSowing = orderUsesSowingStock(order)
+                const usesLagwad = orderUsesLagwadStock(order)
                 const sowingLoaded =
                   appLoadedLines.length > 0 && appLoadedLines.some(isSowingVehicleLoadLine)
                 const shedStockLinked = vehicleLoads.length > 0
