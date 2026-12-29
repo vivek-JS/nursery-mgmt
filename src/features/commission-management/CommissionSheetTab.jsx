@@ -14,6 +14,7 @@ import {
   TableFooter,
   TableHead,
   TableRow,
+  TableSortLabel,
   TextField,
   Typography,
 } from "@mui/material"
@@ -38,6 +39,37 @@ const headSx = {
   whiteSpace: "nowrap",
   py: 1.1,
   borderBottom: "1px solid #E7E2D8",
+}
+
+const COLUMNS = [
+  { key: "date", label: "Date" },
+  { key: "orderId", label: "Order", numeric: true },
+  { key: "status", label: "Status" },
+  { key: "dcNumber", label: "DC #" },
+  { key: "farmerName", label: "Farmer" },
+  { key: "village", label: "Village" },
+  { key: "variety", label: "Variety" },
+  { key: "quantity", label: "Qty", align: "right", numeric: true },
+  { key: "rate", label: "Rate", align: "right", numeric: true },
+  { key: "invoiceAmount", label: "Invoice", align: "right", numeric: true },
+  { key: "paidAmount", label: "Paid", align: "right", numeric: true },
+  { key: "payment", label: "Payment", sortable: false },
+  { key: "balanceAmount", label: "Balance", align: "right", numeric: true },
+  { key: "expectedCommission", label: "Expected", align: "right", numeric: true },
+  { key: "actualCommission", label: "Actual", align: "right", numeric: true },
+  { key: "incentive", label: "Incentive", align: "right", numeric: true },
+]
+
+function sortValue(row, key) {
+  if (key === "date") return row.date ? new Date(row.date).getTime() : 0
+  if (["orderId", "quantity", "rate", "invoiceAmount", "paidAmount", "balanceAmount", "expectedCommission", "actualCommission", "incentive"].includes(key)) {
+    return Number(row[key]) || 0
+  }
+  return String(row[key] ?? "").toLowerCase()
+}
+
+function statusLabel(status) {
+  return String(status || "—").replaceAll("_", " ")
 }
 
 function SummaryCard({ label, value, tone }) {
@@ -90,6 +122,7 @@ export default function CommissionSheetTab({ dealers, dealer, onDealerChange, re
   const [accountNumber, setAccountNumber] = useState("")
   const [ifsc, setIfsc] = useState("")
   const [search, setSearch] = useState("")
+  const [sort, setSort] = useState({ key: "date", dir: "asc" })
   const [sheet, setSheet] = useState(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState("")
@@ -146,15 +179,45 @@ export default function CommissionSheetTab({ dealers, dealer, onDealerChange, re
 
   const totals = sheet?.totals || {}
   const rows = sheet?.rows || []
+  const toggleSort = (column) => {
+    if (column.sortable === false) return
+    setSort((prev) => {
+      if (prev.key === column.key) return { key: column.key, dir: prev.dir === "asc" ? "desc" : "asc" }
+      return { key: column.key, dir: column.numeric ? "desc" : "asc" }
+    })
+  }
+
   const visible = useMemo(() => {
     const q = search.trim().toLowerCase()
-    if (!q) return rows
-    return rows.filter((row) =>
-      [row.orderId, row.dcNumber, row.farmerName, row.village, row.variety, row.plantName]
-        .filter(Boolean)
-        .some((value) => String(value).toLowerCase().includes(q))
-    )
-  }, [rows, search])
+    const filtered = !q
+      ? rows
+      : rows.filter((row) =>
+          [row.orderId, row.status, row.dcNumber, row.farmerName, row.village, row.variety, row.plantName]
+            .filter(Boolean)
+            .some((value) => String(value).toLowerCase().includes(q))
+        )
+    const dir = sort.dir === "asc" ? 1 : -1
+    return [...filtered].sort((a, b) => {
+      const av = sortValue(a, sort.key)
+      const bv = sortValue(b, sort.key)
+      if (av < bv) return -1 * dir
+      if (av > bv) return 1 * dir
+      return Number(a.orderId || 0) - Number(b.orderId || 0)
+    })
+  }, [rows, search, sort])
+
+  const visibleTotals = useMemo(
+    () => ({
+      quantity: visible.reduce((sum, row) => sum + (Number(row.quantity) || 0), 0),
+      invoiceAmount: visible.reduce((sum, row) => sum + (Number(row.invoiceAmount) || 0), 0),
+      paidAmount: visible.reduce((sum, row) => sum + (Number(row.paidAmount) || 0), 0),
+      balanceAmount: visible.reduce((sum, row) => sum + (Number(row.balanceAmount) || 0), 0),
+      expectedCommission: visible.reduce((sum, row) => sum + (Number(row.expectedCommission) || 0), 0),
+      actualCommission: visible.reduce((sum, row) => sum + (Number(row.actualCommission) || 0), 0),
+      incentive: visible.reduce((sum, row) => sum + (Number(row.incentive) || 0), 0),
+    }),
+    [visible]
+  )
 
   return (
     <Box>
@@ -231,20 +294,31 @@ export default function CommissionSheetTab({ dealers, dealer, onDealerChange, re
           </Box>
 
           <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
-            {sheet.dealerName || dealer?.name || "Dealer"} · {visible.length} of {rows.length} orders · click an order to open it
+            {sheet.dealerName || dealer?.name || "Dealer"} · {visible.length} of {rows.length} orders · dispatched and completed · click a column to sort
           </Typography>
 
           <TableContainer component={Paper} elevation={0} sx={{ border: "1px solid #E7E2D8", borderRadius: 2, maxHeight: "70vh" }}>
             <Table size="small" stickyHeader>
               <TableHead>
                 <TableRow>
-                  {["Date", "Order", "DC #", "Farmer", "Village", "Variety", "Qty", "Rate", "Invoice", "Paid", "Payment", "Balance", "Expected", "Actual", "Incentive"].map((label) => (
+                  {COLUMNS.map((column) => (
                     <TableCell
-                      key={label}
+                      key={column.key}
                       sx={headSx}
-                      align={["Qty", "Rate", "Invoice", "Paid", "Balance", "Expected", "Actual", "Incentive"].includes(label) ? "right" : "left"}
+                      align={column.align || "left"}
+                      sortDirection={sort.key === column.key ? sort.dir : false}
                     >
-                      {label}
+                      {column.sortable === false ? (
+                        column.label
+                      ) : (
+                        <TableSortLabel
+                          active={sort.key === column.key}
+                          direction={sort.key === column.key ? sort.dir : "asc"}
+                          onClick={() => toggleSort(column)}
+                        >
+                          {column.label}
+                        </TableSortLabel>
+                      )}
                     </TableCell>
                   ))}
                 </TableRow>
@@ -252,8 +326,8 @@ export default function CommissionSheetTab({ dealers, dealer, onDealerChange, re
               <TableBody>
                 {visible.length === 0 ? (
                   <TableRow>
-                    <TableCell colSpan={15} align="center" sx={{ py: 4, color: "text.secondary" }}>
-                      {rows.length ? "No order matches this search." : "No delivered orders in this period."}
+                    <TableCell colSpan={16} align="center" sx={{ py: 4, color: "text.secondary" }}>
+                      {rows.length ? "No order matches this search." : "No dispatched orders in this period."}
                     </TableCell>
                   </TableRow>
                 ) : (
@@ -272,6 +346,9 @@ export default function CommissionSheetTab({ dealers, dealer, onDealerChange, re
                         >
                           {row.orderId}
                         </Button>
+                      </TableCell>
+                      <TableCell sx={{ whiteSpace: "nowrap", fontWeight: 700, color: row.status === "DISPATCHED" ? "#9a3412" : "#166534" }}>
+                        {statusLabel(row.status)}
                       </TableCell>
                       <TableCell>
                         <DcCell row={row} />
@@ -327,16 +404,16 @@ export default function CommissionSheetTab({ dealers, dealer, onDealerChange, re
               {visible.length > 0 && (
                 <TableFooter>
                   <TableRow sx={{ "& td": { fontWeight: 800, bgcolor: "#F8F7F4", borderTop: "1px solid #E7E2D8", color: "#1F2933" } }}>
-                    <TableCell colSpan={6}>Total</TableCell>
-                    <TableCell align="right">{num(totals.quantity)}</TableCell>
+                    <TableCell colSpan={7}>Total</TableCell>
+                    <TableCell align="right">{num(visibleTotals.quantity)}</TableCell>
                     <TableCell />
-                    <TableCell align="right">{num(totals.invoiceAmount)}</TableCell>
-                    <TableCell align="right">{num(totals.paidAmount)}</TableCell>
+                    <TableCell align="right">{num(visibleTotals.invoiceAmount)}</TableCell>
+                    <TableCell align="right">{num(visibleTotals.paidAmount)}</TableCell>
                     <TableCell />
-                    <TableCell align="right">{num(totals.balanceAmount)}</TableCell>
-                    <TableCell align="right">{num(totals.expectedCommission)}</TableCell>
-                    <TableCell align="right">{num(totals.actualCommission)}</TableCell>
-                    <TableCell align="right">{num(totals.totalIncentive)}</TableCell>
+                    <TableCell align="right">{num(visibleTotals.balanceAmount)}</TableCell>
+                    <TableCell align="right">{num(visibleTotals.expectedCommission)}</TableCell>
+                    <TableCell align="right">{num(visibleTotals.actualCommission)}</TableCell>
+                    <TableCell align="right">{num(visibleTotals.incentive)}</TableCell>
                   </TableRow>
                 </TableFooter>
               )}

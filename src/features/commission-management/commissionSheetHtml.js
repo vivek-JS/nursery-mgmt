@@ -24,6 +24,7 @@ function rowHtml(row) {
   return `<tr>
     <td>${esc(fmtDay(row.date))}</td>
     <td>${esc(row.orderId)}</td>
+    <td>${esc(row.status || "—")}</td>
     <td>${esc(row.dcNumber || "—")}</td>
     <td>${esc(row.farmerName)}</td>
     <td>${esc(row.village)}</td>
@@ -73,10 +74,11 @@ export function buildCommissionSheetHtml(sheet, { accountNumber = "", ifsc = "" 
 <body>
   <table class="sheet">
     <thead>
-      <tr><th class="title" colspan="15">${esc(dealerName)}</th></tr>
+      <tr><th class="title" colspan="16">${esc(dealerName)}</th></tr>
       <tr>
         <th class="a">DATE</th>
         <th class="a">ORDER</th>
+        <th class="a">STATUS</th>
         <th class="a">DC</th>
         <th class="a">FARMER'S NAME</th>
         <th class="a">Village</th>
@@ -94,7 +96,7 @@ export function buildCommissionSheetHtml(sheet, { accountNumber = "", ifsc = "" 
     </thead>
     <tbody>${
       rows.map(rowHtml).join("") ||
-      '<tr><td colspan="15" style="padding:16px">No delivered orders in this period.</td></tr>'
+      '<tr><td colspan="16" style="padding:16px">No dispatched orders in this period.</td></tr>'
     }</tbody>
   </table>
   <div class="summary">
