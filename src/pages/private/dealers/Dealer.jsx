@@ -34,8 +34,10 @@ const COLUMNS = [
   { key: "name", label: "Dealer" },
   { key: "phoneNumber", label: "Phone" },
   { key: "village", label: "Village" },
+  { key: "totalOrders", label: "Orders", align: "right", numeric: true },
+  { key: "deliveredOrders", label: "Delivered", align: "right", numeric: true },
   { key: "availableAmount", label: "Wallet", align: "right", numeric: true },
-  { key: "varieties", label: "Quantity by variety", sortable: false },
+  { key: "varieties", label: "Variety", sortable: false },
   { key: "totalQuantity", label: "Total qty", align: "right", numeric: true },
   { key: "updatedAt", label: "Updated", numeric: true },
   { key: "actions", label: "", sortable: false, align: "right" },
@@ -55,7 +57,9 @@ const headSx = {
 function sortValue(dealer, key) {
   if (key === "village") return dealer.location?.village || ""
   if (key === "updatedAt") return dealer.updatedAt ? new Date(dealer.updatedAt).getTime() : 0
-  if (key === "availableAmount" || key === "totalQuantity") return Number(dealer[key]) || 0
+  if (["availableAmount", "totalQuantity", "totalOrders", "deliveredOrders"].includes(key)) {
+    return Number(dealer[key]) || 0
+  }
   return String(dealer[key] ?? "").toLowerCase()
 }
 
@@ -75,7 +79,7 @@ function VarietyList({ varieties }) {
           sx={{ display: "flex", alignItems: "baseline", gap: 1, minWidth: 220 }}
         >
           <Typography variant="body2" sx={{ flex: 1, color: "#1F2937" }}>
-            {v.plantName} · {v.variety}
+            {v.variety}
           </Typography>
           <Typography variant="body2" fontWeight={700} sx={{ minWidth: 56, textAlign: "right" }}>
             {num(v.quantity)}
@@ -260,6 +264,12 @@ export default function Dealers() {
                     <TableCell sx={{ color: "#374151" }}>
                       {[dealer.location?.village, dealer.location?.taluka].filter(Boolean).join(", ") || "—"}
                     </TableCell>
+                    <TableCell align="right" sx={{ fontWeight: 700 }}>
+                      {num(dealer.totalOrders)}
+                    </TableCell>
+                    <TableCell align="right" sx={{ fontWeight: 700, color: "#166534" }}>
+                      {num(dealer.deliveredOrders)}
+                    </TableCell>
                     <TableCell
                       align="right"
                       sx={{
@@ -284,18 +294,30 @@ export default function Dealers() {
                         <Button size="small" sx={{ textTransform: "none", minWidth: 0 }} onClick={() => navigate(`/u/dealers/${dealer._id}`)}>
                           View
                         </Button>
+                        {hasPaymentAccess && (
+                          <Button
+                            size="small"
+                            variant="outlined"
+                            sx={{ textTransform: "none", minWidth: 0, py: 0 }}
+                            onClick={() => setCreditDealer(dealer)}
+                          >
+                            Credit wallet
+                          </Button>
+                        )}
                         <Button
                           size="small"
                           sx={{ textTransform: "none", minWidth: 0 }}
                           onClick={() => navigate(`/u/dealers/${dealer._id}?tab=ledger`)}
                         >
-                          Ledger
+                          Wallet ledger
                         </Button>
-                        {hasPaymentAccess && (
-                          <Button size="small" sx={{ textTransform: "none", minWidth: 0 }} onClick={() => setCreditDealer(dealer)}>
-                            Credit
-                          </Button>
-                        )}
+                        <Button
+                          size="small"
+                          sx={{ textTransform: "none", minWidth: 0 }}
+                          onClick={() => navigate(`/u/dealers/${dealer._id}?tab=plants`)}
+                        >
+                          Plant ledger
+                        </Button>
                         {canResetPassword && (
                           <Tooltip title="Reset login password to 1234">
                             <Button

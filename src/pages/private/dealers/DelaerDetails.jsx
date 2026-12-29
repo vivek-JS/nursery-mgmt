@@ -254,9 +254,13 @@ const DealerDetails = () => {
   }, [id])
 
   useEffect(() => {
-    if (searchParams.get("tab") === "ledger") {
+    const tab = searchParams.get("tab")
+    if (tab === "ledger") {
       setTabValue(LEDGER_TAB_INDEX)
       setMobileTab(LEDGER_TAB_INDEX)
+    } else if (tab === "plants") {
+      setTabValue(2)
+      setMobileTab(2)
     }
   }, [searchParams])
 
