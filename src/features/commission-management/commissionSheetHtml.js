@@ -36,7 +36,7 @@ function rowHtml(row) {
     <td class="pay">${(row.payments || []).map(paymentLine).join("") || "—"}</td>
     <td class="${row.balanceAmount > 0 ? "due" : ""}">${fmtNum(row.balanceAmount)}</td>
     <td>${fmtNum(row.expectedCommission)}</td>
-    <td class="${row.actualCommission < 0 ? "due" : ""}">${fmtNum(row.actualCommission)}</td>
+    <td>${fmtNum(row.actualCommission)}</td>
     <td>${fmtNum(row.incentive)}</td>
   </tr>`
 }

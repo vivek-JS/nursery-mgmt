@@ -272,7 +272,7 @@ export default function CommissionSheetTab({ dealers, dealer, onDealerChange, re
             <SummaryCard
               label="Commission actual"
               value={formatInr(totals.actualCommission)}
-              tone={totals.actualCommission < 0 ? "#b91c1c" : "#166534"}
+              tone="#166534"
             />
             <SummaryCard label="Incentive" value={formatInr(totals.totalIncentive)} />
             <SummaryCard label="Payable" value={formatInr(totals.payableIncentive)} tone="#166534" />
@@ -297,8 +297,8 @@ export default function CommissionSheetTab({ dealers, dealer, onDealerChange, re
             {sheet.dealerName || dealer?.name || "Dealer"} · {visible.length} of {rows.length} orders · dispatched and completed · click a column to sort
           </Typography>
 
-          <TableContainer component={Paper} elevation={0} sx={{ border: "1px solid #E7E2D8", borderRadius: 2, maxHeight: "70vh" }}>
-            <Table size="small" stickyHeader>
+          <TableContainer component={Paper} elevation={0} sx={{ border: "1px solid #E7E2D8", borderRadius: 2, overflowX: "auto" }}>
+            <Table size="small">
               <TableHead>
                 <TableRow>
                   {COLUMNS.map((column) => (
@@ -391,7 +391,7 @@ export default function CommissionSheetTab({ dealers, dealer, onDealerChange, re
                         {num(row.balanceAmount)}
                       </TableCell>
                       <TableCell align="right">{num(row.expectedCommission)}</TableCell>
-                      <TableCell align="right" sx={{ color: row.actualCommission < 0 ? "#b91c1c" : "#166534", fontWeight: 700 }}>
+                      <TableCell align="right" sx={{ color: row.actualCommission > 0 ? "#166534" : "#6B7280", fontWeight: 700 }}>
                         {num(row.actualCommission)}
                       </TableCell>
                       <TableCell align="right" sx={{ fontWeight: 800 }}>
