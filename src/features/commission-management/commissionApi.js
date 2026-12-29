@@ -37,6 +37,16 @@ export async function fetchDealerCommissionAnalysis(dealerId, { startDate, endDa
   return unwrapData(res)
 }
 
+export async function fetchDealerCommissionSheet(dealerId, { startDate, endDate } = {}) {
+  const params = {}
+  if (startDate) params.startDate = startDate
+  if (endDate) params.endDate = endDate
+  const res = await NetworkManager(API.COMMISSION.GET_DEALER_SHEET).request({}, [dealerId], {
+    params,
+  })
+  return unwrapData(res)
+}
+
 export async function fetchDealerCommissionSettlements(dealerId) {
   const res = await NetworkManager(API.COMMISSION.GET_SETTLEMENTS).request({}, [dealerId])
   const data = unwrapData(res)

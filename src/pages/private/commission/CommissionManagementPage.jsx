@@ -37,6 +37,7 @@ import { API, NetworkManager } from "network/core"
 import { Toast } from "helpers/toasts/toastHelper"
 import { useHasPaymentAccess } from "utils/roleUtils"
 import CommissionSettleDialog from "components/Modals/CommissionSettleDialog"
+import CommissionSheetTab from "features/commission-management/CommissionSheetTab"
 import {
   bulkDefaultCommissionRates,
   fetchCommissionRates,
@@ -96,6 +97,7 @@ export default function CommissionManagementPage() {
   const [settleOpen, setSettleOpen] = useState(false)
   const [showPlants, setShowPlants] = useState(true)
   const [showVillages, setShowVillages] = useState(true)
+  const [sheetRefreshKey, setSheetRefreshKey] = useState(0)
 
   const loadRates = useCallback(async () => {
     setRatesLoading(true)
@@ -202,6 +204,12 @@ export default function CommissionManagementPage() {
     }
   }
 
+  const handleRefresh = () => {
+    if (tab === 0) loadRates()
+    else if (tab === 1) loadAnalysis()
+    else setSheetRefreshKey((k) => k + 1)
+  }
+
   const summary = analysis?.summary || {}
   const unsettled = analysis?.unsettled ?? 0
   const actualColor = summary.actualCommission < 0 ? C.red : C.green
@@ -248,7 +256,7 @@ export default function CommissionManagementPage() {
             Configure rates per plant/subtype and settle dealer commission to cash wallet
           </Typography>
         </Box>
-        <IconButton color="inherit" onClick={() => (tab === 0 ? loadRates() : loadAnalysis())}>
+        <IconButton color="inherit" onClick={handleRefresh}>
           <RefreshIcon />
         </IconButton>
       </Box>
@@ -256,10 +264,15 @@ export default function CommissionManagementPage() {
       <Tabs value={tab} onChange={(_, v) => setTab(v)} sx={{ mb: 2 }}>
         <Tab label="Commission rates" />
         <Tab label="Dealer settlement" />
+        <Tab label="Commission sheet" />
       </Tabs>
 
       {tab === 0 && (
         <Box>
+          <Alert severity="info" sx={{ mb: 2 }}>
+            Orders dispatched from 1 Oct 2026 always use banana ₹0.50 and watermelon ₹0.10 per
+            plant. Rates below apply to other crops and older orders.
+          </Alert>
           <Box sx={{ display: "flex", gap: 1, flexWrap: "wrap", mb: 2 }}>
             <Button
               variant="outlined"
@@ -580,6 +593,15 @@ export default function CommissionManagementPage() {
             <Alert severity="info">Select a dealer to view commission analysis.</Alert>
           )}
         </Box>
+      )}
+
+      {tab === 2 && (
+        <CommissionSheetTab
+          dealers={dealers}
+          dealer={selectedDealer}
+          onDealerChange={setSelectedDealer}
+          refreshKey={sheetRefreshKey}
+        />
       )}
 
       <CommissionSettleDialog

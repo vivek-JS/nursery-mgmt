@@ -294,6 +294,7 @@ export const API = {
     RESET_PASSWORD: new APIRouter("/user/reset-password", HTTP_METHODS.POST),
     GET_USERS: new APIRouter("/user/allusers", HTTP_METHODS.GET),
     GET_DEALERS: new APIRouter("/user/dealers", HTTP_METHODS.GET),
+    GET_DEALER_LIST: new APIRouter("/user/dealers/list", HTTP_METHODS.GET),
     GET_DEALERS_STATS: new APIRouter("/user/dealers/stats", HTTP_METHODS.GET),
     GET_DEALERS_TRANSACTIONS: new APIRouter("/user/dealers/transactions", HTTP_METHODS.GET),
     GET_DEALER_WALLET_DETAILS: new APIRouter("/user/wallet-details", HTTP_METHODS.GET),
@@ -1020,6 +1021,11 @@ export const API = {
     SYNC_RATES: new APIRouter("/commission/rates/sync-from-plants", HTTP_METHODS.POST, OFFLINE.PROFILE),
     GET_DEALER_ANALYSIS: new APIRouter(
       "/commission/dealers/:dealerId/analysis",
+      HTTP_METHODS.GET,
+      OFFLINE.PROFILE
+    ),
+    GET_DEALER_SHEET: new APIRouter(
+      "/commission/dealers/:dealerId/sheet",
       HTTP_METHODS.GET,
       OFFLINE.PROFILE
     ),
