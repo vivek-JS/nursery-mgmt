@@ -343,7 +343,7 @@ export default function ReadyPlantsVehicleReceiveModal({ open, onClose, onSucces
             Vehicle received
           </Typography>
           <Typography variant="body2" color="text.secondary" fontWeight={600}>
-            Pick nursery · FIFO on latest ready day first · edit any line before saving
+            Pick nursery · FIFO on earliest ready day first · edit any line before saving
           </Typography>
         </Box>
         <IconButton onClick={onClose} disabled={saving} size="small" sx={{ mt: -0.5 }}>
@@ -452,7 +452,7 @@ export default function ReadyPlantsVehicleReceiveModal({ open, onClose, onSucces
                     size="small"
                     fullWidth
                     inputMode="numeric"
-                    helperText="FIFO fills latest ready day first — change any row after"
+                    helperText="FIFO fills earliest ready day first (29 Dec before 12 Jan) — change any row after"
                   />
                   <Button
                     variant="outlined"
@@ -539,7 +539,7 @@ export default function ReadyPlantsVehicleReceiveModal({ open, onClose, onSucces
             {filteredRows.length > 0 ? (
               <Box>
                 <Typography fontWeight={800} fontSize={13} color="#9a3412" mb={1}>
-                  Pending entries · latest ready first
+                  Pending entries · earliest ready first
                 </Typography>
                 <Stack spacing={1} sx={{ maxHeight: 340, overflow: "auto", pr: 0.5 }}>
                   {sortPendingFifo(filteredRows, readyYmd).map((row, index) => {

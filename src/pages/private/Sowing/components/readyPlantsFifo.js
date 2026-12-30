@@ -10,7 +10,7 @@ export function pendingRemain(row) {
   return Math.max(0, orderedQty(row) - arrivedQty(row))
 }
 
-/** Latest ready date (then latest sow) first — matches truck receive on newest pending. */
+/** Earliest ready date first — truck covers imminent ready slots (Dec 29 before Jan 12). */
 export function sortPendingFifo(rows, readyYmdOf) {
   const readyOf =
     readyYmdOf ||
@@ -19,15 +19,15 @@ export function sortPendingFifo(rows, readyYmdOf) {
   return [...rows].sort((a, b) => {
     const ra = readyOf(a)
     const rb = readyOf(b)
-    if (ra !== rb) return rb.localeCompare(ra)
+    if (ra !== rb) return ra.localeCompare(rb)
     const da = String(a?.sowingDate || a?.sowDate || "")
     const db = String(b?.sowingDate || b?.sowDate || "")
-    if (da !== db) return db.localeCompare(da)
-    return String(b?.requestNumber || "").localeCompare(String(a?.requestNumber || ""))
+    if (da !== db) return da.localeCompare(db)
+    return String(a?.requestNumber || "").localeCompare(String(b?.requestNumber || ""))
   })
 }
 
-/** Fills lines in latest-ready order; leftover truck qty stays unassigned. */
+/** Fills lines in earliest-ready order; leftover truck qty stays unassigned. */
 export function fifoQtyByEntry(rows, totalPlants, readyYmdOf) {
   let left = Math.max(0, Math.floor(Number(totalPlants) || 0))
   const out = {}
