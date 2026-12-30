@@ -27,8 +27,8 @@ import { Toast } from "helpers/toasts/toastHelper"
 import { addDaysToYmd, daysBetweenYmd, todayYmd, toYmd, ymdToDdMm } from "../admin-direct-sow/directSowUtils"
 import { fetchAllSowingEntries } from "./fetchAllSowingEntries"
 import { isPendingEntry } from "./ReceiveSelectedDialog"
-import { readyDateOf } from "./sowingEntryMeta"
-import { arrivedQty, fifoQtyByEntry, orderedQty, pendingRemain } from "./readyPlantsFifo"
+import { readyDateOf, readyDateLabel } from "./sowingEntryMeta"
+import { arrivedQty, fifoQtyByEntry, orderedQty, pendingRemain, sortPendingFifo } from "./readyPlantsFifo"
 
 const SOWING_SHED_NUMBERS = new Set(["12", "14", "15", "23"])
 const NURSERY_FILTERS = [
@@ -71,6 +71,23 @@ function sumQtyMap(qty) {
     (sum, raw) => sum + Math.max(0, parseInt(String(raw || "").replace(/\D/g, ""), 10) || 0),
     0
   )
+}
+
+function readyYmd(row) {
+  return toYmd(readyDateOf(row))
+}
+
+function readyDaysOnRow(row) {
+  const ymd = readyYmd(row)
+  if (!ymd) return null
+  return Math.max(0, daysBetweenYmd(todayYmd(), ymd) ?? 0)
+}
+
+function varietyHeadline(row) {
+  const variety = String(row?.subtypeName || row?.plantName || "").trim()
+  const nursery = nurseryToken(row)
+  if (variety && nursery) return `${variety}${nursery}`
+  return variety || row?.requestNumber || "Entry"
 }
 
 export default function ReadyPlantsVehicleReceiveModal({ open, onClose, onSuccess }) {
@@ -183,7 +200,7 @@ export default function ReadyPlantsVehicleReceiveModal({ open, onClose, onSucces
       if (!total) setQty(Object.fromEntries(filteredRows.map((row) => [String(row._id), ""])))
       return
     }
-    setQty(fifoQtyByEntry(filteredRows, total))
+    setQty(fifoQtyByEntry(filteredRows, total, readyYmd))
   }, [open, totalOnVehicle, filteredRows, nurseryFilter])
 
   const allocated = sumQtyMap(qty)
@@ -192,7 +209,7 @@ export default function ReadyPlantsVehicleReceiveModal({ open, onClose, onSucces
   const applyFifo = () => {
     skipFifo.current = false
     const total = Math.max(0, parseInt(String(totalOnVehicle).replace(/\D/g, ""), 10) || 0)
-    setQty(fifoQtyByEntry(filteredRows, total))
+    setQty(fifoQtyByEntry(filteredRows, total, readyYmd))
   }
 
   const patchQty = (id, value) => {
@@ -326,7 +343,7 @@ export default function ReadyPlantsVehicleReceiveModal({ open, onClose, onSucces
             Vehicle received
           </Typography>
           <Typography variant="body2" color="text.secondary" fontWeight={600}>
-            Pick nursery · FIFO from pending · edit any line before saving
+            Pick nursery · FIFO on latest ready day first · edit any line before saving
           </Typography>
         </Box>
         <IconButton onClick={onClose} disabled={saving} size="small" sx={{ mt: -0.5 }}>
@@ -435,7 +452,7 @@ export default function ReadyPlantsVehicleReceiveModal({ open, onClose, onSucces
                     size="small"
                     fullWidth
                     inputMode="numeric"
-                    helperText="FIFO fills oldest pending first — change any row after"
+                    helperText="FIFO fills latest ready day first — change any row after"
                   />
                   <Button
                     variant="outlined"
@@ -522,24 +539,22 @@ export default function ReadyPlantsVehicleReceiveModal({ open, onClose, onSucces
             {filteredRows.length > 0 ? (
               <Box>
                 <Typography fontWeight={800} fontSize={13} color="#9a3412" mb={1}>
-                  Pending entries · oldest first
+                  Pending entries · latest ready first
                 </Typography>
                 <Stack spacing={1} sx={{ maxHeight: 340, overflow: "auto", pr: 0.5 }}>
-                  {[...filteredRows]
-                    .sort((a, b) => {
-                      const da = String(a?.sowingDate || a?.sowDate || "")
-                      const db = String(b?.sowingDate || b?.sowDate || "")
-                      if (da !== db) return da.localeCompare(db)
-                      return String(a?.requestNumber || "").localeCompare(String(b?.requestNumber || ""))
-                    })
-                    .map((row, index) => (
+                  {sortPendingFifo(filteredRows, readyYmd).map((row, index) => {
+                    const rd = readyDaysOnRow(row)
+                    const readyLabel = readyDateLabel(row)
+                    const fifoLead = index === 0 && vehicleTotal > 0
+                    return (
                       <Box
                         key={row._id}
                         sx={{
                           p: 1.25,
-                          border: "1px solid #fed7aa",
+                          border: fifoLead ? "2px solid #0f766e" : "1px solid #fed7aa",
                           borderRadius: 2,
-                          bgcolor: index === 0 && vehicleTotal > 0 ? "#fffbeb" : "#fff7ed",
+                          bgcolor: fifoLead ? "#ecfdf5" : "#fff7ed",
+                          boxShadow: fifoLead ? "0 0 0 1px rgba(15,118,110,0.15)" : "none",
                         }}
                       >
                         <Stack
@@ -548,13 +563,41 @@ export default function ReadyPlantsVehicleReceiveModal({ open, onClose, onSucces
                           alignItems={{ sm: "center" }}
                         >
                           <Box flex={1} minWidth={0}>
-                            <Typography fontWeight={800} fontSize={13} noWrap>
-                              {row.subtypeName || row.plantName}
-                              {row.nurseryCode ? (
-                                <Typography component="span" sx={{ ml: 0.75, color: "#cd6600", fontWeight: 900 }}>
-                                  {row.nurseryCode}
-                                </Typography>
+                            <Stack direction="row" spacing={0.75} alignItems="center" flexWrap="wrap" useFlexGap mb={0.5}>
+                              <Chip
+                                size="small"
+                                label={
+                                  rd != null && readyLabel
+                                    ? `Ready · ${readyLabel} · ${rd}d`
+                                    : readyLabel
+                                      ? `Ready · ${readyLabel}`
+                                      : "Ready date —"
+                                }
+                                sx={{
+                                  fontWeight: 900,
+                                  fontSize: 12,
+                                  height: 26,
+                                  bgcolor: "#0f766e",
+                                  color: "#fff",
+                                  "& .MuiChip-label": { px: 1.25 },
+                                }}
+                              />
+                              {fifoLead ? (
+                                <Chip
+                                  size="small"
+                                  label="FIFO starts here"
+                                  sx={{
+                                    fontWeight: 800,
+                                    fontSize: 11,
+                                    height: 24,
+                                    bgcolor: "#ccfbf1",
+                                    color: "#115e59",
+                                  }}
+                                />
                               ) : null}
+                            </Stack>
+                            <Typography fontWeight={900} fontSize={14} noWrap color="#9a3412">
+                              {varietyHeadline(row)}
                             </Typography>
                             <Typography variant="caption" color="text.secondary" fontWeight={700}>
                               {row.requestNumber} · ordered {fmtInline(orderedQty(row))} · received{" "}
@@ -572,7 +615,8 @@ export default function ReadyPlantsVehicleReceiveModal({ open, onClose, onSucces
                           />
                         </Stack>
                       </Box>
-                    ))}
+                    )
+                  })}
                 </Stack>
               </Box>
             ) : null}
