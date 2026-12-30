@@ -34,8 +34,8 @@ export default function PendingVehicleCompleteWizardDialog({
   chainStarted = false,
   onStartChain,
 }) {
-  const canMinimize = isSuperAdmin;
-  const officeLocked = isOfficeAdmin && !isSuperAdmin && pendingCount > 0;
+  const canMinimize = isSuperAdmin || isOfficeAdmin;
+  const officeLocked = isOfficeAdmin && !isSuperAdmin && pendingCount > 0 && !minimized;
   const showIntroSlide = pendingCount > 0 && !chainStarted;
   const titleMarathi = formatFocusDayMarathiTitle(focusDay);
   const doneCount = Math.max(0, totalCount - pendingCount);
@@ -63,7 +63,7 @@ export default function PendingVehicleCompleteWizardDialog({
 
   if (!open) return null;
 
-  if (minimized && canMinimize) {
+  if (minimized && canMinimize && open) {
     return (
       <WhatsAppPendingMinimizedChip
         label={`बाकी गाड्या · ${pendingCount || "✓"}`}
