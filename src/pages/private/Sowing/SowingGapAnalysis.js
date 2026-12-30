@@ -11,6 +11,7 @@ import UnsownSowBoard from "./components/UnsownSowBoard"
 import SowingSowBatchStockTab from "./components/SowingSowBatchStockTab"
 import SowingPageTabs from "./components/SowingPageTabs"
 import ReadyPlantsSowModal from "./components/ReadyPlantsSowModal"
+import ReadyPlantsVehicleReceiveModal from "./components/ReadyPlantsVehicleReceiveModal"
 import { SowHorizonProvider } from "./components/SowHorizonContext"
 import SowAllTable from "./components/SowAllTable"
 import PasteSowingMessageDialog from "./components/PasteSowingMessageDialog"
@@ -21,6 +22,7 @@ export default function SowingGapAnalysis() {
   const [tab, setTab] = useState(0)
   const [excessiveSowingModalOpen, setExcessiveSowingModalOpen] = useState(false)
   const [readyPlantsOpen, setReadyPlantsOpen] = useState(false)
+  const [vehicleReceiveOpen, setVehicleReceiveOpen] = useState(false)
   const [sowAllOpen, setSowAllOpen] = useState(false)
   const [pasteMessageOpen, setPasteMessageOpen] = useState(false)
   const [refreshToken, setRefreshToken] = useState(0)
@@ -88,20 +90,38 @@ export default function SowingGapAnalysis() {
             Create Excessive Sowing
           </Button>
           {canSow ? (
-            <Button
-              variant="contained"
-              disableElevation
-              startIcon={<LocalShippingOutlinedIcon />}
-              onClick={() => setReadyPlantsOpen(true)}
-              sx={{
-                fontWeight: 800,
-                textTransform: "none",
-                bgcolor: "#cd6600",
-                "&:hover": { bgcolor: "#a65200" },
-              }}
-            >
-              Ready plants · pending
-            </Button>
+            <>
+              <Button
+                variant="contained"
+                disableElevation
+                startIcon={<LocalShippingOutlinedIcon />}
+                onClick={() => setReadyPlantsOpen(true)}
+                sx={{
+                  fontWeight: 800,
+                  textTransform: "none",
+                  bgcolor: "#cd6600",
+                  "&:hover": { bgcolor: "#a65200" },
+                }}
+              >
+                Ready plants · pending
+              </Button>
+              <Button
+                variant="outlined"
+                disableElevation
+                startIcon={<LocalShippingOutlinedIcon />}
+                onClick={() => setVehicleReceiveOpen(true)}
+                sx={{
+                  fontWeight: 800,
+                  textTransform: "none",
+                  borderColor: "#cd6600",
+                  color: "#9a3412",
+                  bgcolor: "#fff7ed",
+                  "&:hover": { borderColor: "#a65200", bgcolor: "#ffedd5" },
+                }}
+              >
+                Vehicle received
+              </Button>
+            </>
           ) : null}
           <IconButton
             onClick={bumpRefresh}
@@ -147,6 +167,15 @@ export default function SowingGapAnalysis() {
       <ReadyPlantsSowModal
         open={readyPlantsOpen}
         onClose={() => setReadyPlantsOpen(false)}
+        onSuccess={() => {
+          bumpRefresh()
+          setTab(1)
+        }}
+      />
+
+      <ReadyPlantsVehicleReceiveModal
+        open={vehicleReceiveOpen}
+        onClose={() => setVehicleReceiveOpen(false)}
         onSuccess={() => {
           bumpRefresh()
           setTab(1)
