@@ -76,8 +76,21 @@ function rowPlants(row) {
   return (row?.sizeSplit?.R1 || 0) + (row?.sizeSplit?.R2 || 0) + (row?.sizeSplit?.R3 || 0);
 }
 
+function readySbKindLabel(row) {
+  const fromLabel = String(row?.inwardLabel || "").trim();
+  if (fromLabel) return fromLabel;
+  const k = String(row?.readyUnloadKind || "").toLowerCase();
+  if (k === "cup") return "Cup";
+  if (k === "ellipot" || k === "ellepot") return "Ellipot";
+  return "";
+}
+
 /** Each size is saved as its own lagwad line, so expected is split per size. */
-function rowExpectedOf(row) {
+function rowExpectedOf(row, { readySbUnload = false } = {}) {
+  if (readySbUnload) {
+    const total = rowPlants(row);
+    return { expectedPlants: total, expectedMortality: 0 };
+  }
   return ["R1", "R2", "R3"].reduce(
     (sum, code) => {
       const split = lagwadExpected(row?.sizeSplit?.[code] || 0);
@@ -309,9 +322,11 @@ export default function WhatsAppPendingLagwadDialog({ refreshToken = 0, onApprov
     }
   };
 
+  const isReadySbUnload = activeSlip?.slipKind === "ready_sb_unload";
+
   const grandTotal = draft.items.reduce((s, it) => s + rowPlants(it), 0);
   const grandExpected = draft.items.reduce((s, it) => {
-    const split = rowExpectedOf(it);
+    const split = rowExpectedOf(it, { readySbUnload: isReadySbUnload });
     return {
       expectedPlants: s.expectedPlants + split.expectedPlants,
       expectedMortality: s.expectedMortality + split.expectedMortality,
@@ -333,6 +348,9 @@ export default function WhatsAppPendingLagwadDialog({ refreshToken = 0, onApprov
             <WhatsAppIcon sx={{ color: "#16a34a" }} />
             <Typography fontWeight={800}>WhatsApp Lagwad — Approval Required</Typography>
             <Chip size="small" color="success" label={`${activeIdx + 1} of ${slips.length}`} />
+            {activeSlip?.slipKind === "ready_sb_unload" ? (
+              <Chip size="small" color="info" variant="outlined" label="Ready SB unload" />
+            ) : null}
           </Stack>
           <Stack direction="row" alignItems="center" spacing={0.5}>
             <Stack alignItems="flex-end" spacing={0}>
@@ -340,8 +358,14 @@ export default function WhatsAppPendingLagwadDialog({ refreshToken = 0, onApprov
                 Total: {grandTotal.toLocaleString("en-IN")} plants
               </Typography>
               <Typography variant="caption" fontWeight={700} color="success.dark">
-                Expected {grandExpected.expectedPlants.toLocaleString("en-IN")} · Exp. mortality{" "}
-                {grandExpected.expectedMortality.toLocaleString("en-IN")}
+                {isReadySbUnload ? (
+                  <>Ready stock {grandExpected.expectedPlants.toLocaleString("en-IN")} (0% mortality)</>
+                ) : (
+                  <>
+                    Expected {grandExpected.expectedPlants.toLocaleString("en-IN")} · Exp. mortality{" "}
+                    {grandExpected.expectedMortality.toLocaleString("en-IN")}
+                  </>
+                )}
               </Typography>
             </Stack>
             <Tooltip title="Minimize">
@@ -392,15 +416,25 @@ export default function WhatsAppPendingLagwadDialog({ refreshToken = 0, onApprov
             const plantObj = plants.find((p) => String(p._id) === String(row.plantId));
             const subtypes = plantObj?.subtypes || [];
             const rowTotal = rowPlants(row);
-            const rowExpected = rowExpectedOf(row);
+            const kindLabel = readySbKindLabel(row);
+            const rowExpected = rowExpectedOf(row, { readySbUnload: isReadySbUnload });
+            const unloadNote =
+              String(row.readyUnloadNote || "").trim() ||
+              (kindLabel && rowTotal > 0
+                ? `${kindLabel} ${rowTotal.toLocaleString("en-IN")}`
+                : "");
             return (
               <Paper key={row._id || idx} variant="outlined" sx={{ p: 1.5, borderRadius: 2 }}>
                 <Stack spacing={1.25}>
                   <Stack direction="row" alignItems="center" justifyContent="space-between" flexWrap="wrap" gap={1}>
                     <Typography fontWeight={700}>
                       Row {idx + 1}: {row.rawShed || row.pollyhouse || "Shed"} — {rowTotal.toLocaleString("en-IN")} plants
+                      {kindLabel ? ` · ${kindLabel}` : ""}
                     </Typography>
                     <Stack direction="row" spacing={1}>
+                      {isReadySbUnload && kindLabel ? (
+                        <Chip size="small" color="info" variant="filled" label={`Lagwad label: ${kindLabel}`} />
+                      ) : null}
                       {row.defaultedToBananaG9 ? (
                         <Chip size="small" color="info" label="Defaulted to Banana G9" />
                       ) : null}
@@ -411,6 +445,21 @@ export default function WhatsAppPendingLagwadDialog({ refreshToken = 0, onApprov
                       )}
                     </Stack>
                   </Stack>
+
+                  {isReadySbUnload && (unloadNote || kindLabel) ? (
+                    <Alert severity="info" sx={{ py: 0.75 }}>
+                      <Typography variant="body2" fontWeight={700}>
+                        Ready SB गाडी खाली
+                        {unloadNote ? ` · ${unloadNote}` : kindLabel ? ` · ${kindLabel}` : ""}
+                      </Typography>
+                      {kindLabel ? (
+                        <Typography variant="caption" display="block" color="text.secondary" sx={{ mt: 0.25 }}>
+                          Inward stock label «{kindLabel}» — use on load/dispatch (e.g. {row.batchNumber || "SB"} {kindLabel}{" "}
+                          {rowTotal > 0 ? rowTotal.toLocaleString("en-IN") : "qty"}).
+                        </Typography>
+                      ) : null}
+                    </Alert>
+                  ) : null}
 
                   {!row.batchId ? (
                     <Alert
@@ -552,10 +601,19 @@ export default function WhatsAppPendingLagwadDialog({ refreshToken = 0, onApprov
                     <TextField size="small" label="Cavity" type="number" value={row.cavity ?? 104} onChange={(e) => updateItem(idx, { cavity: Number(e.target.value) || 104 })} sx={{ width: 90 }} />
                   </Stack>
                   <Typography variant="body2" fontWeight={700} color="success.dark">
-                    Expected plants {rowExpected.expectedPlants.toLocaleString("en-IN")} · Exp. mortality{" "}
-                    {rowExpected.expectedMortality.toLocaleString("en-IN")}
+                    {isReadySbUnload ? (
+                      <>
+                        Ready plants {rowExpected.expectedPlants.toLocaleString("en-IN")} · Mortality 0 (bypass
+                        readiness)
+                      </>
+                    ) : (
+                      <>
+                        Expected plants {rowExpected.expectedPlants.toLocaleString("en-IN")} · Exp. mortality{" "}
+                        {rowExpected.expectedMortality.toLocaleString("en-IN")}
+                      </>
+                    )}
                   </Typography>
-                  {["R1", "R2", "R3"].some((code) => (row.sizeSplit?.[code] || 0) > 0) ? (
+                  {isReadySbUnload ? null : ["R1", "R2", "R3"].some((code) => (row.sizeSplit?.[code] || 0) > 0) ? (
                     <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
                       {["R1", "R2", "R3"].map((code) => {
                         const qty = row.sizeSplit?.[code] || 0;
