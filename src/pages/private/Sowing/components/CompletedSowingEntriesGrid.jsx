@@ -43,7 +43,7 @@ export const COLUMNS = [
   { id: "received", label: "Received", align: "right", title: "Plants that arrived on trucks. Sowed stays the order." },
   { id: "expectedReady", label: "Exp. ready", align: "right", title: "Sowed − mortality" },
   { id: "cover", label: "Cover", align: "right", title: "Covered / exp. ready" },
-  { id: "excess", label: "Excess", align: "right", title: "Expected ready − cover − out covered elsewhere + cover that left from another sowing" },
+  { id: "excess", label: "Excess", align: "right", title: "Expected ready − cover (Out / Rem show dispatch; does not change Excess)" },
   { id: "mortality", label: "Exp. mortality", align: "right" },
 ]
 
@@ -113,12 +113,12 @@ const FORMULA_COLS = [
   {
     id: "otherOrderOut",
     label: "Out · other",
-    title: "Dispatched from this sowing. The cover is on another sowing. Taken off Excess.",
+    title: "Dispatched from this sowing while cover sits on another bed (informational; does not change Excess).",
   },
   {
     id: "coveredOutFromOther",
     label: "Cover · other",
-    title: "Covered on this sowing, dispatched from another sowing. Added back to Excess.",
+    title: "Cover on this bed, plants left from another sowing (informational; does not change Excess).",
   },
 ]
 
@@ -166,14 +166,11 @@ function ExcessTip({ row, ready }) {
   const sowed = Number(row?.sowedQuantity) || Number(row?.affectedSlot?.batchPlantsSowed) || 0
   const mort = mortalityOf(row)
   const cover = coverOf(row)
-  const outThis = Math.max(0, Math.floor(Number(row?.coveredOutFromThis) || 0))
-  const outOther = Math.max(0, Math.floor(Number(row?.otherOrderOut) || 0))
-  const coverOther = Math.max(0, Math.floor(Number(row?.coveredOutFromOther) || 0))
   const excess =
     row?.formulaExcess == null
       ? ready == null
         ? null
-        : ready - cover - outOther + coverOther
+        : ready - cover
       : Math.trunc(Number(row.formulaExcess) || 0)
   return (
     <Box sx={{ minWidth: 220 }}>
@@ -181,9 +178,6 @@ function ExcessTip({ row, ready }) {
       {excessTipLine("Mortality", mort == null ? "—" : `− ${fmtNum(mort)}`)}
       {excessTipLine("Expected ready", ready == null ? "—" : fmtNum(ready))}
       {excessTipLine("Cover", `− ${fmtNum(cover)}`)}
-      {excessTipLine("Out · this", fmtNum(outThis), "already in cover")}
-      {excessTipLine("Out · other", `− ${fmtNum(outOther)}`)}
-      {excessTipLine("Cover · other", `+ ${fmtNum(coverOther)}`)}
       <Stack
         direction="row"
         justifyContent="space-between"
@@ -464,9 +458,9 @@ export default function CompletedSowingEntriesGrid({
                   bgcolor: COL_TINT.excess,
                   fontWeight: 900,
                   color: bedExcess
-                    ? Number(row.formulaExcess) > 0
+                    ? excessOf(row) > 0
                       ? "#c2410c"
-                      : Number(row.formulaExcess) < 0
+                      : Number(row.bedFormulaExcess ?? row.formulaExcess) < 0
                         ? "#be123c"
                         : "#94a3b8"
                     : excessOf(row) > 0
@@ -493,7 +487,11 @@ export default function CompletedSowingEntriesGrid({
                     }}
                   >
                     <span>
-                      {row.formulaExcess == null ? "—" : fmtNum(row.formulaExcess)}
+                      {excessOf(row) > 0
+                        ? fmtNum(excessOf(row))
+                        : row.formulaExcess == null
+                          ? "—"
+                          : fmtNum(row.formulaExcess)}
                     </span>
                   </Tooltip>
                 ) : excessOf(row) > 0 ? (
