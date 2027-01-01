@@ -79,6 +79,26 @@ export const API = {
       "/api/banking/statement/accounts",
       HTTP_METHODS.GET
     ),
+    GET_OPEN_STATEMENT: new APICustomRouter(
+      PAYMENTS_API_HOST,
+      "/api/banking/statement/open",
+      HTTP_METHODS.GET
+    ),
+    POST_FETCH_TODAY_STATEMENT: new APICustomRouter(
+      PAYMENTS_API_HOST,
+      "/api/banking/statement/fetch-today",
+      HTTP_METHODS.POST
+    ),
+    POST_CLEAR_STATEMENT_LINE: new APICustomRouter(
+      PAYMENTS_API_HOST,
+      "/api/banking/statement/:id/clear",
+      HTTP_METHODS.POST
+    ),
+    POST_CLAIM_STATEMENT_LINE: new APICustomRouter(
+      PAYMENTS_API_HOST,
+      "/api/banking/statement/:id/claim",
+      HTTP_METHODS.POST
+    ),
     POST_VERIFY_STATEMENT_LINE: new APICustomRouter(
       PAYMENTS_API_HOST,
       "/api/banking/statement/:id/verify",

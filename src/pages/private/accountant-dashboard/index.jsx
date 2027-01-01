@@ -9,15 +9,12 @@ import {
   useHasPaymentsAccess,
   useHasPaymentAccess,
   useHasAgriPaymentCollectAccess,
-  useIsAccountant,
   useIsAccountantAssistant,
-  useIsSuperAdmin,
   useUserData,
 } from "utils/roleUtils"
 import { useWorkspace } from "workspace/WorkspaceContext"
 import { forceRamAgriAccountingOrg } from "workspace/agriAccess"
 import { DashboardHeader } from "features/accountant-dashboard/DashboardHeader"
-import { KpiCards } from "features/accountant-dashboard/KpiCards"
 import { UnifiedPaymentsTable } from "features/accountant-dashboard/UnifiedPaymentsTable"
 import { BankReconciliationLive } from "features/accountant-dashboard/BankReconciliationLive"
 import { LedgerPanel } from "features/accountant-dashboard/LedgerPanel"
@@ -26,8 +23,6 @@ import {
   mapRamAgriCustomerLedgerApiToFullPanel,
   mapCentralPartyStatementToPanel
 } from "features/accountant-dashboard/normalize"
-import { CentralLedgerTab } from "features/accountant-dashboard/CentralLedgerTab"
-import { MoneyLedgerAccountantTab } from "features/accountant-dashboard/MoneyLedgerAccountantTab"
 import { DriverPaymentsTab } from "features/accountant-dashboard/DriverPaymentsTab"
 import { OutstandingBalancesTab } from "features/accountant-dashboard/OutstandingBalancesTab"
 import {
@@ -76,11 +71,7 @@ const AccountantDashboard = () => {
   const hasPaymentAccessPlant = useHasPaymentAccess()
   const hasAgriPaymentCollectAccess = useHasAgriPaymentCollectAccess()
   const userData = useUserData()
-  const isAccountant = useIsAccountant()
   const isAccountantAssistant = useIsAccountantAssistant()
-  const isSuperAdmin = useIsSuperAdmin()
-  /** Org-wide outstanding / collected totals are for super admin, not accountants. */
-  const hideKpis = isAccountant && !isSuperAdmin
   const { isAgriMode } = useWorkspace()
   const agriOnly = forceRamAgriAccountingOrg(userData, isAgriMode)
 
@@ -136,18 +127,6 @@ const AccountantDashboard = () => {
   const [pendingAdvanceCount, setPendingAdvanceCount] = useState(0)
   const prevPaymentsFilterKeyRef = useRef("")
   const prevAdvancesFilterKeyRef = useRef("")
-
-  const [unclearedList, setUnclearedList] = useState([])
-  const [forApprovalList, setForApprovalList] = useState([])
-  const [reconcileDateFrom, setReconcileDateFrom] = useState("2024-01-01")
-  const [reconcileDateTo, setReconcileDateTo] = useState("2024-02-10")
-  const [loadingUncleared, setLoadingUncleared] = useState(false)
-  const [loadingForApproval, setLoadingForApproval] = useState(false)
-  const [reconcileLoading, setReconcileLoading] = useState(false)
-  const [reconcileResult, setReconcileResult] = useState(null)
-  const [bankStatementLoading, setBankStatementLoading] = useState(false)
-  const [bankStatementMessage, setBankStatementMessage] = useState(null)
-  const [updatingPaymentId, setUpdatingPaymentId] = useState(null)
 
   const [ledgerData, setLedgerData] = useState(null)
   const [centralLedgerData, setCentralLedgerData] = useState(null)
@@ -436,109 +415,6 @@ const AccountantDashboard = () => {
     setLoading(false)
   }, [activeTab, loadPaymentsPage, page])
 
-  const fetchUncleared = async () => {
-    setLoadingUncleared(true)
-    try {
-      const instance = NetworkManager(API.BANKING.GET_PENDING_PAYMENTS)
-      const res = await instance.request({}, { dateFrom: reconcileDateFrom, dateTo: reconcileDateTo })
-      setUnclearedList(res?.data?.data ?? [])
-    } catch (e) {
-      Toast.error(e?.response?.data?.message || "Failed to load uncleared payments")
-      setUnclearedList([])
-    } finally {
-      setLoadingUncleared(false)
-    }
-  }
-
-  const fetchForApproval = async () => {
-    setLoadingForApproval(true)
-    try {
-      const instance = NetworkManager(API.BANKING.GET_VERIFIED_PAYMENTS)
-      const res = await instance.request({}, { dateFrom: reconcileDateFrom, dateTo: reconcileDateTo })
-      setForApprovalList(res?.data?.data ?? [])
-    } catch (e) {
-      Toast.error(e?.response?.data?.message || "Failed to load payments for approval")
-      setForApprovalList([])
-    } finally {
-      setLoadingForApproval(false)
-    }
-  }
-
-  useEffect(() => {
-    if (activeTab === "bank") {
-      fetchUncleared()
-      fetchForApproval()
-    }
-  }, [activeTab, reconcileDateFrom, reconcileDateTo])
-
-  const handleFetchBankStatement = async () => {
-    setBankStatementLoading(true)
-    setBankStatementMessage(null)
-    try {
-      const instance = NetworkManager(API.BANKING.POST_STATEMENT_SYNC)
-      const res = await instance.request({
-        fromDate: reconcileDateFrom,
-        toDate: reconcileDateTo,
-      })
-      const body = res?.data ?? {}
-      const inserted = body.inserted ?? 0
-      const skipped = body.skipped ?? 0
-      const msg = body.message || `Inserted ${inserted} new statement row(s), skipped ${skipped} duplicate(s).`
-      setBankStatementMessage(msg)
-      Toast.success(msg)
-    } catch (e) {
-      const errText = e?.message || e?.response?.data?.message || "Statement fetch failed"
-      Toast.error(errText)
-      setBankStatementMessage(errText)
-    } finally {
-      setBankStatementLoading(false)
-    }
-  }
-
-  const handleReconcile = async () => {
-    setReconcileLoading(true)
-    setReconcileResult(null)
-    try {
-      const instance = NetworkManager(API.BANKING.POST_RECONCILE)
-      const res = await instance.request({ dateFrom: reconcileDateFrom, dateTo: reconcileDateTo })
-      setReconcileResult(res?.data ?? {})
-      Toast.success(
-        res?.data?.message ||
-          (res?.data?.updatedCount ? `${res.data.updatedCount} payment(s) verified by bank` : "Reconciliation complete")
-      )
-      fetchUncleared()
-      fetchForApproval()
-    } catch (e) {
-      Toast.error(e?.response?.data?.message || "Reconciliation failed")
-      setReconcileResult({ errors: [{ message: e?.response?.data?.message || "Reconciliation failed" }] })
-    } finally {
-      setReconcileLoading(false)
-    }
-  }
-
-  const handleApproveOrReject = async (orderIdNum, paymentId, newStatus, source, orderMongoId, paymentIndex) => {
-    setUpdatingPaymentId(paymentId)
-    try {
-      if (source === "agriSales") {
-        const instance = NetworkManager(API.INVENTORY.UPDATE_AGRI_SALES_ORDER_PAYMENT_STATUS)
-        await instance.request({ paymentStatus: newStatus }, [`${orderMongoId}/payment/${paymentIndex}/status`])
-      } else {
-        const instance = NetworkManager(API.ORDER.UPDATE_PAYMENT_STATUS)
-        await instance.request({ orderId: orderIdNum, paymentId, paymentStatus: newStatus })
-      }
-      Toast.success(
-        newStatus === "COLLECTED"
-          ? "Payment approved"
-          : "Payment rejected (transfer requests restore source order when applicable)"
-      )
-      fetchForApproval()
-    } catch (e) {
-      Toast.error(e?.response?.data?.message || "Update failed")
-    } finally {
-      setUpdatingPaymentId(null)
-    }
-  }
-
   const runPaymentStatusUpdate = async (row, newStatus) => {
     try {
       if (row?.__source === "moneyLedgerPending" || row?.kind) {
@@ -818,18 +694,6 @@ const AccountantDashboard = () => {
         ? paymentsTotals.bulkTotal
         : paymentsTotals.orderTotal + paymentsTotals.bulkTotal
 
-  const kpiTotals =
-    paymentsTotals.fromServer
-      ? {
-          fromServer: true,
-          totalEntries: paymentsTotals.orderTotal + paymentsTotals.bulkTotal,
-          collectedSum: paymentsTotals.collectedSum,
-          pendingCount: paymentsTotals.pendingCount,
-          collectedCount: paymentsTotals.collectedCount,
-          rejectedCount: paymentsTotals.rejectedCount
-        }
-      : undefined
-
   const handleLoadMorePayments = useCallback(() => {
     if (loading || loadingMorePayments || !hasMorePayments) return
     setPage((prev) => prev + 1)
@@ -952,10 +816,6 @@ const AccountantDashboard = () => {
               )}
             </div>
 
-            {!hideKpis && (
-              <KpiCards orderPayments={orderPayments} bulkPayments={bulkPayments} totals={kpiTotals} />
-            )}
-
             <UnifiedPaymentsTable
               orderPayments={orderPayments}
               bulkPayments={bulkPayments}
@@ -1041,58 +901,10 @@ const AccountantDashboard = () => {
           />
         )}
 
-        {activeTab === "central-ledger" && (
-          <CentralLedgerTab
-            selectedOrg={selectedOrg}
-            startDate={startDate}
-            endDate={endDate}
-            onStartDateChange={(d) => setSelectedDateRange([d, endDate])}
-            onEndDateChange={(d) => setSelectedDateRange([startDate, d])}
-            canSync={hasPaymentAccess}
-            onOpenPartyLedger={(partyId, partyType) => {
-              const org =
-                partyType === "AGRI_CUSTOMER" ? "ram-agri" : "ram-biotech"
-              if (org !== selectedOrg) setSelectedOrg(org)
-              void (async () => {
-                await fetchLedgerForCustomer(partyId, partyId, undefined)
-                setLedgerSource("central")
-                const ctx = ledgerRefreshContextRef.current
-                if (ctx) await loadCentralLedgerForContext(ctx)
-              })()
-            }}
-          />
-        )}
-
-        {activeTab === "money-ledger" && (
-          <MoneyLedgerAccountantTab
-            selectedOrg={selectedOrg}
-            canAdjust={hasPaymentAccess}
-          />
-        )}
-
         {activeTab === "payouts" && hasPaymentAccessPlant && <PayoutsMakerChecker />}
 
         {activeTab === "bank" && (
-          <BankReconciliationLive
-            reconcileDateFrom={reconcileDateFrom}
-            reconcileDateTo={reconcileDateTo}
-            onDateFromChange={setReconcileDateFrom}
-            onDateToChange={setReconcileDateTo}
-            unclearedList={unclearedList}
-            forApprovalList={forApprovalList}
-            loadingUncleared={loadingUncleared}
-            loadingForApproval={loadingForApproval}
-            reconcileLoading={reconcileLoading}
-            reconcileResult={reconcileResult}
-            bankStatementLoading={bankStatementLoading}
-            bankStatementMessage={bankStatementMessage}
-            onFetchBankStatement={handleFetchBankStatement}
-            updatingPaymentId={updatingPaymentId}
-            onRefreshUncleared={fetchUncleared}
-            onRefreshForApproval={fetchForApproval}
-            onReconcile={handleReconcile}
-            onApproveOrReject={handleApproveOrReject}
-          />
+          <BankReconciliationLive selectedOrg={selectedOrg} canEnterReceipt={hasPaymentAccess} />
         )}
       </main>
 

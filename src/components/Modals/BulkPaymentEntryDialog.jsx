@@ -40,9 +40,10 @@ const initialBulkPaymentMain = () => ({
  * @param {boolean} props.open
  * @param {() => void} props.onClose
  * @param {"plant"|"agri"} props.mode — plant = farmer orders; agri = Ram Agri sales orders
- * @param {() => void} [props.onSuccess]
+ * @param {(saved?: object) => void} [props.onSuccess]
+ * @param {{ amount?: string|number, date?: string, ref?: string }} [props.prefill]
  */
-export default function BulkPaymentEntryDialog({ open, onClose, mode, onSuccess }) {
+export default function BulkPaymentEntryDialog({ open, onClose, mode, onSuccess, prefill = null }) {
   const showAgriSalesOrders = mode === "agri"
 
   const [bulkPaymentMain, setBulkPaymentMain] = useState(initialBulkPaymentMain)
@@ -61,7 +62,15 @@ export default function BulkPaymentEntryDialog({ open, onClose, mode, onSuccess 
   useEffect(() => {
     if (!open) return
     setReceiptViewer(null)
-    setBulkPaymentMain(initialBulkPaymentMain())
+    const next = initialBulkPaymentMain()
+    if (prefill) {
+      if (prefill.amount != null && prefill.amount !== "") next.totalAmount = String(prefill.amount)
+      if (prefill.date) next.paymentDate = prefill.date
+      if (prefill.ref) next.transactionId = String(prefill.ref)
+      next.modeOfPayment = "UPI"
+      next.bankName = next.bankName || "ICICI"
+    }
+    setBulkPaymentMain(next)
     setBulkAllocations([])
     setPendingBulkAmounts({})
     setBulkOrderSearch("")
@@ -69,7 +78,7 @@ export default function BulkPaymentEntryDialog({ open, onClose, mode, onSuccess 
     setBulkPaymentSubmitting(false)
     setUpiOcrLoading(false)
     setBulkPaymentReceiptBusy(false)
-  }, [open])
+  }, [open, prefill])
 
   const handleClose = () => {
     setPendingBulkAmounts({})
@@ -236,9 +245,9 @@ export default function BulkPaymentEntryDialog({ open, onClose, mode, onSuccess 
             ? "PLANT"
             : "MIXED"
       }
-      await instance.request(payload)
+      const res = await instance.request(payload)
       Toast.success("Bulk payment saved as Pending. Go to Payments page to Accept.")
-      onSuccess?.()
+      onSuccess?.(res?.data?.data ?? res?.data ?? null)
       handleClose()
     } catch (err) {
       console.error("Bulk payment error:", err)

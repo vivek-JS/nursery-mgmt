@@ -9,8 +9,6 @@ const TABS = [
   { id: "drivers", label: "Driver pay", icon: "🚛" },
   { id: "bank", label: "Bank Recon", icon: "🏦" },
   { id: "ledger-parties", label: "All farmers", icon: "👥" },
-  { id: "central-ledger", label: "Central ledger", icon: "📒" },
-  { id: "money-ledger", label: "Money Ledger", icon: "💰" },
   { id: "payouts", label: "Payouts", icon: "💸", requiresPaymentAccess: true },
 ]
 
