@@ -11,8 +11,10 @@ import {
 } from "@mui/material"
 import SearchIcon from "@mui/icons-material/Search"
 import RefreshIcon from "@mui/icons-material/Refresh"
+import EditOutlinedIcon from "@mui/icons-material/EditOutlined"
 import { NetworkManager, API } from "network/core"
 import { Toast } from "helpers/toasts/toastHelper"
+import PrimaryLagwadEditDialog from "./PrimaryLagwadEditDialog"
 
 const SIZE_TONE = {
   R1: { bg: "#e7f6ee", fg: "#146c43", bar: "#1f8a4c" },
@@ -125,6 +127,8 @@ function Step({ index, label, active }) {
   )
 }
 
+const TABLE_COLS = { xs: "1fr", md: "72px 1.15fr 1fr 1.2fr 1.15fr" }
+
 function SizeRow({ row }) {
   const tone = SIZE_TONE[row.size] || SIZE_TONE.R1
   const stage = stageOf(row)
@@ -134,22 +138,31 @@ function SizeRow({ row }) {
       : row.plantsSent > 0
         ? `${fmt(row.plantsSent)} sent`
         : "Waiting"
+  const secondaryHint = row.secondaryShed
+    ? row.secondaryShed
+    : row.acknowledged
+      ? "Accepted, not inward yet"
+      : stage === "sent"
+        ? "Waiting for secondary"
+        : "Not sent"
   return (
     <Box
       sx={{
         display: "grid",
-        gridTemplateColumns: { xs: "64px 1fr", md: "72px 1.1fr 1.3fr 1.1fr" },
-        gap: { xs: 1, md: 1.5 },
+        gridTemplateColumns: TABLE_COLS,
+        gap: { xs: 1.25, md: 1.5 },
         alignItems: "center",
-        px: 1.5,
-        py: 1.15,
+        px: { xs: 1.5, md: 2 },
+        py: 1.35,
         borderTop: "1px solid #eef1ea",
+        bgcolor: "#fff",
+        "&:hover": { bgcolor: "#fbfcf9" },
       }}
     >
       <Box
         sx={{
-          width: 48,
-          height: 32,
+          width: 52,
+          height: 34,
           borderRadius: 2,
           display: "grid",
           placeItems: "center",
@@ -163,42 +176,58 @@ function SizeRow({ row }) {
         {row.size || "—"}
       </Box>
       <Box>
-        <Typography variant="caption" color="text.secondary" sx={{ display: { md: "none" } }}>
+        <Typography variant="caption" color="text.secondary" sx={{ display: { md: "none" }, fontWeight: 700 }}>
           Lab
         </Typography>
-        <Typography fontWeight={800} fontSize={15}>
-          {fmtTray(row.trays || (row.bottlesUsed || 0) / 30)}/{fmt(row.bottlesUsed)}
+        <Typography fontWeight={800} fontSize={16} letterSpacing={-0.2}>
+          {fmtTray(row.trays || (row.bottlesUsed || 0) / 30)}
+          <Typography component="span" color="text.secondary" fontWeight={700}>
+            {" "}
+            / {fmt(row.bottlesUsed)}
+          </Typography>
         </Typography>
         <Typography variant="caption" color="text.secondary">
-          tray / bottles sown
+          trays / bottles
         </Typography>
       </Box>
       <Box>
-        <Typography variant="caption" color="text.secondary" sx={{ display: { md: "none" } }}>
-          Primary
+        <Typography variant="caption" color="text.secondary" sx={{ display: { md: "none" }, fontWeight: 700 }}>
+          Sown
         </Typography>
-        <Typography fontWeight={800} fontSize={15}>
+        <Typography fontWeight={800} fontSize={16} letterSpacing={-0.2}>
           {fmt(row.expectedPlants)}
         </Typography>
         <Typography variant="caption" color="text.secondary">
-          {fmt(row.plantsNotSent)} still here · {fmt(row.dispatchablePlants)} can go
+          plants
         </Typography>
       </Box>
       <Box>
-        <Typography variant="caption" color="text.secondary" sx={{ display: { md: "none" } }}>
-          Secondary
+        <Typography variant="caption" color="text.secondary" sx={{ display: { md: "none" }, fontWeight: 700 }}>
+          Still here
         </Typography>
-        <Typography fontWeight={800} fontSize={15} color={stage === "primary" ? "text.secondary" : "#1f7a4d"}>
-          {secondaryText}
+        <Typography fontWeight={800} fontSize={16} letterSpacing={-0.2} color="#1f7a4d">
+          {fmt(row.plantsNotSent)}
         </Typography>
         <Typography variant="caption" color="text.secondary">
-          {row.secondaryShed
-            ? row.secondaryShed
-            : row.acknowledged
-              ? "Accepted, not inward yet"
-              : stage === "sent"
-                ? "Waiting for secondary"
-                : "Not sent"}
+          can go {fmt(row.dispatchablePlants)}
+        </Typography>
+      </Box>
+      <Box>
+        <Typography variant="caption" color="text.secondary" sx={{ display: { md: "none" }, fontWeight: 700 }}>
+          Secondary
+        </Typography>
+        <Chip
+          size="small"
+          label={secondaryText}
+          sx={{
+            fontWeight: 800,
+            height: 24,
+            bgcolor: stage === "primary" ? "#f4f1e6" : "#e7f6ee",
+            color: stage === "primary" ? "#8a5a10" : "#146c43",
+          }}
+        />
+        <Typography variant="caption" color="text.secondary" sx={{ display: "block", mt: 0.35 }}>
+          {secondaryHint}
         </Typography>
       </Box>
     </Box>
@@ -210,6 +239,7 @@ export default function PrimaryLagwadPage() {
   const [loading, setLoading] = useState(true)
   const [query, setQuery] = useState("")
   const [filter, setFilter] = useState("all")
+  const [editing, setEditing] = useState(null)
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -368,11 +398,11 @@ export default function PrimaryLagwadPage() {
                 borderRadius: 3,
                 border: "1px solid #e4ebe3",
                 overflow: "hidden",
-                boxShadow: "0 8px 24px rgba(31, 60, 40, 0.04)",
+                boxShadow: "0 10px 28px rgba(31, 60, 40, 0.05)",
               }}
             >
-              <Box sx={{ px: 2, pt: 1.75, pb: 1.25 }}>
-                <Stack direction={{ xs: "column", sm: "row" }} justifyContent="space-between" spacing={1}>
+              <Box sx={{ px: 2, pt: 1.75, pb: 1.35, background: "linear-gradient(180deg, #f7fbf6 0%, #fff 100%)" }}>
+                <Stack direction={{ xs: "column", sm: "row" }} justifyContent="space-between" spacing={1.25}>
                   <Box>
                     <Stack direction="row" spacing={1} alignItems="baseline">
                       <Typography variant="h5" fontWeight={800} letterSpacing={-0.5}>
@@ -382,17 +412,31 @@ export default function PrimaryLagwadPage() {
                         {title}
                       </Typography>
                     </Stack>
-                    <Typography variant="body2" color="text.secondary" sx={{ mt: 0.25 }}>
-                      Sown {fmtDay(group.sowDate)}
-                      {group.readyDate ? ` · ready ${fmtDay(group.readyDate)}` : ""}
-                      {(group.laboursLadies || group.laboursGents)
-                        ? ` · ${fmt(group.laboursLadies)} ladies · ${fmt(group.laboursGents)} gents`
-                        : ""}
-                      {group.bottles ? ` · bottle tray ${fmtTray(group.trays)}/${fmt(group.bottles)}` : ""}
-                      {group.supervisorName ? ` · ${group.supervisorName}` : ""}
-                    </Typography>
+                    <Stack direction="row" spacing={0.75} flexWrap="wrap" useFlexGap sx={{ mt: 1 }}>
+                      <Chip size="small" label={`Sown ${fmtDay(group.sowDate)}`} sx={{ fontWeight: 700, bgcolor: "#fff", border: "1px solid #e4ebe3" }} />
+                      {group.readyDate ? (
+                        <Chip size="small" label={`Ready ${fmtDay(group.readyDate)}`} sx={{ fontWeight: 700, bgcolor: "#fff", border: "1px solid #e4ebe3" }} />
+                      ) : null}
+                      {(group.laboursLadies || group.laboursGents) ? (
+                        <Chip
+                          size="small"
+                          label={`${fmt(group.laboursLadies)} ladies · ${fmt(group.laboursGents)} gents`}
+                          sx={{ fontWeight: 700, bgcolor: "#fff", border: "1px solid #e4ebe3" }}
+                        />
+                      ) : null}
+                      {group.bottles ? (
+                        <Chip
+                          size="small"
+                          label={`Tray ${fmtTray(group.trays)}/${fmt(group.bottles)}`}
+                          sx={{ fontWeight: 700, bgcolor: "#fff", border: "1px solid #e4ebe3" }}
+                        />
+                      ) : null}
+                      {group.supervisorName ? (
+                        <Chip size="small" label={group.supervisorName} sx={{ fontWeight: 700, bgcolor: "#fff", border: "1px solid #e4ebe3" }} />
+                      ) : null}
+                    </Stack>
                   </Box>
-                  <Stack direction="row" spacing={0.75} alignItems="center" flexWrap="wrap">
+                  <Stack direction="row" spacing={0.75} alignItems="center" flexWrap="wrap" useFlexGap>
                     {group.shed ? (
                       <Chip size="small" label={group.shed} sx={{ fontWeight: 700, bgcolor: "#eef6ea", color: "#1f7a4d" }} />
                     ) : null}
@@ -405,6 +449,22 @@ export default function PrimaryLagwadPage() {
                         color: reachedSecondary ? "#146c43" : "#8a5a10",
                       }}
                     />
+                    <Button
+                      size="small"
+                      startIcon={<EditOutlinedIcon />}
+                      onClick={() => setEditing(group)}
+                      sx={{
+                        textTransform: "none",
+                        fontWeight: 800,
+                        color: "#1f7a4d",
+                        border: "1px solid #cfe0cc",
+                        borderRadius: 1.5,
+                        px: 1.25,
+                        bgcolor: "#fff",
+                      }}
+                    >
+                      Edit
+                    </Button>
                   </Stack>
                 </Stack>
                 <Stack direction="row" spacing={1} alignItems="center" sx={{ mt: 1.25 }}>
@@ -418,28 +478,61 @@ export default function PrimaryLagwadPage() {
               <Box
                 sx={{
                   display: { xs: "none", md: "grid" },
-                  gridTemplateColumns: "72px 1.1fr 1.3fr 1.1fr",
+                  gridTemplateColumns: TABLE_COLS.md,
                   gap: 1.5,
-                  px: 1.5,
-                  py: 0.75,
-                  bgcolor: "#f7faf6",
-                  color: "#6d786f",
-                  fontSize: 12,
-                  fontWeight: 700,
+                  px: 2,
+                  py: 0.9,
+                  bgcolor: "#f4f8f2",
+                  color: "#5f6d62",
+                  fontSize: 11,
+                  fontWeight: 800,
+                  letterSpacing: 0.3,
+                  textTransform: "uppercase",
                 }}
               >
                 <span>Size</span>
                 <span>Lab</span>
-                <span>Primary</span>
+                <span>Sown</span>
+                <span>Still here</span>
                 <span>Secondary</span>
               </Box>
               {group.rows.map((row) => (
                 <SizeRow key={row.id} row={row} />
               ))}
+              <Box
+                sx={{
+                  display: "grid",
+                  gridTemplateColumns: { xs: "1fr 1fr", md: TABLE_COLS.md },
+                  gap: 1.5,
+                  px: 2,
+                  py: 1.1,
+                  bgcolor: "#f7faf6",
+                  borderTop: "1px solid #e4ebe3",
+                }}
+              >
+                <Typography variant="caption" fontWeight={800} color="#5f6d62" sx={{ display: { xs: "none", md: "block" } }}>
+                  Total
+                </Typography>
+                <Typography fontWeight={800}>{fmtTray(group.trays)} / {fmt(group.bottles)}</Typography>
+                <Typography fontWeight={800}>{fmt(group.plants)}</Typography>
+                <Typography fontWeight={800} color="#1f7a4d">{fmt(group.still)}</Typography>
+                <Typography fontWeight={800} sx={{ display: { xs: "none", md: "block" } }}>
+                  {group.secondary > 0 ? `${fmt(group.secondary)} in` : group.sent > 0 ? `${fmt(group.sent)} sent` : "Waiting"}
+                </Typography>
+              </Box>
             </Box>
           )
         })
       )}
+      <PrimaryLagwadEditDialog
+        group={editing}
+        open={Boolean(editing)}
+        onClose={() => setEditing(null)}
+        onSaved={() => {
+          Toast.success("Lagwad updated")
+          load()
+        }}
+      />
     </Box>
   )
 }
