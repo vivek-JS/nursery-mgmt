@@ -29,6 +29,27 @@ const FILTERS = [
   { id: "secondary", label: "At secondary" },
 ]
 
+const thSx = {
+  px: 1.5,
+  py: 1,
+  bgcolor: "#f3f7f1",
+  color: "#5c6b60",
+  fontSize: 11,
+  fontWeight: 800,
+  letterSpacing: 0.4,
+  textTransform: "uppercase",
+  borderBottom: "1px solid #e4ebe3",
+  whiteSpace: "nowrap",
+}
+
+const tdSx = {
+  px: 1.5,
+  py: 1,
+  borderBottom: "1px solid #eef1ea",
+  verticalAlign: "middle",
+  fontVariantNumeric: "tabular-nums",
+}
+
 function fmt(n) {
   return Math.floor(Number(n) || 0).toLocaleString("en-IN")
 }
@@ -55,6 +76,24 @@ function stageOf(row) {
   if ((row.secondaryPlants || 0) > 0) return "secondary"
   if ((row.plantsSent || 0) > 0) return "sent"
   return "primary"
+}
+
+function secondaryOf(row) {
+  const stage = stageOf(row)
+  const text =
+    row.secondaryPlants > 0
+      ? `${fmt(row.secondaryPlants)} in`
+      : row.plantsSent > 0
+        ? `${fmt(row.plantsSent)} sent`
+        : "Waiting"
+  const hint = row.secondaryShed
+    ? row.secondaryShed
+    : row.acknowledged
+      ? "Accepted, not inward yet"
+      : stage === "sent"
+        ? "Waiting for secondary"
+        : "Not sent"
+  return { stage, text, hint }
 }
 
 function groupEntries(rows) {
@@ -96,6 +135,7 @@ function groupEntries(rows) {
     group.trays = group.rows.reduce((sum, row) => sum + (Number(row.trays) || (row.bottlesUsed || 0) / 30), 0)
     group.plants = group.rows.reduce((sum, row) => sum + (row.expectedPlants || 0), 0)
     group.still = group.rows.reduce((sum, row) => sum + (row.plantsNotSent || 0), 0)
+    group.canGo = group.rows.reduce((sum, row) => sum + (row.dispatchablePlants || 0), 0)
     group.sent = group.rows.reduce((sum, row) => sum + (row.plantsSent || 0), 0)
     group.secondary = group.rows.reduce((sum, row) => sum + (row.secondaryPlants || 0), 0)
   }
@@ -127,109 +167,73 @@ function Step({ index, label, active }) {
   )
 }
 
-const TABLE_COLS = { xs: "1fr", md: "72px 1.15fr 1fr 1.2fr 1.15fr" }
-
-function SizeRow({ row }) {
-  const tone = SIZE_TONE[row.size] || SIZE_TONE.R1
-  const stage = stageOf(row)
-  const secondaryText =
-    row.secondaryPlants > 0
-      ? `${fmt(row.secondaryPlants)} in`
-      : row.plantsSent > 0
-        ? `${fmt(row.plantsSent)} sent`
-        : "Waiting"
-  const secondaryHint = row.secondaryShed
-    ? row.secondaryShed
-    : row.acknowledged
-      ? "Accepted, not inward yet"
-      : stage === "sent"
-        ? "Waiting for secondary"
-        : "Not sent"
+function SizeBadge({ size }) {
+  const tone = SIZE_TONE[size] || SIZE_TONE.R1
   return (
     <Box
       sx={{
-        display: "grid",
-        gridTemplateColumns: TABLE_COLS,
-        gap: { xs: 1.25, md: 1.5 },
-        alignItems: "center",
-        px: { xs: 1.5, md: 2 },
-        py: 1.35,
-        borderTop: "1px solid #eef1ea",
-        bgcolor: "#fff",
-        "&:hover": { bgcolor: "#fbfcf9" },
+        width: 44,
+        height: 28,
+        borderRadius: 1.25,
+        display: "inline-grid",
+        placeItems: "center",
+        fontWeight: 800,
+        fontSize: 12,
+        color: tone.fg,
+        bgcolor: tone.bg,
+        borderLeft: `3px solid ${tone.bar}`,
       }}
     >
-      <Box
-        sx={{
-          width: 52,
-          height: 34,
-          borderRadius: 2,
-          display: "grid",
-          placeItems: "center",
-          fontWeight: 800,
-          fontSize: 13,
-          color: tone.fg,
-          bgcolor: tone.bg,
-          borderLeft: `3px solid ${tone.bar}`,
-        }}
-      >
-        {row.size || "—"}
-      </Box>
-      <Box>
-        <Typography variant="caption" color="text.secondary" sx={{ display: { md: "none" }, fontWeight: 700 }}>
-          Lab
+      {size || "—"}
+    </Box>
+  )
+}
+
+function Amount({ value, hint, color = "#163024", align = "right" }) {
+  return (
+    <Box sx={{ textAlign: align }}>
+      <Typography sx={{ fontWeight: 800, fontSize: 15, letterSpacing: -0.2, color, fontVariantNumeric: "tabular-nums", lineHeight: 1.2 }}>
+        {value}
+      </Typography>
+      {hint ? (
+        <Typography variant="caption" color="text.secondary" sx={{ display: "block", mt: 0.15 }}>
+          {hint}
         </Typography>
-        <Typography fontWeight={800} fontSize={16} letterSpacing={-0.2}>
-          {fmtTray(row.trays || (row.bottlesUsed || 0) / 30)}
-          <Typography component="span" color="text.secondary" fontWeight={700}>
-            {" "}
-            / {fmt(row.bottlesUsed)}
-          </Typography>
-        </Typography>
-        <Typography variant="caption" color="text.secondary">
-          trays / bottles
-        </Typography>
-      </Box>
-      <Box>
-        <Typography variant="caption" color="text.secondary" sx={{ display: { md: "none" }, fontWeight: 700 }}>
-          Sown
-        </Typography>
-        <Typography fontWeight={800} fontSize={16} letterSpacing={-0.2}>
-          {fmt(row.expectedPlants)}
-        </Typography>
-        <Typography variant="caption" color="text.secondary">
-          plants
-        </Typography>
-      </Box>
-      <Box>
-        <Typography variant="caption" color="text.secondary" sx={{ display: { md: "none" }, fontWeight: 700 }}>
-          Still here
-        </Typography>
-        <Typography fontWeight={800} fontSize={16} letterSpacing={-0.2} color="#1f7a4d">
-          {fmt(row.plantsNotSent)}
-        </Typography>
-        <Typography variant="caption" color="text.secondary">
-          can go {fmt(row.dispatchablePlants)}
-        </Typography>
-      </Box>
-      <Box>
-        <Typography variant="caption" color="text.secondary" sx={{ display: { md: "none" }, fontWeight: 700 }}>
-          Secondary
-        </Typography>
+      ) : null}
+    </Box>
+  )
+}
+
+function MobileSizeCard({ row }) {
+  const secondary = secondaryOf(row)
+  return (
+    <Box sx={{ px: 1.5, py: 1.25, borderTop: "1px solid #eef1ea" }}>
+      <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 1 }}>
+        <SizeBadge size={row.size} />
         <Chip
           size="small"
-          label={secondaryText}
+          label={secondary.text}
           sx={{
             fontWeight: 800,
-            height: 24,
-            bgcolor: stage === "primary" ? "#f4f1e6" : "#e7f6ee",
-            color: stage === "primary" ? "#8a5a10" : "#146c43",
+            height: 22,
+            bgcolor: secondary.stage === "primary" ? "#f4f1e6" : "#e7f6ee",
+            color: secondary.stage === "primary" ? "#8a5a10" : "#146c43",
           }}
         />
-        <Typography variant="caption" color="text.secondary" sx={{ display: "block", mt: 0.35 }}>
-          {secondaryHint}
-        </Typography>
+      </Stack>
+      <Box sx={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 1.25 }}>
+        <Amount
+          align="left"
+          value={`${fmtTray(row.trays || (row.bottlesUsed || 0) / 30)} / ${fmt(row.bottlesUsed)}`}
+          hint="trays / bottles"
+        />
+        <Amount align="left" value={fmt(row.expectedPlants)} hint="sown" />
+        <Amount align="left" color="#1f7a4d" value={fmt(row.plantsNotSent)} hint="still here" />
+        <Amount align="left" value={fmt(row.dispatchablePlants)} hint="can go" />
       </Box>
+      <Typography variant="caption" color="text.secondary" sx={{ display: "block", mt: 0.85 }}>
+        {secondary.hint}
+      </Typography>
     </Box>
   )
 }
@@ -389,136 +393,193 @@ export default function PrimaryLagwadPage() {
         groups.map((group) => {
           const reachedSecondary = group.sent > 0 || group.secondary > 0
           const title = [group.plant, group.subtype].filter(Boolean).join(" · ")
+          const meta = [
+            `Sown ${fmtDay(group.sowDate)}`,
+            group.readyDate ? `Ready ${fmtDay(group.readyDate)}` : null,
+            group.laboursLadies || group.laboursGents
+              ? `${fmt(group.laboursLadies)} ladies · ${fmt(group.laboursGents)} gents`
+              : null,
+            group.bottles ? `${fmtTray(group.trays)} trays / ${fmt(group.bottles)} bottles` : null,
+            group.supervisorName || null,
+          ].filter(Boolean)
           return (
             <Box
               key={group.key}
               sx={{
                 mb: 1.5,
                 bgcolor: "#fff",
-                borderRadius: 3,
+                borderRadius: 2.5,
                 border: "1px solid #e4ebe3",
                 overflow: "hidden",
-                boxShadow: "0 10px 28px rgba(31, 60, 40, 0.05)",
+                boxShadow: "0 8px 22px rgba(31, 60, 40, 0.04)",
               }}
             >
-              <Box sx={{ px: 2, pt: 1.75, pb: 1.35, background: "linear-gradient(180deg, #f7fbf6 0%, #fff 100%)" }}>
-                <Stack direction={{ xs: "column", sm: "row" }} justifyContent="space-between" spacing={1.25}>
-                  <Box>
-                    <Stack direction="row" spacing={1} alignItems="baseline">
-                      <Typography variant="h5" fontWeight={800} letterSpacing={-0.5}>
-                        {group.batchNumber || "Batch"}
-                      </Typography>
-                      <Typography color="text.secondary" fontWeight={600}>
-                        {title}
-                      </Typography>
-                    </Stack>
-                    <Stack direction="row" spacing={0.75} flexWrap="wrap" useFlexGap sx={{ mt: 1 }}>
-                      <Chip size="small" label={`Sown ${fmtDay(group.sowDate)}`} sx={{ fontWeight: 700, bgcolor: "#fff", border: "1px solid #e4ebe3" }} />
-                      {group.readyDate ? (
-                        <Chip size="small" label={`Ready ${fmtDay(group.readyDate)}`} sx={{ fontWeight: 700, bgcolor: "#fff", border: "1px solid #e4ebe3" }} />
-                      ) : null}
-                      {(group.laboursLadies || group.laboursGents) ? (
-                        <Chip
-                          size="small"
-                          label={`${fmt(group.laboursLadies)} ladies · ${fmt(group.laboursGents)} gents`}
-                          sx={{ fontWeight: 700, bgcolor: "#fff", border: "1px solid #e4ebe3" }}
-                        />
-                      ) : null}
-                      {group.bottles ? (
-                        <Chip
-                          size="small"
-                          label={`Tray ${fmtTray(group.trays)}/${fmt(group.bottles)}`}
-                          sx={{ fontWeight: 700, bgcolor: "#fff", border: "1px solid #e4ebe3" }}
-                        />
-                      ) : null}
-                      {group.supervisorName ? (
-                        <Chip size="small" label={group.supervisorName} sx={{ fontWeight: 700, bgcolor: "#fff", border: "1px solid #e4ebe3" }} />
-                      ) : null}
-                    </Stack>
-                  </Box>
-                  <Stack direction="row" spacing={0.75} alignItems="center" flexWrap="wrap" useFlexGap>
-                    {group.shed ? (
-                      <Chip size="small" label={group.shed} sx={{ fontWeight: 700, bgcolor: "#eef6ea", color: "#1f7a4d" }} />
-                    ) : null}
-                    <Chip
-                      size="small"
-                      label={reachedSecondary ? "Moving to secondary" : "At primary"}
-                      sx={{
-                        fontWeight: 700,
-                        bgcolor: reachedSecondary ? "#e7f6ee" : "#f4f1e6",
-                        color: reachedSecondary ? "#146c43" : "#8a5a10",
-                      }}
-                    />
-                    <Button
-                      size="small"
-                      startIcon={<EditOutlinedIcon />}
-                      onClick={() => setEditing(group)}
-                      sx={{
-                        textTransform: "none",
-                        fontWeight: 800,
-                        color: "#1f7a4d",
-                        border: "1px solid #cfe0cc",
-                        borderRadius: 1.5,
-                        px: 1.25,
-                        bgcolor: "#fff",
-                      }}
-                    >
-                      Edit
-                    </Button>
+              <Stack
+                direction={{ xs: "column", sm: "row" }}
+                justifyContent="space-between"
+                spacing={1.25}
+                sx={{ px: 1.75, py: 1.35, bgcolor: "#f8fbf6", borderBottom: "1px solid #e4ebe3" }}
+              >
+                <Box sx={{ minWidth: 0 }}>
+                  <Stack direction="row" spacing={1} alignItems="baseline">
+                    <Typography sx={{ fontWeight: 800, fontSize: 20, letterSpacing: -0.4, color: "#163024" }}>
+                      {group.batchNumber || "Batch"}
+                    </Typography>
+                    <Typography color="text.secondary" fontWeight={600} fontSize={14}>
+                      {title}
+                    </Typography>
                   </Stack>
+                  <Typography variant="body2" color="text.secondary" sx={{ mt: 0.35 }}>
+                    {meta.join("  ·  ")}
+                  </Typography>
+                </Box>
+                <Stack direction="row" spacing={0.75} alignItems="center" flexWrap="wrap" useFlexGap>
+                  {group.shed ? (
+                    <Chip size="small" label={group.shed} sx={{ fontWeight: 700, bgcolor: "#eef6ea", color: "#1f7a4d" }} />
+                  ) : null}
+                  <Chip
+                    size="small"
+                    label={reachedSecondary ? "Moving to secondary" : "At primary"}
+                    sx={{
+                      fontWeight: 700,
+                      bgcolor: reachedSecondary ? "#e7f6ee" : "#f4f1e6",
+                      color: reachedSecondary ? "#146c43" : "#8a5a10",
+                    }}
+                  />
+                  <Button
+                    size="small"
+                    startIcon={<EditOutlinedIcon />}
+                    onClick={() => setEditing(group)}
+                    sx={{
+                      textTransform: "none",
+                      fontWeight: 800,
+                      color: "#1f7a4d",
+                      border: "1px solid #cfe0cc",
+                      borderRadius: 1.5,
+                      px: 1.25,
+                      bgcolor: "#fff",
+                    }}
+                  >
+                    Edit
+                  </Button>
                 </Stack>
-                <Stack direction="row" spacing={1} alignItems="center" sx={{ mt: 1.25 }}>
-                  <Step index="1" label="Lab" active />
-                  <Box sx={{ width: 22, height: 2, bgcolor: "#1f7a4d" }} />
-                  <Step index="2" label="Primary" active />
-                  <Box sx={{ width: 22, height: 2, bgcolor: reachedSecondary ? "#1f7a4d" : "#e6e8e3" }} />
-                  <Step index="3" label="Secondary" active={reachedSecondary} />
-                </Stack>
+              </Stack>
+
+              <Box sx={{ display: { xs: "block", md: "none" } }}>
+                {group.rows.map((row) => (
+                  <MobileSizeCard key={row.id} row={row} />
+                ))}
+                <Box sx={{ px: 1.5, py: 1.1, bgcolor: "#f7faf6", borderTop: "1px solid #e4ebe3" }}>
+                  <Typography fontWeight={800} fontSize={14}>
+                    Total {fmtTray(group.trays)} / {fmt(group.bottles)} · {fmt(group.plants)} sown · {fmt(group.still)} still here
+                  </Typography>
+                </Box>
               </Box>
-              <Box
-                sx={{
-                  display: { xs: "none", md: "grid" },
-                  gridTemplateColumns: TABLE_COLS.md,
-                  gap: 1.5,
-                  px: 2,
-                  py: 0.9,
-                  bgcolor: "#f4f8f2",
-                  color: "#5f6d62",
-                  fontSize: 11,
-                  fontWeight: 800,
-                  letterSpacing: 0.3,
-                  textTransform: "uppercase",
-                }}
-              >
-                <span>Size</span>
-                <span>Lab</span>
-                <span>Sown</span>
-                <span>Still here</span>
-                <span>Secondary</span>
-              </Box>
-              {group.rows.map((row) => (
-                <SizeRow key={row.id} row={row} />
-              ))}
-              <Box
-                sx={{
-                  display: "grid",
-                  gridTemplateColumns: { xs: "1fr 1fr", md: TABLE_COLS.md },
-                  gap: 1.5,
-                  px: 2,
-                  py: 1.1,
-                  bgcolor: "#f7faf6",
-                  borderTop: "1px solid #e4ebe3",
-                }}
-              >
-                <Typography variant="caption" fontWeight={800} color="#5f6d62" sx={{ display: { xs: "none", md: "block" } }}>
-                  Total
-                </Typography>
-                <Typography fontWeight={800}>{fmtTray(group.trays)} / {fmt(group.bottles)}</Typography>
-                <Typography fontWeight={800}>{fmt(group.plants)}</Typography>
-                <Typography fontWeight={800} color="#1f7a4d">{fmt(group.still)}</Typography>
-                <Typography fontWeight={800} sx={{ display: { xs: "none", md: "block" } }}>
-                  {group.secondary > 0 ? `${fmt(group.secondary)} in` : group.sent > 0 ? `${fmt(group.sent)} sent` : "Waiting"}
-                </Typography>
+
+              <Box sx={{ display: { xs: "none", md: "block" }, overflowX: "auto" }}>
+                <Box
+                  component="table"
+                  sx={{
+                    width: "100%",
+                    borderCollapse: "collapse",
+                    tableLayout: "fixed",
+                  }}
+                >
+                  <Box component="colgroup">
+                    <Box component="col" sx={{ width: 84 }} />
+                    <Box component="col" sx={{ width: 168 }} />
+                    <Box component="col" sx={{ width: 128 }} />
+                    <Box component="col" sx={{ width: 128 }} />
+                    <Box component="col" sx={{ width: 120 }} />
+                    <Box component="col" />
+                  </Box>
+                  <Box component="thead">
+                    <Box component="tr">
+                      <Box component="th" sx={{ ...thSx, textAlign: "left" }}>
+                        Size
+                      </Box>
+                      <Box component="th" sx={{ ...thSx, textAlign: "right" }}>
+                        Trays / bottles
+                      </Box>
+                      <Box component="th" sx={{ ...thSx, textAlign: "right" }}>
+                        Sown
+                      </Box>
+                      <Box component="th" sx={{ ...thSx, textAlign: "right" }}>
+                        Still here
+                      </Box>
+                      <Box component="th" sx={{ ...thSx, textAlign: "right" }}>
+                        Can go
+                      </Box>
+                      <Box component="th" sx={{ ...thSx, textAlign: "left", pl: 3 }}>
+                        Secondary
+                      </Box>
+                    </Box>
+                  </Box>
+                  <Box component="tbody">
+                    {group.rows.map((row, index) => {
+                      const secondary = secondaryOf(row)
+                      return (
+                        <Box
+                          component="tr"
+                          key={row.id}
+                          sx={{
+                            bgcolor: index % 2 ? "#fbfcf9" : "#fff",
+                            "&:hover": { bgcolor: "#f4f8f2" },
+                          }}
+                        >
+                          <Box component="td" sx={tdSx}>
+                            <SizeBadge size={row.size} />
+                          </Box>
+                          <Box component="td" sx={tdSx}>
+                            <Amount value={`${fmtTray(row.trays || (row.bottlesUsed || 0) / 30)} / ${fmt(row.bottlesUsed)}`} />
+                          </Box>
+                          <Box component="td" sx={tdSx}>
+                            <Amount value={fmt(row.expectedPlants)} />
+                          </Box>
+                          <Box component="td" sx={tdSx}>
+                            <Amount color="#1f7a4d" value={fmt(row.plantsNotSent)} />
+                          </Box>
+                          <Box component="td" sx={tdSx}>
+                            <Amount value={fmt(row.dispatchablePlants)} />
+                          </Box>
+                          <Box component="td" sx={{ ...tdSx, pl: 3 }}>
+                            <Amount
+                              align="left"
+                              color={secondary.stage === "primary" ? "#8a5a10" : "#146c43"}
+                              value={secondary.text}
+                              hint={secondary.hint}
+                            />
+                          </Box>
+                        </Box>
+                      )
+                    })}
+                  </Box>
+                  <Box component="tfoot">
+                    <Box component="tr" sx={{ bgcolor: "#f7faf6" }}>
+                      <Box component="td" sx={{ ...tdSx, borderBottom: 0, fontWeight: 800, color: "#5c6b60", fontSize: 12 }}>
+                        Total
+                      </Box>
+                      <Box component="td" sx={{ ...tdSx, borderBottom: 0 }}>
+                        <Amount value={`${fmtTray(group.trays)} / ${fmt(group.bottles)}`} />
+                      </Box>
+                      <Box component="td" sx={{ ...tdSx, borderBottom: 0 }}>
+                        <Amount value={fmt(group.plants)} />
+                      </Box>
+                      <Box component="td" sx={{ ...tdSx, borderBottom: 0 }}>
+                        <Amount color="#1f7a4d" value={fmt(group.still)} />
+                      </Box>
+                      <Box component="td" sx={{ ...tdSx, borderBottom: 0 }}>
+                        <Amount value={fmt(group.canGo)} />
+                      </Box>
+                      <Box component="td" sx={{ ...tdSx, borderBottom: 0, pl: 3 }}>
+                        <Amount
+                          align="left"
+                          value={group.secondary > 0 ? `${fmt(group.secondary)} in` : group.sent > 0 ? `${fmt(group.sent)} sent` : "Waiting"}
+                        />
+                      </Box>
+                    </Box>
+                  </Box>
+                </Box>
               </Box>
             </Box>
           )
