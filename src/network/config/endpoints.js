@@ -89,6 +89,11 @@ export const API = {
       "/api/banking/statement/fetch-today",
       HTTP_METHODS.POST
     ),
+    POST_AUTO_VERIFY_STATEMENT: new APICustomRouter(
+      PAYMENTS_API_HOST,
+      "/api/banking/statement/auto-verify",
+      HTTP_METHODS.POST
+    ),
     POST_CLEAR_STATEMENT_LINE: new APICustomRouter(
       PAYMENTS_API_HOST,
       "/api/banking/statement/:id/clear",

@@ -42,8 +42,16 @@ const initialBulkPaymentMain = () => ({
  * @param {"plant"|"agri"} props.mode — plant = farmer orders; agri = Ram Agri sales orders
  * @param {(saved?: object) => void} [props.onSuccess]
  * @param {{ amount?: string|number, date?: string, ref?: string }} [props.prefill]
+ * @param {boolean} [props.requireReceiptPhoto] — Bank Recon can save without a photo
  */
-export default function BulkPaymentEntryDialog({ open, onClose, mode, onSuccess, prefill = null }) {
+export default function BulkPaymentEntryDialog({
+  open,
+  onClose,
+  mode,
+  onSuccess,
+  prefill = null,
+  requireReceiptPhoto = true,
+}) {
   const showAgriSalesOrders = mode === "agri"
 
   const [bulkPaymentMain, setBulkPaymentMain] = useState(initialBulkPaymentMain)
@@ -207,7 +215,7 @@ export default function BulkPaymentEntryDialog({ open, onClose, mode, onSuccess,
       Toast.error("Please select payment mode")
       return
     }
-    if (payMode !== "Cash" && payMode !== "NEFT/RTGS") {
+    if (requireReceiptPhoto && payMode !== "Cash" && payMode !== "NEFT/RTGS") {
       if (!bulkPaymentMain.receiptPhoto || bulkPaymentMain.receiptPhoto.length === 0) {
         Toast.error(`Payment image is mandatory for ${payMode} payments`)
         return
@@ -287,11 +295,13 @@ export default function BulkPaymentEntryDialog({ open, onClose, mode, onSuccess,
                 Payment Receipt Photo
               </label>
               <p className="text-xs text-gray-500 mt-1 mb-2">
-                {bulkPaymentMain.modeOfPayment &&
-                bulkPaymentMain.modeOfPayment !== "Cash" &&
-                bulkPaymentMain.modeOfPayment !== "NEFT/RTGS"
-                  ? `Required for ${bulkPaymentMain.modeOfPayment}. `
-                  : "Optional for Cash & NEFT/RTGS. "}
+                {!requireReceiptPhoto
+                  ? "Optional for this bank receipt. "
+                  : bulkPaymentMain.modeOfPayment &&
+                      bulkPaymentMain.modeOfPayment !== "Cash" &&
+                      bulkPaymentMain.modeOfPayment !== "NEFT/RTGS"
+                    ? `Required for ${bulkPaymentMain.modeOfPayment}. `
+                    : "Optional for Cash & NEFT/RTGS. "}
                 Upload first — we scan the receipt to fill payee, amount, date, and UTR when possible.
               </p>
               {(bulkPaymentReceiptBusy || upiOcrLoading) && (
@@ -360,7 +370,10 @@ export default function BulkPaymentEntryDialog({ open, onClose, mode, onSuccess,
                   }}
                   className="w-full max-w-xs px-3 py-2 border rounded-lg focus:ring-2 focus:ring-brand-500 disabled:opacity-50"
                 />
-                {bulkPaymentMain.modeOfPayment && bulkPaymentMain.modeOfPayment !== "Cash" && bulkPaymentMain.modeOfPayment !== "NEFT/RTGS" && (
+                {requireReceiptPhoto &&
+                bulkPaymentMain.modeOfPayment &&
+                bulkPaymentMain.modeOfPayment !== "Cash" &&
+                bulkPaymentMain.modeOfPayment !== "NEFT/RTGS" && (
                   <p className="text-xs text-red-600 mt-1">
                     Payment image is mandatory for {bulkPaymentMain.modeOfPayment} payments
                   </p>
