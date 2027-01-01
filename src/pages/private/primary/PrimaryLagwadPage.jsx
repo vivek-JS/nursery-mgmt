@@ -29,25 +29,31 @@ const FILTERS = [
   { id: "secondary", label: "At secondary" },
 ]
 
+const LINE = "1px solid #dce6da"
+
 const thSx = {
   px: 1.5,
-  py: 1,
-  bgcolor: "#f3f7f1",
-  color: "#5c6b60",
+  py: 1.05,
+  bgcolor: "#eef5eb",
+  color: "#4f6154",
   fontSize: 11,
   fontWeight: 800,
   letterSpacing: 0.4,
   textTransform: "uppercase",
-  borderBottom: "1px solid #e4ebe3",
+  borderBottom: LINE,
+  borderRight: LINE,
   whiteSpace: "nowrap",
+  "&:last-of-type": { borderRight: 0 },
 }
 
 const tdSx = {
   px: 1.5,
-  py: 1,
-  borderBottom: "1px solid #eef1ea",
+  py: 1.05,
+  borderBottom: LINE,
+  borderRight: LINE,
   verticalAlign: "middle",
   fontVariantNumeric: "tabular-nums",
+  "&:last-of-type": { borderRight: 0 },
 }
 
 function fmt(n) {
@@ -207,7 +213,7 @@ function Amount({ value, hint, color = "#163024", align = "right" }) {
 function MobileSizeCard({ row }) {
   const secondary = secondaryOf(row)
   return (
-    <Box sx={{ px: 1.5, py: 1.25, borderTop: "1px solid #eef1ea" }}>
+    <Box sx={{ px: 1.5, py: 1.25, borderTop: LINE }}>
       <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 1 }}>
         <SizeBadge size={row.size} />
         <Chip
@@ -221,7 +227,18 @@ function MobileSizeCard({ row }) {
           }}
         />
       </Stack>
-      <Box sx={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 1.25 }}>
+      <Box
+        sx={{
+          display: "grid",
+          gridTemplateColumns: "1fr 1fr",
+          border: LINE,
+          borderRadius: 1.5,
+          overflow: "hidden",
+          "& > *": { px: 1.15, py: 0.9, borderRight: LINE, borderBottom: LINE },
+          "& > *:nth-of-type(2n)": { borderRight: 0 },
+          "& > *:nth-of-type(n+3)": { borderBottom: 0 },
+        }}
+      >
         <Amount
           align="left"
           value={`${fmtTray(row.trays || (row.bottlesUsed || 0) / 30)} / ${fmt(row.bottlesUsed)}`}
@@ -469,20 +486,25 @@ export default function PrimaryLagwadPage() {
                 {group.rows.map((row) => (
                   <MobileSizeCard key={row.id} row={row} />
                 ))}
-                <Box sx={{ px: 1.5, py: 1.1, bgcolor: "#f7faf6", borderTop: "1px solid #e4ebe3" }}>
+                <Box sx={{ px: 1.5, py: 1.1, bgcolor: "#f4f8f2", borderTop: LINE }}>
                   <Typography fontWeight={800} fontSize={14}>
                     Total {fmtTray(group.trays)} / {fmt(group.bottles)} · {fmt(group.plants)} sown · {fmt(group.still)} still here
                   </Typography>
                 </Box>
               </Box>
 
-              <Box sx={{ display: { xs: "none", md: "block" }, overflowX: "auto" }}>
+              <Box sx={{ display: { xs: "none", md: "block" }, overflowX: "auto", px: 1.25, py: 1.15, bgcolor: "#fbfcf9" }}>
                 <Box
                   component="table"
                   sx={{
                     width: "100%",
-                    borderCollapse: "collapse",
+                    borderCollapse: "separate",
+                    borderSpacing: 0,
                     tableLayout: "fixed",
+                    border: LINE,
+                    borderRadius: 1.5,
+                    overflow: "hidden",
+                    bgcolor: "#fff",
                   }}
                 >
                   <Box component="colgroup">
@@ -510,7 +532,7 @@ export default function PrimaryLagwadPage() {
                       <Box component="th" sx={{ ...thSx, textAlign: "right" }}>
                         Can go
                       </Box>
-                      <Box component="th" sx={{ ...thSx, textAlign: "left", pl: 3 }}>
+                      <Box component="th" sx={{ ...thSx, textAlign: "left", pl: 2 }}>
                         Secondary
                       </Box>
                     </Box>
@@ -542,36 +564,43 @@ export default function PrimaryLagwadPage() {
                           <Box component="td" sx={tdSx}>
                             <Amount value={fmt(row.dispatchablePlants)} />
                           </Box>
-                          <Box component="td" sx={{ ...tdSx, pl: 3 }}>
-                            <Amount
-                              align="left"
-                              color={secondary.stage === "primary" ? "#8a5a10" : "#146c43"}
-                              value={secondary.text}
-                              hint={secondary.hint}
+                          <Box component="td" sx={{ ...tdSx, pl: 2 }}>
+                            <Chip
+                              size="small"
+                              label={secondary.text}
+                              sx={{
+                                fontWeight: 800,
+                                height: 22,
+                                bgcolor: secondary.stage === "primary" ? "#f4f1e6" : "#e7f6ee",
+                                color: secondary.stage === "primary" ? "#8a5a10" : "#146c43",
+                              }}
                             />
+                            <Typography variant="caption" color="text.secondary" sx={{ display: "block", mt: 0.35 }}>
+                              {secondary.hint}
+                            </Typography>
                           </Box>
                         </Box>
                       )
                     })}
                   </Box>
                   <Box component="tfoot">
-                    <Box component="tr" sx={{ bgcolor: "#f7faf6" }}>
-                      <Box component="td" sx={{ ...tdSx, borderBottom: 0, fontWeight: 800, color: "#5c6b60", fontSize: 12 }}>
+                    <Box component="tr" sx={{ bgcolor: "#f4f8f2" }}>
+                      <Box component="td" sx={{ ...tdSx, borderBottom: 0, borderTop: "2px solid #c9d8c6", fontWeight: 800, color: "#5c6b60", fontSize: 12 }}>
                         Total
                       </Box>
-                      <Box component="td" sx={{ ...tdSx, borderBottom: 0 }}>
+                      <Box component="td" sx={{ ...tdSx, borderBottom: 0, borderTop: "2px solid #c9d8c6" }}>
                         <Amount value={`${fmtTray(group.trays)} / ${fmt(group.bottles)}`} />
                       </Box>
-                      <Box component="td" sx={{ ...tdSx, borderBottom: 0 }}>
+                      <Box component="td" sx={{ ...tdSx, borderBottom: 0, borderTop: "2px solid #c9d8c6" }}>
                         <Amount value={fmt(group.plants)} />
                       </Box>
-                      <Box component="td" sx={{ ...tdSx, borderBottom: 0 }}>
+                      <Box component="td" sx={{ ...tdSx, borderBottom: 0, borderTop: "2px solid #c9d8c6" }}>
                         <Amount color="#1f7a4d" value={fmt(group.still)} />
                       </Box>
-                      <Box component="td" sx={{ ...tdSx, borderBottom: 0 }}>
+                      <Box component="td" sx={{ ...tdSx, borderBottom: 0, borderTop: "2px solid #c9d8c6" }}>
                         <Amount value={fmt(group.canGo)} />
                       </Box>
-                      <Box component="td" sx={{ ...tdSx, borderBottom: 0, pl: 3 }}>
+                      <Box component="td" sx={{ ...tdSx, borderBottom: 0, borderTop: "2px solid #c9d8c6", pl: 2 }}>
                         <Amount
                           align="left"
                           value={group.secondary > 0 ? `${fmt(group.secondary)} in` : group.sent > 0 ? `${fmt(group.sent)} sent` : "Waiting"}
