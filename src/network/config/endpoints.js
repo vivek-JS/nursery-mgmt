@@ -99,6 +99,16 @@ export const API = {
       "/api/banking/statement/:id/clear",
       HTTP_METHODS.POST
     ),
+    POST_SUSPENSE_STATEMENT_LINE: new APICustomRouter(
+      PAYMENTS_API_HOST,
+      "/api/banking/statement/:id/suspense",
+      HTTP_METHODS.POST
+    ),
+    GET_TODAY_CREDIT_SUMMARY: new APICustomRouter(
+      PAYMENTS_API_HOST,
+      "/api/banking/statement/today",
+      HTTP_METHODS.GET
+    ),
     POST_CLAIM_STATEMENT_LINE: new APICustomRouter(
       PAYMENTS_API_HOST,
       "/api/banking/statement/:id/claim",

@@ -32,7 +32,13 @@ const fmtDay = (value) => {
 
 const fmtTime = (entry) => {
   const { time } = iciciTxnParts(entry)
-  return time ? time.slice(0, 5) : "—"
+  return time ? time.slice(0, 5) : ""
+}
+
+const fmtWhen = (entry) => {
+  const day = fmtDay(entry?.txnDate)
+  const time = fmtTime(entry)
+  return time ? `${day} · ${time}` : day
 }
 
 const lineRef = (row) => row?.utr || row?.referenceNumber || row?.transactionId || row?.chequeNumber || "—"
@@ -57,6 +63,7 @@ export function BankReconciliationLive({ selectedOrg = "ram-biotech", canEnterRe
   const [rows, setRows] = useState([])
   const [total, setTotal] = useState(0)
   const [openCount, setOpenCount] = useState(0)
+  const [suspenseCount, setSuspenseCount] = useState(0)
   const [hasMore, setHasMore] = useState(false)
   const [loading, setLoading] = useState(false)
   const [fetching, setFetching] = useState(false)
@@ -66,6 +73,12 @@ export function BankReconciliationLive({ selectedOrg = "ram-biotech", canEnterRe
   const [remarkById, setRemarkById] = useState({})
   const [busyClearId, setBusyClearId] = useState(null)
   const [receiptLine, setReceiptLine] = useState(null)
+  const [suspenseLine, setSuspenseLine] = useState(null)
+  const [suspenseRemark, setSuspenseRemark] = useState("")
+  const [busySuspense, setBusySuspense] = useState(false)
+  const [suspenseOpen, setSuspenseOpen] = useState(false)
+  const [suspenseRows, setSuspenseRows] = useState([])
+  const [suspenseLoading, setSuspenseLoading] = useState(false)
 
   const apiError = (e, fallback) => e?.response?.data?.message || e?.message || e?.error || fallback
 
@@ -98,6 +111,7 @@ export function BankReconciliationLive({ selectedOrg = "ram-biotech", canEnterRe
         setTotal(Number(body.total ?? 0))
         setHasMore(Boolean(body.hasMore))
         setOpenCount(view === "all" ? Number(body.leftoverAll ?? 0) : Number(body.leftoverCredits ?? 0))
+        setSuspenseCount(Number(body.suspenseCount ?? 0))
         if (body.lastSyncAt) setLastSyncAt(body.lastSyncAt)
       } catch (e) {
         Toast.error(apiError(e, "Failed to load statement"))
@@ -112,6 +126,28 @@ export function BankReconciliationLive({ selectedOrg = "ram-biotech", canEnterRe
     },
     [view, unverifiedOnly]
   )
+
+  const loadSuspense = useCallback(async () => {
+    setSuspenseLoading(true)
+    try {
+      const res = assertOk(
+        await NetworkManager(API.BANKING.GET_OPEN_STATEMENT).request(
+          {},
+          { view: "suspense", unverifiedOnly: true, limit: 200, skip: 0 },
+          { silent: true }
+        ),
+        "Failed to load suspense"
+      )
+      const body = res?.data ?? {}
+      setSuspenseRows(Array.isArray(body.data) ? body.data : [])
+      setSuspenseCount(Number(body.suspenseCount ?? 0))
+    } catch (e) {
+      Toast.error(apiError(e, "Failed to load suspense"))
+      setSuspenseRows([])
+    } finally {
+      setSuspenseLoading(false)
+    }
+  }, [])
 
   const fetchToday = useCallback(async () => {
     setFetching(true)
@@ -163,6 +199,10 @@ export function BankReconciliationLive({ selectedOrg = "ram-biotech", canEnterRe
       ref: lineRef(receiptLine) === "—" ? "" : lineRef(receiptLine),
     }
   }, [receiptLine])
+  const [heldPrefill, setHeldPrefill] = useState(null)
+  useEffect(() => {
+    if (receiptPrefill) setHeldPrefill(receiptPrefill)
+  }, [receiptPrefill])
 
   const groups = useMemo(() => groupByDay(rows), [rows])
 
@@ -190,10 +230,40 @@ export function BankReconciliationLive({ selectedOrg = "ram-biotech", canEnterRe
         return next
       })
       await loadRows()
+      if (suspenseOpen) await loadSuspense()
     } catch (e) {
       Toast.error(apiError(e, "Could not clear this entry"))
     } finally {
       setBusyClearId(null)
+    }
+  }
+
+  const handleSuspense = async () => {
+    if (!suspenseLine) return
+    const remark = String(suspenseRemark || "").trim()
+    if (!remark) {
+      Toast.error("Remark is required to mark suspense")
+      return
+    }
+    setBusySuspense(true)
+    try {
+      assertOk(
+        await NetworkManager(API.BANKING.POST_SUSPENSE_STATEMENT_LINE).request(
+          { remark },
+          { pathParams: [String(suspenseLine._id)] },
+          { silent: true }
+        ),
+        "Could not mark suspense"
+      )
+      Toast.success("Entry parked in suspense")
+      setSuspenseLine(null)
+      setSuspenseRemark("")
+      await loadRows()
+      if (suspenseOpen) await loadSuspense()
+    } catch (e) {
+      Toast.error(apiError(e, "Could not mark suspense"))
+    } finally {
+      setBusySuspense(false)
     }
   }
 
@@ -204,8 +274,8 @@ export function BankReconciliationLive({ selectedOrg = "ram-biotech", canEnterRe
         await NetworkManager(API.BANKING.POST_CLAIM_STATEMENT_LINE).request(
           {
             paymentId: saved?._id,
-            utr: receiptPrefill?.ref,
-            amount: receiptPrefill?.amount,
+            utr: (receiptPrefill || heldPrefill)?.ref,
+            amount: (receiptPrefill || heldPrefill)?.amount,
           },
           { pathParams: [String(receiptLine._id)] },
           { silent: true }
@@ -217,98 +287,116 @@ export function BankReconciliationLive({ selectedOrg = "ram-biotech", canEnterRe
     } finally {
       setReceiptLine(null)
       await loadRows()
+      if (suspenseOpen) await loadSuspense()
     }
   }
 
+  const openSuspenseQueue = async () => {
+    setSuspenseOpen(true)
+    await loadSuspense()
+  }
+
   return (
-    <div className="erp-card overflow-hidden">
-      <div className="px-4 py-3 border-b border-border flex flex-wrap items-center justify-between gap-3 bg-gradient-to-r from-emerald-50/80 via-background to-amber-50/50">
+    <div className="overflow-hidden rounded-2xl border border-emerald-900/10 bg-white shadow-[0_18px_40px_-28px_rgba(6,78,59,0.45)]">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-emerald-900/10 bg-[linear-gradient(120deg,#f3fbf6_0%,#ffffff_48%,#fff8ee_100%)] px-4 py-3.5">
         <div className="flex flex-wrap items-center gap-2">
-          <button type="button" className="btn-primary text-xs" onClick={fetchToday} disabled={fetching || autoVerifying}>
+          <button
+            type="button"
+            className="rounded-full bg-emerald-800 px-3.5 py-1.5 text-xs font-semibold text-white shadow-sm hover:bg-emerald-900 disabled:opacity-50"
+            onClick={fetchToday}
+            disabled={fetching || autoVerifying}
+          >
             {fetching ? "…" : "Fetch today"}
           </button>
           <button
             type="button"
-            className="text-xs font-semibold px-3 py-1.5 rounded-md border border-emerald-700/30 text-emerald-900 bg-emerald-50 hover:bg-emerald-100 disabled:opacity-50"
+            className="rounded-full border border-emerald-800/20 bg-white px-3.5 py-1.5 text-xs font-semibold text-emerald-900 hover:bg-emerald-50 disabled:opacity-50"
             onClick={autoVerify}
             disabled={autoVerifying || fetching}
           >
             {autoVerifying ? "…" : "Auto verify"}
           </button>
-          <span className="text-[11px] text-muted-foreground">
+          <button
+            type="button"
+            className="rounded-full border border-amber-700/20 bg-amber-50 px-3.5 py-1.5 text-xs font-semibold text-amber-950 hover:bg-amber-100"
+            onClick={openSuspenseQueue}
+          >
+            Suspense {suspenseCount}
+          </button>
+          <span className="text-[11px] text-slate-500">
             {lastSyncAt ? `Last sync ${moment(lastSyncAt).utcOffset(330).format("D MMM HH:mm")}` : "Not synced yet"}
           </span>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <div className="inline-flex rounded-md border border-border overflow-hidden">
+          <div className="inline-flex rounded-full border border-slate-200 bg-slate-50 p-0.5">
             {[
               { id: "credits", label: "Credits" },
               { id: "all", label: "All entries" },
+              { id: "suspense", label: "Suspense" },
             ].map((opt) => (
               <button
                 key={opt.id}
                 type="button"
                 onClick={() => setView(opt.id)}
-                className={`px-3 py-1.5 text-xs font-semibold ${
-                  view === opt.id ? "bg-primary text-primary-foreground" : "bg-background text-muted-foreground"
+                className={`rounded-full px-3 py-1.5 text-xs font-semibold ${
+                  view === opt.id ? "bg-emerald-800 text-white shadow-sm" : "text-slate-500"
                 }`}
               >
                 {opt.label}
               </button>
             ))}
           </div>
-          <label className="inline-flex items-center gap-1.5 text-xs font-semibold text-foreground cursor-pointer select-none">
+          <label className="inline-flex cursor-pointer select-none items-center gap-1.5 text-xs font-semibold text-slate-700">
             <input
               type="checkbox"
-              className="rounded border-border"
+              className="rounded border-slate-300"
               checked={unverifiedOnly}
               onChange={(e) => setUnverifiedOnly(e.target.checked)}
             />
             Only unverified
           </label>
-          <span className="text-[11px] text-muted-foreground">{openCount} open</span>
+          <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-600">{openCount} open</span>
         </div>
       </div>
 
       {loading && rows.length === 0 ? (
-        <p className="text-sm text-muted-foreground px-4 py-8">Loading…</p>
+        <p className="px-4 py-10 text-sm text-slate-500">Loading…</p>
       ) : (
-        <div className="overflow-auto max-h-[min(68vh,720px)]">
-          <table className="data-table table-fixed min-w-[860px]">
-            <thead className="sticky top-0 bg-card z-[2] shadow-sm">
-              <tr>
-                <th className="w-[4.5rem]">Time</th>
-                <th>Narration</th>
-                <th className="w-[9.5rem]">Ref</th>
-                <th className="w-[7.5rem] text-right">Amount</th>
-                <th className="w-[11rem]">Remark</th>
-                <th className="w-[11rem]">Action</th>
+        <div className="max-h-[min(68vh,720px)] overflow-auto">
+          <table className="w-full min-w-[920px] table-fixed border-separate border-spacing-0 text-sm">
+            <thead className="sticky top-0 z-[2]">
+              <tr className="bg-slate-50/95 text-left text-[11px] font-semibold uppercase tracking-[0.08em] text-slate-500 backdrop-blur">
+                <th className="w-[8.5rem] px-4 py-3">When</th>
+                <th className="px-3 py-3">Narration</th>
+                <th className="w-[9.5rem] px-3 py-3">Ref</th>
+                <th className="w-[7.5rem] px-3 py-3 text-right">Amount</th>
+                <th className="w-[11rem] px-3 py-3">Remark</th>
+                <th className="w-[13.5rem] px-4 py-3">Action</th>
               </tr>
             </thead>
             <tbody>
               {rows.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="text-center text-muted-foreground py-10">
-                    {unverifiedOnly
-                      ? view === "credits"
-                        ? "No open credit entries"
-                        : "No unverified statement entries"
-                      : view === "credits"
-                        ? "No credit entries"
-                        : "No statement entries"}
+                  <td colSpan={6} className="px-4 py-12 text-center text-slate-500">
+                    {view === "suspense"
+                      ? "No suspense entries"
+                      : unverifiedOnly
+                        ? view === "credits"
+                          ? "No open credit entries"
+                          : "No unverified statement entries"
+                        : view === "credits"
+                          ? "No credit entries"
+                          : "No statement entries"}
                   </td>
                 </tr>
               ) : (
                 groups.map((group) => (
                   <React.Fragment key={group.key}>
                     <tr>
-                      <td
-                        colSpan={6}
-                        className="!py-2 !px-4 bg-muted/70 border-y border-border text-[11px] font-bold tracking-wide text-foreground"
-                      >
+                      <td colSpan={6} className="border-y border-emerald-900/5 bg-emerald-50/70 px-4 py-2">
                         <span className="inline-flex items-center gap-2">
-                          <span className="text-sm">{group.label}</span>
-                          <span className="font-medium text-muted-foreground">
+                          <span className="text-sm font-bold text-emerald-950">{group.label}</span>
+                          <span className="text-[11px] font-medium text-emerald-800/70">
                             {group.rows.length} {group.rows.length === 1 ? "entry" : "entries"}
                           </span>
                         </span>
@@ -317,32 +405,45 @@ export function BankReconciliationLive({ selectedOrg = "ram-biotech", canEnterRe
                     {group.rows.map((row) => {
                       const credit = Number(row.amount) > 0
                       const verified = Boolean(row.verified)
+                      const suspense = Boolean(row.suspense)
                       const narration = row.narration || "—"
                       return (
                         <tr
                           key={String(row._id)}
-                          className={verified ? "bg-emerald-50/40 text-muted-foreground" : "hover:bg-muted/30"}
+                          className={
+                            verified
+                              ? "bg-emerald-50/30 text-slate-500"
+                              : suspense
+                                ? "bg-amber-50/70"
+                                : "hover:bg-slate-50"
+                          }
                         >
-                          <td className="whitespace-nowrap tabular text-xs text-muted-foreground">{fmtTime(row)}</td>
-                          <td>
+                          <td className="whitespace-nowrap px-4 py-3 text-xs font-semibold tabular-nums text-slate-600">
+                            {fmtWhen(row)}
+                          </td>
+                          <td className="px-3 py-3">
                             <div className="group relative">
-                              <div className="truncate group-hover:whitespace-normal group-hover:overflow-visible group-hover:break-words">
+                              <div className="truncate text-[13px] text-slate-800 group-hover:whitespace-normal group-hover:break-words">
                                 {narration}
                               </div>
                             </div>
                           </td>
-                          <td className="font-mono text-[11px] truncate" title={lineRef(row)}>{lineRef(row)}</td>
-                          <td
-                            className={`tabular text-right font-semibold whitespace-nowrap ${
-                              credit ? "text-emerald-800" : "text-rose-800"
-                            }`}
-                          >
-                            {credit ? "+" : "−"}₹{fmtAmount(Math.abs(Number(row.amount) || 0))}
+                          <td className="truncate px-3 py-3 font-mono text-[11px] text-slate-600" title={lineRef(row)}>
+                            {lineRef(row)}
                           </td>
-                          <td className="max-w-[12rem] text-xs text-muted-foreground">
-                            {verified ? row.clearRemark || "Verified" : "—"}
+                          <td className="px-3 py-3 text-right">
+                            <span
+                              className={`inline-flex rounded-full px-2 py-0.5 text-xs font-bold tabular-nums ${
+                                credit ? "bg-emerald-100 text-emerald-900" : "bg-rose-100 text-rose-900"
+                              }`}
+                            >
+                              {credit ? "+" : "−"}₹{fmtAmount(Math.abs(Number(row.amount) || 0))}
+                            </span>
                           </td>
-                          <td>
+                          <td className="max-w-[12rem] px-3 py-3 text-xs text-slate-500">
+                            {verified ? row.clearRemark || "Verified" : suspense ? row.clearRemark || "Suspense" : "—"}
+                          </td>
+                          <td className="px-4 py-3">
                             {verified ? (
                               <span className="inline-flex items-center rounded-full bg-emerald-100 px-2 py-0.5 text-[11px] font-semibold text-emerald-800">
                                 Verified
@@ -350,26 +451,20 @@ export function BankReconciliationLive({ selectedOrg = "ram-biotech", canEnterRe
                             ) : clearingId === row._id ? (
                               <div className="flex flex-wrap items-center gap-1.5">
                                 <input
-                                  className="erp-input text-xs w-40"
+                                  className="w-36 rounded-lg border border-slate-200 px-2 py-1 text-xs"
                                   placeholder="Remark"
                                   value={remarkById[row._id] || ""}
-                                  onChange={(e) =>
-                                    setRemarkById((prev) => ({ ...prev, [row._id]: e.target.value }))
-                                  }
+                                  onChange={(e) => setRemarkById((prev) => ({ ...prev, [row._id]: e.target.value }))}
                                 />
                                 <button
                                   type="button"
-                                  className="text-[11px] font-semibold px-2 py-1 rounded-sm border border-teal-600/40 text-teal-800 disabled:opacity-50"
+                                  className="rounded-full bg-teal-700 px-2 py-1 text-[11px] font-semibold text-white disabled:opacity-50"
                                   disabled={busyClearId === row._id}
                                   onClick={() => handleClear(row)}
                                 >
                                   {busyClearId === row._id ? "…" : "Save"}
                                 </button>
-                                <button
-                                  type="button"
-                                  className="text-[11px] text-muted-foreground"
-                                  onClick={() => setClearingId(null)}
-                                >
+                                <button type="button" className="text-[11px] text-slate-500" onClick={() => setClearingId(null)}>
                                   Cancel
                                 </button>
                               </div>
@@ -378,15 +473,31 @@ export function BankReconciliationLive({ selectedOrg = "ram-biotech", canEnterRe
                                 {credit && canEnterReceipt ? (
                                   <button
                                     type="button"
-                                    className="text-[11px] font-semibold px-2 py-1 rounded-sm border border-emerald-700/40 text-emerald-900 hover:bg-emerald-50"
+                                    className="rounded-full bg-emerald-800 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-emerald-900"
                                     onClick={() => setReceiptLine(row)}
                                   >
                                     Enter receipt
                                   </button>
                                 ) : null}
+                                {!suspense ? (
+                                  <button
+                                    type="button"
+                                    className="rounded-full border border-amber-700/30 bg-amber-50 px-2.5 py-1 text-[11px] font-semibold text-amber-950 hover:bg-amber-100"
+                                    onClick={() => {
+                                      setSuspenseLine(row)
+                                      setSuspenseRemark("")
+                                    }}
+                                  >
+                                    Suspense
+                                  </button>
+                                ) : (
+                                  <span className="inline-flex items-center rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-900">
+                                    In suspense
+                                  </span>
+                                )}
                                 <button
                                   type="button"
-                                  className="text-[11px] font-semibold px-2 py-1 rounded-sm border border-border text-muted-foreground hover:bg-muted/50"
+                                  className="rounded-full border border-slate-200 px-2.5 py-1 text-[11px] font-semibold text-slate-600 hover:bg-slate-50"
                                   onClick={() => setClearingId(row._id)}
                                 >
                                   Clear
@@ -404,27 +515,115 @@ export function BankReconciliationLive({ selectedOrg = "ram-biotech", canEnterRe
           </table>
           {hasMore ? (
             <div className="flex justify-center py-3">
-              <button
-                type="button"
-                className="text-[11px] font-semibold text-muted-foreground underline"
-                onClick={() => loadRows({ append: true })}
-              >
+              <button type="button" className="text-[11px] font-semibold text-slate-500 underline" onClick={() => loadRows({ append: true })}>
                 Load more
               </button>
             </div>
           ) : rows.length > 0 ? (
-            <p className="py-3 text-center text-[11px] text-muted-foreground">
+            <p className="py-3 text-center text-[11px] text-slate-500">
               {rows.length.toLocaleString("en-IN")} of {total.toLocaleString("en-IN")}
             </p>
           ) : null}
         </div>
       )}
 
+      {suspenseLine ? (
+        <div className="fixed inset-0 z-[80] flex items-center justify-center bg-slate-950/40 p-4" onClick={() => setSuspenseLine(null)}>
+          <div
+            className="w-full max-w-md overflow-hidden rounded-2xl bg-white shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="bg-amber-50 px-5 py-4">
+              <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-amber-800">Suspense</p>
+              <p className="mt-1 text-lg font-bold text-slate-900">Park this bank entry</p>
+              <p className="mt-1 text-sm text-slate-600">
+                {fmtWhen(suspenseLine)} · {lineRef(suspenseLine)} · ₹{fmtAmount(Math.abs(Number(suspenseLine.amount) || 0))}
+              </p>
+            </div>
+            <div className="px-5 py-4">
+              <p className="mb-3 text-sm text-slate-600">{suspenseLine.narration || "No narration"}</p>
+              <label className="block text-xs font-semibold text-slate-600">
+                Why is this in suspense?
+                <input
+                  className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm"
+                  value={suspenseRemark}
+                  onChange={(e) => setSuspenseRemark(e.target.value)}
+                  placeholder="Remark"
+                  autoFocus
+                />
+              </label>
+            </div>
+            <div className="flex justify-end gap-2 border-t border-slate-100 px-5 py-3">
+              <button type="button" className="rounded-full px-3 py-1.5 text-sm text-slate-500" onClick={() => setSuspenseLine(null)}>
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="rounded-full bg-amber-700 px-4 py-1.5 text-sm font-semibold text-white disabled:opacity-50"
+                disabled={busySuspense}
+                onClick={handleSuspense}
+              >
+                {busySuspense ? "…" : "Mark suspense"}
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
+
+      {suspenseOpen ? (
+        <div className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-950/40 p-4" onClick={() => setSuspenseOpen(false)}>
+          <div className="flex max-h-[80vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl bg-white shadow-2xl" onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-start justify-between gap-3 border-b border-slate-100 px-5 py-4">
+              <div>
+                <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-amber-800">Suspense</p>
+                <p className="text-lg font-bold text-slate-900">{suspenseCount} parked {suspenseCount === 1 ? "entry" : "entries"}</p>
+                <p className="text-sm text-slate-500">Enter a receipt to take a line out of suspense.</p>
+              </div>
+              <button type="button" className="text-sm text-slate-500" onClick={() => setSuspenseOpen(false)}>
+                Close
+              </button>
+            </div>
+            <div className="overflow-auto px-5 py-3">
+              {suspenseLoading ? (
+                <p className="py-8 text-center text-sm text-slate-500">Loading…</p>
+              ) : suspenseRows.length === 0 ? (
+                <p className="py-8 text-center text-sm text-slate-500">Nothing in suspense.</p>
+              ) : (
+                suspenseRows.map((row) => (
+                  <div key={String(row._id)} className="mb-2 rounded-xl border border-amber-100 bg-amber-50/50 px-3 py-3">
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="min-w-0">
+                        <p className="text-xs font-semibold text-slate-500">{fmtWhen(row)}</p>
+                        <p className="truncate text-sm font-semibold text-slate-900">{row.narration || "—"}</p>
+                        <p className="font-mono text-[11px] text-slate-500">{lineRef(row)}</p>
+                        <p className="mt-1 text-xs text-amber-900">{row.clearRemark || "Suspense"}</p>
+                      </div>
+                      <div className="shrink-0 text-right">
+                        <p className="text-sm font-bold text-emerald-900">₹{fmtAmount(Math.abs(Number(row.amount) || 0))}</p>
+                        {canEnterReceipt && Number(row.amount) > 0 ? (
+                          <button
+                            type="button"
+                            className="mt-2 rounded-full bg-emerald-800 px-2.5 py-1 text-[11px] font-semibold text-white"
+                            onClick={() => setReceiptLine(row)}
+                          >
+                            Enter receipt
+                          </button>
+                        ) : null}
+                      </div>
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+        </div>
+      ) : null}
+
       <BulkPaymentEntryDialog
         open={Boolean(receiptLine)}
         onClose={() => setReceiptLine(null)}
         mode={selectedOrg === "ram-agri" ? "agri" : "plant"}
-        prefill={receiptPrefill}
+        prefill={receiptPrefill || heldPrefill}
         requireReceiptPhoto={false}
         onSuccess={handleReceiptSaved}
       />

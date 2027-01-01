@@ -267,13 +267,35 @@ export default function BulkPaymentEntryDialog({
 
   return (
     <>
-    <Dialog open={open} onClose={handleClose} maxWidth="sm" fullWidth PaperProps={{ sx: { borderRadius: 2 } }}>
-      <DialogTitle>Bulk payment (parent entry)</DialogTitle>
-      <DialogContent>
-        <div className="relative overflow-hidden rounded-lg">
+    <Dialog
+      open={open}
+      onClose={handleClose}
+      maxWidth="md"
+      fullWidth
+      PaperProps={{ sx: { borderRadius: 3, overflow: "hidden" } }}
+    >
+      <DialogTitle sx={{ px: 3, pt: 2.5, pb: 1.5, bgcolor: "#f4fbf7" }}>
+        <div className="text-[11px] font-semibold uppercase tracking-[0.14em] text-emerald-800">
+          {prefill ? "Bank receipt" : "Bulk payment"}
+        </div>
+        <div className="text-xl font-bold text-slate-900">
+          {prefill ? "Enter receipt" : "Bulk payment (parent entry)"}
+        </div>
+        {prefill ? (
+          <div className="mt-2 flex flex-wrap gap-2 text-xs font-semibold text-slate-600">
+            <span className="rounded-full bg-white px-2.5 py-1">₹{Number(prefill.amount || 0).toLocaleString("en-IN")}</span>
+            {prefill.date ? <span className="rounded-full bg-white px-2.5 py-1">{prefill.date}</span> : null}
+            {prefill.ref ? <span className="rounded-full bg-white px-2.5 py-1 font-mono">{prefill.ref}</span> : null}
+          </div>
+        ) : (
+          <div className="mt-1 text-sm font-normal text-slate-500">One payment, split across orders.</div>
+        )}
+      </DialogTitle>
+      <DialogContent sx={{ px: 3, pt: 2 }}>
+        <div className="relative overflow-hidden rounded-2xl">
           {(bulkPaymentReceiptBusy || upiOcrLoading) && (
             <div
-              className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-2 rounded-lg border border-gray-200 bg-white/85 p-4 text-center backdrop-blur-sm"
+              className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-2 rounded-2xl border border-gray-200 bg-white/85 p-4 text-center backdrop-blur-sm"
               aria-busy="true"
             >
               <CircularProgress size={36} />
@@ -285,11 +307,12 @@ export default function BulkPaymentEntryDialog({
               </Typography>
             </div>
           )}
-          <div className="bg-gray-50 rounded-lg p-4 border">
-            <h4 className="font-medium text-gray-900 mb-3 text-sm">
-              Add New Payment
+          <div className="rounded-2xl border border-emerald-900/10 bg-[#f7fbf8] p-4">
+            <h4 className="mb-3 text-sm font-semibold text-slate-900">
+              {prefill ? "Receipt details" : "Add New Payment"}
             </h4>
 
+            {requireReceiptPhoto ? (
             <div className="mb-4 pb-4 border-b border-gray-200">
               <label className="text-sm text-gray-700 font-semibold">
                 Payment Receipt Photo
@@ -416,7 +439,9 @@ export default function BulkPaymentEntryDialog({
                 )}
               </div>
             </div>
+            ) : null}
 
+            {requireReceiptPhoto ? (
             <div className="mb-3 w-full max-w-full">
               <label className="text-sm text-gray-500 font-medium">
                 Payee name (from receipt)
@@ -431,6 +456,7 @@ export default function BulkPaymentEntryDialog({
                 placeholder="Filled when you upload a UPI receipt"
               />
             </div>
+            ) : null}
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3">
               <div>
                 <label className="text-sm text-gray-500 font-medium">
@@ -440,7 +466,7 @@ export default function BulkPaymentEntryDialog({
                   type="number"
                   value={bulkPaymentMain.totalAmount}
                   onChange={(e) => setBulkPaymentMain((p) => ({ ...p, totalAmount: e.target.value }))}
-                  className="w-full px-3 py-2 border rounded-lg focus:ring-2 focus:ring-brand-500 mt-1"
+                  className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 focus:ring-2 focus:ring-emerald-600"
                   placeholder="Enter amount"
                 />
               </div>
@@ -556,9 +582,9 @@ export default function BulkPaymentEntryDialog({
           </Box>
         )}
 
-        <Typography variant="subtitle2" sx={{ mb: 0.5 }}>Add orders</Typography>
-        <TextField size="small" fullWidth placeholder={showAgriSalesOrders ? "Search by order number, name, ID…" : "Search by order number, farmer name, ID…"} value={bulkOrderSearch} onChange={(e) => setBulkOrderSearch(e.target.value)} sx={{ mb: 1, "& .MuiOutlinedInput-root": { borderRadius: 2 } }} />
-        <Box sx={{ maxHeight: 240, overflowY: "auto", border: "1px solid", borderColor: "divider", borderRadius: 2, p: 1, bgcolor: "grey.50" }}>
+        <Typography variant="subtitle2" sx={{ mb: 0.5, mt: 2, fontWeight: 700 }}>Add orders to this receipt</Typography>
+        <TextField size="small" fullWidth placeholder={showAgriSalesOrders ? "Search by order number, name, ID…" : "Search farmer name, village, or order number"} value={bulkOrderSearch} onChange={(e) => setBulkOrderSearch(e.target.value)} sx={{ mb: 1, "& .MuiOutlinedInput-root": { borderRadius: 2, bgcolor: "#fff" } }} />
+        <Box sx={{ maxHeight: 240, overflowY: "auto", border: "1px solid", borderColor: "#d7e6dc", borderRadius: 2, p: 1, bgcolor: "#f8fbf9" }}>
           {bulkOrderSearchLoading ? (
             <Typography variant="body2" color="text.secondary" sx={{ py: 2, textAlign: "center" }}>Searching…</Typography>
           ) : bulkOrderSearch.trim().length < 2 ? (
@@ -618,11 +644,11 @@ export default function BulkPaymentEntryDialog({
           )}
         </Box>
       </DialogContent>
-      <DialogActions sx={{ px: 2, pb: 2, flexDirection: "column", gap: 1, alignItems: "stretch" }}>
-        <Button fullWidth variant="contained" onClick={handleBulkPaymentSubmit} disabled={bulkPaymentSubmitting || bulkPaymentReceiptBusy || upiOcrLoading} startIcon={bulkPaymentSubmitting ? null : <CheckIcon size={18} />} sx={{ height: 40, textTransform: "none", fontWeight: 700, borderRadius: 2, background: "linear-gradient(135deg, #5B5FC7 0%, #8B5CF6 100%)" }}>
-          {bulkPaymentSubmitting ? "Saving…" : "Submit Payment"}
+      <DialogActions sx={{ px: 3, pb: 2.5, pt: 1, flexDirection: "column", gap: 1, alignItems: "stretch" }}>
+        <Button fullWidth variant="contained" onClick={handleBulkPaymentSubmit} disabled={bulkPaymentSubmitting || bulkPaymentReceiptBusy || upiOcrLoading} startIcon={bulkPaymentSubmitting ? null : <CheckIcon size={18} />} sx={{ height: 44, textTransform: "none", fontWeight: 700, borderRadius: 999, background: "#065f46", "&:hover": { background: "#064e3b" } }}>
+          {bulkPaymentSubmitting ? "Saving…" : prefill ? "Save receipt" : "Submit Payment"}
         </Button>
-        <Button fullWidth variant="outlined" onClick={handleClose} sx={{ textTransform: "none", borderRadius: 2, height: 38, borderColor: "#7c3aed", color: "#7c3aed" }}>
+        <Button fullWidth variant="text" onClick={handleClose} sx={{ textTransform: "none", borderRadius: 999, height: 38, color: "#475569" }}>
           Close
         </Button>
       </DialogActions>
